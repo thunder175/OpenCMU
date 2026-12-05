@@ -1,0 +1,2 @@
+# Required for hardware adapter and bridge regression tests, not offline SoftCDU.
+websockets==16.0

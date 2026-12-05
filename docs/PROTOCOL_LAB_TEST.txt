@@ -1,0 +1,39 @@
+Repository layout note: Windows batch launchers are in launchers/. In a packaged runtime ZIP they are at the root. See docs/INSTALL.md.
+
+OpenCMU 0.7.4 - OFFLINE CPDLC protocol lab (flight simulation only)
+
+Installation: replace runtime/opencmu at home, or local opencmu in standalone
+folder. Copy Start_Protocol_Lab.bat beside the corrected softcdu.py launcher.
+No MobiFlight, Lua, credentials or hardware launcher updates needed.
+
+1. Launch Start_Protocol_Lab.bat. Title must say CPDLC LAB. No credentials.
+2. MENU -> 3L ATC. Enter KUSA (1L), TEST1 (2L), START (1R).
+   LOGON PENDING; 2R ACCEPT or 3R REJECT are local test peer controls.
+   Try REJECT, then START again and ACCEPT. ACTIVE is a simulated session.
+3. 6L ATC INDEX -> 3L TEST CASES. Select 1L RESPONSE TEST; open 4L LOG
+   and newest 1R. Read all pages, then 5L WILCO, 5R SEND. Alternatively
+   choose 4L STANDBY, verify, then choose final response.
+4. Return to log via 6R, then 6L ATC INDEX, then 3L TEST CASES.
+   Select 1R ROGER or 2R AFFIRM. Review newest log entry as before.
+   R offers ROGER; AN offers AFFIRM/NEGATIVE. 2L INFO ONLY and 3R UNKNOWN
+   offer no response. 3L MULTIPAGE TEST requires all pages to be reviewed.
+5. TEST CASES -> 4L REPLAY increments DUP without adding a new message.
+6. TEST CASES -> 4R LINK DOWN; test injection is blocked. 4R LINK UP restores.
+   This lab is not the queued delivery scenario from Start_Mock_ATC.bat.
+7. Inject another RESPONSE TEST, return to TEST CASES, select 5R LOSE ACK,
+   then 6L, 4L LOG, 1R newest, review, WILCO, SEND. DELIVERY UNKNOWN.
+   Repeated SEND does not retransmit. Cancel back to UPLINK, LOG, INDEX,
+   LOGON/STATUS, 4R RESET and 5R CONFIRM. This abandons only the local lab.
+8. Start/ACCEPT a fresh session; LOGON/STATUS 1R END, 5R CONFIRM.
+   END PENDING; 2R CONFIRM END closes the local session.
+9. Start normal SoftCDU, verify old local ATC and ACARS work as before.
+
+All KUSA labels in this profile refer to a mock peer, not VATFLOW. The lab
+is incompatible with --live, --persist-atc and --mock-atc. No HTTP requests,
+no credentials, no actual Hoppie or KUSA transmission. Normal live mode still
+has local-only ATC. The wire transcript is in memory for unit testing.
+
+Protocol sources: https://docs.magknight.org/hoppie/ (data2 framing);
+https://aerowinx.com/board/index.php?topic=7591.100 (simulated logon examples).
+Independent implementation, not a complete specification. Response attributes
+and lab termination strings must be checked before actual network integration.

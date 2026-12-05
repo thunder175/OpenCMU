@@ -1,0 +1,46 @@
+Repository layout note: Windows batch launchers are in launchers/. In a packaged runtime ZIP they are at the root. See docs/INSTALL.md.
+
+OpenCMU 0.7.3 — offline transport test
+=====================================
+
+Installation: extract this archive to a separate folder for testing. Run
+Start_Mock_ATC.bat, or python softcdu.py --mock-atc. This requires the same
+Python/Tk environment as ordinary SoftCDU. No Hoppie credentials required.
+
+For a shared home installation: close all OpenCMU clients and MobiFlight;
+replace %LOCALAPPDATA%\OpenCMU\runtime\opencmu with the new package, then copy
+softcdu.py and Start_Mock_ATC.bat into %LOCALAPPDATA%\OpenCMU. Keep the existing
+config, credentials, Lua, MobiFlight project, hardware launcher and flag.
+Do not copy the package or desktop launchers into MobiFlight Scripts.
+
+Normal SoftCDU, live ACARS, physical CDU and integrated preview are unchanged
+apart from version and launcher. Keep v0.7.2c as a rollback baseline.
+
+1. Start the mock launcher. Title bar should say MOCK ATC.
+2. MENU -> ATC (3L); enter DEMO at 1L and TEST1 at 2L; START at 1R.
+3. ATC INDEX (6L) -> TEST CASES (3L) -> LINK DOWN (4R).
+4. RESPONSE TEST (1L). Notice should say MOCK MESSAGE QUEUED. The new message
+   is on the mock server, not yet in the CDU log.
+5. TEST CASES (3L) -> LINK UP (4R). The queued message is delivered.
+6. REPLAY (4L). DUP count increases; no additional log record is created.
+7. LOSE ACK (5R), then ATC INDEX (6L) -> LOG (4L) -> newest message (1R).
+8. Review all pages. Select WILCO (5L), then SEND (5R).
+   Notice: MOCK ACK LOST - RETRY. The local message is not marked WILCO yet.
+9. Press SEND (5R) again. The same response is confirmed; the log has one TX.
+10. Return to LOG (6R), ATC INDEX (6L), LOGON/STATUS (5L), END (1R),
+    CONFIRM (5R). The session ends. A new session can review the archive.
+
+Notes: REPLAY repeats the latest delivered envelope. LINK DOWN simulates an
+outage; LINK UP drains queued messages. LOSE ACK simulates an accepted reply
+whose acknowledgement was lost; retry the original response, not a different
+one. Session termination also requires the link to be up. Mock data is held
+in memory only. Do not use real callsigns or messages in test mode.
+
+This is an in-process transport exercise, not real Hoppie CPDLC. KUSA and other
+external ATC stations cannot be contacted by this version. The default virtual
+ATC and live ACARS are unchanged. No hardware changes are needed.
+
+Automated verification (from extracted source folder):
+python -m unittest discover -s tests -p "test_*.py"
+python -m tests.test_softcdu
+The GUI tests use synthetic data and mocked network responses only.

@@ -1,0 +1,23 @@
+Repository layout note: Windows batch launchers are in launchers/. In a packaged runtime ZIP they are at the root. See docs/INSTALL.md.
+
+OpenCMU 0.7.4b — experimental KUSA logon probe (FLIGHT SIMULATION ONLY)
+Extract separately. Run Start_KUSA_Trial.bat. Normal live and controlled-peer launchers
+are unchanged in purpose, and the corrected controlled-peer dialog is included.
+Use your own currently connected simulated flight callsign, only where KUSA service is offered.
+Keep normal voice communication available; this probe is not a usable clearance-response client.
+1. Confirm probe and enter private Hoppie code (not saved).
+2. MENU -> 4R CONFIG -> 1L LINK STATUS. Enter your simulated flight callsign and CONNECT (5R).
+3. MENU -> 3L ATC. Confirm KUSA and matching flight ID. Press START (1R) once.
+4. LOGON PENDING means the relay accepted the packet; ACTIVE requires a matching hub reply.
+   Allow normal 45–75-second polling. Do not repeat a pending logon.
+5. If CHECK ATC LOG appears, use 6L ATC INDEX -> 4L LOG -> newest entry at 1R.
+   UNVERIFIED is an unrecognized packet, not an accepted session. Share only redacted text.
+6. If ACTIVE, the logon milestone is passed. No clearance responses or test injections
+   are offered. Use normal voice communication for any ATC interaction. END (1R) and
+   CONFIRM (5R) send one experimental logoff; CLOSED means relayed, not remote confirmation.
+7. RESET abandons local state only. Do not assume remote logoff; use normal communications.
+   One session per launch; no automatic retries, handoffs, or FMC changes.
+Baseline update: the user reported a successful live KUSA logon and received an information-only message indicating CPDLC was not in use. External responses and logoff remain unverified. The probe may indicate ACTIVE after acceptance even when the hub reports service unavailable.
+No actual network traffic was generated in automated tests. No changes to hardware adapter,
+Lua, MobiFlight, or normal ACARS networking. No credentials are included in this package.
+References: https://vatflow.io/vusalink/index.html ; https://www.hoppie.nl/acars/system/tech.html

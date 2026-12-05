@@ -1,0 +1,98 @@
+{
+  "ConfigFiles": [
+    {
+      "Label": "CDU",
+      "ConfigItems": [
+        {
+          "Controller": {
+            "Name": "WINWING PFP-4-CAPTAIN"
+          },
+          "Device": {
+            "Name": "Button 2"
+          },
+          "Active": true,
+          "Preconditions": [],
+          "button": {
+            "onPress": {
+              "InputType": "Command",
+              "Path": "opencmu/cdu/route2_press"
+            },
+            "onRelease": {
+              "InputType": "Command",
+              "Path": "opencmu/cdu/route2_release"
+            }
+          }
+        },
+        {
+          "Controller": {
+            "Name": "WINWING PFP-4-CAPTAIN"
+          },
+          "Device": {
+            "Name": "Button 3"
+          },
+          "Active": true,
+          "Preconditions": [],
+          "button": {
+            "onPress": {
+              "InputType": "Command",
+              "Path": "opencmu/cdu/route3_press"
+            },
+            "onRelease": {
+              "InputType": "Command",
+              "Path": "opencmu/cdu/route3_release"
+            }
+          }
+        },
+        {
+          "Controller": {
+            "Name": "WINWING PFP-4-CAPTAIN"
+          },
+          "Device": {
+            "Name": "Button 10"
+          },
+          "Active": true,
+          "Preconditions": [],
+          "button": {
+            "onPress": {
+              "InputType": "Command",
+              "Path": "opencmu/cdu/route10_press"
+            },
+            "onRelease": {
+              "InputType": "Command",
+              "Path": "opencmu/cdu/route10_release"
+            }
+          }
+        },
+        {
+          "Controller": {
+            "Name": "WINWING PFP-4-CAPTAIN"
+          },
+          "Device": {
+            "Name": "Button 26"
+          },
+          "Active": true,
+          "Preconditions": [],
+          "button": {
+            "onPress": {
+              "InputType": "Command",
+              "Path": "opencmu/cdu/route26_press"
+            },
+            "onRelease": {
+              "InputType": "Command",
+              "Path": "opencmu/cdu/route26_release"
+            }
+          }
+        },
+        {
+          "GUID": "fixture-captain-msg",
+          "Active": true,
+          "Source": {
+            "XplaneDataRef": {
+              "Path": "opencmu/cdu/msg_combined"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

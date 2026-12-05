@@ -1,0 +1,39 @@
+# Python and tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage*
+.venv/
+venv/
+.idea/
+.vscode/
+# Builds and backups
+/dist/
+/build/
+*.zip
+*.bak
+*.log
+# Private runtime data and credentials
+.env
+.env.*
+credentials.json
+config.json
+*history*.json
+unhandled_network.json
+native_menu_capture.json
+*.request
+*.flag
+cacert.pem
+*.key
+*.pem
+*.pfx
+*.p12
+runtime/
+# Personal cockpit projects, manuals and images
+*.mfproj
+*.pdf
+# Local OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

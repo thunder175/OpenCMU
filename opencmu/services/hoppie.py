@@ -1,0 +1,208 @@
+"""OpenCMU simulation-only datalink. No third-party source code incorporated."""
+import asyncio
+import json
+import os
+import random
+import re
+import ssl
+import time
+import urllib.request
+import urllib.parse
+from pathlib import Path
+from datetime import datetime, timezone
+
+from ..core.configuration import ROOT, resolve_credential
+from .dispatcher import MessageDispatcher
+
+ALLOWED_REQUESTS = frozenset({'ping', 'poll', 'inforeq', 'telex'})
+
+URL = 'https://www.hoppie.nl/acars/system/connect.html'
+CALL = re.compile(r'[A-Z0-9]{1,8}\Z')
+
+class ProtocolError(Exception):
+    pass
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ProtocolError('REDIRECT BLOCKED')
+
+
+def groups(text):
+    """Read balanced outer braces without dropping multiline or nested bodies."""
+    result = []
+    while text.strip():
+        text = text.lstrip()
+        if not text.startswith('{'):
+            raise ProtocolError('UNEXPECTED RESPONSE')
+        depth = 0
+        for i,c in enumerate(text):
+            if c == '{': depth += 1
+            if c == '}': depth -= 1
+            if depth == 0:
+                result.append(text[1:i]); text = text[i+1:]; break
+        else:
+            raise ProtocolError('INCOMPLETE RESPONSE')
+    return result
+
+
+def parse_response(raw, kind):
+    raw = raw.strip()
+    if not re.match(r'^ok(?:\s|$|\{)',raw, re.I):
+        raise ProtocolError('CALLSIGN IN USE' if 'callsign already in use' in raw.lower() else 'SERVER REJECTED')
+    body = raw[2:].strip()
+    if kind == 'poll':
+        out = []
+        for entry in groups(body):
+            match = re.fullmatch(r'\s*([^\s{}]+)\s+([^\s{}]+)\s+\{(.*)\}\s*',entry,re.S)
+            if not match:
+                raise ProtocolError('UNEXPECTED POLL FORMAT')
+            out.append(match.groups())
+        return out
+    if kind == 'inforeq':
+        if not body: raise ProtocolError('EMPTY INFO RESPONSE')
+        return [('SERVER','INFO',body[1:-1] if body.startswith('{') and body.endswith('}') else body)]
+    return []
+
+
+def http_exchange(code, callsign, kind, recipient='SERVER', packet=''):
+    data = urllib.parse.urlencode({'logon':code,'from':callsign,'to':recipient,'type':kind,'packet':packet}).encode('ascii')
+    req = urllib.request.Request(URL,data=data,headers={'User-Agent':'OpenCMU/0.6 Flight Simulation','Content-Type':'application/x-www-form-urlencoded'})
+    context = ssl.create_default_context()
+    # Optional CA bundle for embedded Python distributions without a trust store.
+    bundles = [ROOT/'cacert.pem', Path(__file__).resolve().parents[1]/'resources'/'cacert.pem', Path(__file__).resolve().parents[2]/'cacert.pem']
+    script_dir = os.environ.get('OPENCMU_MF_SCRIPT_DIR')
+    if script_dir:
+        bundles.append(Path(script_dir)/'cacert.pem')
+    for bundle in bundles:
+        if bundle.is_file():
+            context.load_verify_locations(cafile=str(bundle))
+            break
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
+    with opener.open(req,timeout=15) as res:
+        body = res.read(262145)
+        if len(body)>262144: raise ProtocolError('RESPONSE TOO LARGE')
+    return parse_response(body.decode('utf-8',errors='replace'),kind)
+
+
+class Link:
+    def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None):
+        self.root=Path(root); self.exchange=exchange; self.wake=wake
+        self._credential=credential
+        self.mode='demo'; self.status='STANDBY'; self.active=''; self.error=''; self.busy=False
+        self.history=[]; self.actions=asyncio.Queue(); self.next_poll=None; self.last_request=0
+        self.cpdlc_handler=None
+        self.config_error=False
+        try:
+            cfg=json.loads((self.root/'config.json').read_text(encoding='utf-8-sig'))
+            self.mode=cfg.get('mode','demo')
+            if self.mode not in ('demo','live'): raise ValueError()
+        except FileNotFoundError: pass
+        except (OSError, ValueError, AttributeError): self.config_error=True; self.mode='demo'
+        try:
+            old=json.loads((self.root/'history.json').read_text(encoding='utf-8'))
+            if isinstance(old,list):
+                self.history=[m for m in old[-200:] if isinstance(m,dict) and all(isinstance(m.get(k),str) for k in ('owner','direction','peer','kind','body','utc','mode'))]
+        except (OSError,ValueError): pass
+        self.dispatcher = MessageDispatcher(self.root, self.record)
+
+    def visible(self, callsign):
+        return [m for m in self.history if m['owner']==callsign and m['mode']==self.mode]
+
+    def record(self,direction,peer,kind,body):
+        self.history.append(dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),body=str(body)[:16000],utc=datetime.now(timezone.utc).strftime('%H%MZ'),mode=self.mode, unread=direction=='RX'))
+        self.history=self.history[-200:]
+        self.save()
+
+    def save(self):
+        try:
+            self.root.mkdir(parents=True,exist_ok=True)
+            tmp=self.root/'history.tmp'; tmp.write_text(json.dumps(self.history,ensure_ascii=True,indent=2),encoding='utf-8'); tmp.replace(self.root/'history.json')
+        except OSError: self.error='HISTORY NOT SAVED'
+
+    def submit(self, action, *args):
+        if self.busy: return 'LINK BUSY'
+        if action=='disconnect':
+            if self.cpdlc_handler and self.cpdlc_handler.locked: return 'END ATC SESSION FIRST'
+            self.active=''; self.next_poll=None; self.status='STANDBY'; self.error=''; self.wake(); return ''
+        if action!='connect' and not self.active: return 'CONNECT FIRST'
+        if action=='connect' and self.active: return 'DISCONNECT FIRST'
+        self.busy=True; self.error=''; self.actions.put_nowait((action,args)); self.wake(); return ''
+
+    def submit_cpdlc(self,peer,packet,done):
+        if self.mode!='live' or not self.cpdlc_handler or peer!=self.cpdlc_handler.peer:
+            return 'CPDLC TRIAL DISABLED'
+        return self.submit('cpdlc',peer,packet,done)
+
+    async def request(self,kind,peer='SERVER',packet=''):
+        if kind not in ALLOWED_REQUESTS and not (kind=='cpdlc' and self.mode=='live' and self.cpdlc_handler and peer==self.cpdlc_handler.peer):
+            raise ProtocolError('REQUEST NOT SUPPORTED')
+        if self.mode=='demo':
+            await asyncio.sleep(.12)
+            if kind=='inforeq': return [('DEMO','INFO','SIMULATION SAMPLE ONLY - '+packet.upper()+' - NO LIVE WEATHER')]
+            return []
+        code=resolve_credential(self._credential, self.root)
+        if not code: raise ProtocolError('SET HOPPIE CODE')
+        # Serialize requests and keep deliberate actions separated.
+        await asyncio.sleep(max(0,3-(time.monotonic()-self.last_request)))
+        self.last_request=time.monotonic()
+        return await asyncio.to_thread(self.exchange,code,self.active,kind,peer,packet)
+
+    async def execute(self,action,args):
+        if action=='connect':
+            callsign=args[0]
+            if not CALL.fullmatch(callsign): raise ProtocolError('INVALID CALLSIGN')
+            if self.config_error: raise ProtocolError('CHECK CONFIG FILE')
+            self.active=callsign; self.status='CONNECTING'; self.wake()
+            await self.request('ping')
+            self.status='DEMO ONLINE' if self.mode=='demo' else 'LINK READY'
+            if self.mode=='demo': self.record('RX','DEMO','TELEX','OPENCMU OFFLINE TEST MESSAGE. NO NETWORK TRAFFIC.')
+            else: self.next_poll=time.monotonic()+random.uniform(45,75)
+        elif action=='weather':
+            kind,airport=args
+            if kind not in ('metar','taf','vatatis') or not re.fullmatch('[A-Z]{4}',airport): raise ProtocolError('INVALID AIRPORT')
+            self.receive(await self.request('inforeq','SERVER',kind+' '+airport))
+        elif action=='telex':
+            peer,body=args
+            if not CALL.fullmatch(peer) or not body.strip(): raise ProtocolError('CHECK TO / MESSAGE')
+            await self.request('telex',peer,body)
+            self.record('TX',peer,'TELEX',body)
+            if self.mode=='demo': self.record('RX','DEMO','TELEX','LOCAL ECHO: '+body)
+        elif action=='cpdlc':
+            peer,packet,done=args
+            await self.request('cpdlc',peer,packet)
+            done(True)
+        elif action=='poll':
+            records = await self.request('poll')
+            self.status='CONNECTED'; self.error=''
+            self.receive(records)
+
+    def receive(self, records):
+        if self.mode=='live' and self.cpdlc_handler:
+            records=[(peer,kind,body) for peer,kind,body in records if not
+                     (kind.upper()=='CPDLC' and self.cpdlc_handler.receive(self.active,peer,body))]
+        counts = self.dispatcher.dispatch(records, owner=self.active, mode=self.mode)
+        if self.dispatcher.storage_error:
+            self.error = 'INBOX NOT SAVED'
+        return counts
+
+    async def run(self):
+        while True:
+            timeout=None if self.next_poll is None else max(0,self.next_poll-time.monotonic())
+            try:
+                action,args=await asyncio.wait_for(self.actions.get(),timeout) if timeout is not None else await self.actions.get()
+            except asyncio.TimeoutError:
+                if not self.active: self.next_poll=None; continue
+                if self.busy: self.next_poll=time.monotonic()+1; continue
+                action,args='poll',(); self.busy=True
+            try:
+                await self.execute(action,args)
+            except Exception as exc:
+                self.error=str(exc) if isinstance(exc,ProtocolError) else ('TLS VERIFY ERROR' if isinstance(getattr(exc,'reason',exc),ssl.SSLCertVerificationError) else 'NETWORK ERROR')
+                if action=='connect' or self.error in ('CALLSIGN IN USE','SET HOPPIE CODE') or (self.error=='SERVER REJECTED' and action!='cpdlc'):
+                    self.active=''; self.next_poll=None; self.status='STANDBY'
+                elif action=='poll': self.status='LINK DEGRADED'
+                elif action=='telex': self.error='SEND NOT CONFIRMED'
+                if action=='cpdlc': args[2](False)
+            finally:
+                if action=='poll' and self.active: self.next_poll=time.monotonic()+random.uniform(45,75)
+                self.busy=False; self.wake()

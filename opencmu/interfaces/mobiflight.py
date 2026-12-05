@@ -1,0 +1,236 @@
+"""OpenCMU v0.6 alpha: simulated datalink CDU, simulator only.
+Keep stock FlightFactor script in the same directory. Captain only for COMM.
+"""
+import asyncio
+import importlib.util
+import sys
+import json
+import logging
+import os
+import urllib.request
+import urllib.parse
+from pathlib import Path
+
+import websockets
+# MobiFlight's embedded Python may omit the script directory from sys.path.
+# Load the original script explicitly from the same directory as this file.
+from ..aircraft.flightfactor import ff
+from ..aircraft.flightfactor_menu import capture_menu, enhance
+from .menu_lease import watch_menu_lease
+from .hardware_status import watch_hardware_status
+from ..core.session import Session
+from ..core.configuration import ROOT
+from .. import __version__
+from .lua_bridge import watch_mode, MODE_REF, MODE_NAMES
+
+ROWS, COLS = 14, 24
+LOG = logging.getLogger("OpenCMU")
+FONT = json.dumps({"Target":"Font", "Data":"Boeing"})
+
+
+def waiting_page():
+    cells = [[] for _ in range(ROWS*COLS)]
+    for row, line, color in [(0,"FMC","g"),(6,"WAITING FOR FMC DATA","a"),(8,"CHECK X-PLANE","w")]:
+        for i,c in enumerate(line.center(COLS)):
+            if c != " ": cells[row*COLS+i] = [c,color,0]
+    return json.dumps({"Target":"Display","Data":cells})
+
+WAITING = waiting_page()
+
+class DisplayState:
+    def __init__(self):
+        self.native = None
+        self.bridge_ready = False
+        self.display_ready = False
+        self.overlay_ready = False
+        self.menu_capture = None
+        self.changed = asyncio.Event()
+        self.menu_changed = asyncio.Event()
+        self.session = Session(self.changed.set,atc_history=ROOT / 'atc_history.json')
+        self.link = self.session.link
+        self.app = self.session.cdu
+
+    def capture_native_menu(self, native, *, manual=False):
+        captured = capture_menu(native, manual=manual)
+        if captured is None:
+            if manual:
+                LOG.warning("Manual capture refused: no valid native display frame")
+            return False
+        path = self.link.root / "native_menu_capture.json"
+        if not manual and captured == self.menu_capture and path.is_file():
+            return True
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(captured, encoding="utf-8")
+            tmp.replace(path)
+            self.menu_capture = captured
+            LOG.warning("Native %s diagnostic captured (scratchpad removed): %s",
+                        "manual" if manual else "MENU", path)
+            return True
+        except OSError as exc:
+            LOG.warning("MENU diagnostic unavailable: %s", exc)
+            return False
+
+    @property
+    def mode(self):
+        return MODE_NAMES[self.app.mode]
+
+    def current(self):
+        if self.app.mode: return self.session.render()
+        if self.native and self.overlay_ready:
+            return enhance(self.native).display
+        return self.native or WAITING
+
+
+async def collect_native(queue, device, state):
+    """Consume stock script's full snapshots even when COMM is displayed."""
+    refs = (device.get_symbol_dataref(), device.get_symbol_size_dataref(),
+            device.get_symbol_color_dataref())
+    while True:
+        values = await queue.get()
+        try:
+            if not all(ref in values and len(values[ref]) >= ROWS * COLS
+                       for ref in refs):
+                continue
+            native = ff.generate_display_json(device, values)
+            if native != state.native:
+                state.native = native
+                state.menu_changed.set()
+                if device == ff.CduDevice.Captain:
+                    state.capture_native_menu(native)
+                if state.mode == "FMC":
+                    state.changed.set()
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            LOG.warning("Skipping incomplete FMC frame: %s", exc)
+
+
+async def watch_capture_request(state):
+    """Captain only: explicit local request snapshots the last native frame.
+    Never affects display selection or forwards a key to the simulator.
+    """
+    request = state.link.root / "capture_native_menu.request"
+    LOG.warning("Native capture diagnostic enabled; request file: %s", request)
+    while True:
+        try:
+            if request.is_file():
+                request.unlink()
+                if state.app.mode != 0 or state.native is None:
+                    LOG.warning("Manual capture refused: select native FMC MENU and retry")
+                else:
+                    state.capture_native_menu(state.native, manual=True)
+        except OSError as exc:
+            LOG.warning("Manual capture request unavailable: %s", exc)
+        await asyncio.sleep(0.25)
+
+
+async def subscribe_native(queue, device, state):
+    """Reuse FlightFactor subscription, retry if it exits or initial REST fails."""
+    while True:
+        try:
+            await ff.handle_dataref_updates(queue, device)
+            LOG.warning("Native data task ended; retrying")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            LOG.warning("Native data task failed; retrying: %s", exc)
+        state.native = None
+        state.menu_changed.set()
+        state.changed.set()
+        await asyncio.sleep(2)
+
+
+async def send_display(device, state):
+    """One writer per device; wake on changes, resend on reconnect."""
+    endpoint = device.get_endpoint()
+    while True:
+        try:
+            async with websockets.connect(endpoint, open_timeout=5) as ws:
+                await ws.send(FONT)
+                state.display_ready = True
+                state.menu_changed.set()
+                last = None
+                last_send = 0.0
+                last_mode = None
+                closed = asyncio.create_task(ws.wait_closed())
+                try:
+                    while not closed.done():
+                        state.changed.clear()
+                        current = state.current()
+                        if current != last:
+                            # Preserve native 10 Hz cap; do not throttle menu changes.
+                            if state.mode == "FMC" and last_mode == "FMC" and not (state.overlay_ready and state.native and enhance(state.native).enabled):
+                                delay = 0.1 - (asyncio.get_running_loop().time() - last_send)
+                                if delay > 0:
+                                    await asyncio.sleep(delay)
+                            current = state.current()
+                            if current != last:
+                                sent_mode = state.mode
+                                await ws.send(current)
+                                last = current
+                                last_mode = sent_mode
+                                last_send = asyncio.get_running_loop().time()
+                        wake = asyncio.create_task(state.changed.wait())
+                        try:
+                            await asyncio.wait((wake, closed), return_when=asyncio.FIRST_COMPLETED)
+                        finally:
+                            wake.cancel()
+                            await asyncio.gather(wake, return_exceptions=True)
+                finally:
+                    state.display_ready = False
+                    state.overlay_ready = False
+                    state.menu_changed.set()
+                    closed.cancel()
+                    await asyncio.gather(closed, return_exceptions=True)
+        except asyncio.CancelledError:
+            raise
+        except (OSError, TimeoutError, websockets.WebSocketException) as exc:
+            LOG.warning("Display disconnected (%s): %s", device, exc)
+        await asyncio.sleep(1)
+
+
+async def available_devices():
+    found = []
+    for device in ff.CduDevice:
+        try:
+            async with websockets.connect(device.get_endpoint(), open_timeout=3):
+                found.append(device)
+        except (OSError, TimeoutError, websockets.WebSocketException):
+            LOG.info("CDU unavailable: %s", device)
+    return found
+
+
+async def main():
+    logging.basicConfig(level=os.environ.get("LOGLEVEL", "WARNING").upper(),
+                        format="%(levelname)s:%(message)s")
+    LOG.warning("OpenCMU %s started; mode dataref: %s", __version__, MODE_REF)
+    devices = await available_devices()
+    if not devices:
+        LOG.error("No CDU endpoint found. Check MobiFlight and PFP-4.")
+        return
+    tasks = []
+    for device in devices:
+        state = DisplayState()
+        queue = asyncio.Queue()
+        tasks.extend([asyncio.create_task(subscribe_native(queue, device, state)),
+                      asyncio.create_task(collect_native(queue, device, state)),
+                      asyncio.create_task(send_display(device, state))])
+        if device == ff.CduDevice.Captain:
+            tasks.append(asyncio.create_task(watch_mode(state)))
+            tasks.append(asyncio.create_task(watch_capture_request(state)))
+            tasks.append(asyncio.create_task(watch_menu_lease(state)))
+            tasks.append(asyncio.create_task(watch_hardware_status(state)))
+            tasks.append(asyncio.create_task(state.link.run()))
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

@@ -1,0 +1,52 @@
+Repository layout note: Windows batch launchers are in launchers/. In a packaged runtime ZIP they are at the root. See docs/INSTALL.md.
+
+OpenCMU 0.7.4a — controlled-peer Hoppie interoperability trial
+Flight simulation only. Not for real aviation. Experimental, not validated against the live network.
+
+Install:
+Extract to a separate standalone directory for the first trial. Run Start_Live_CPDLC_Trial.bat.
+For shared runtime installations, back up the v0.7.4 package, replace runtime/opencmu,
+and copy Start_Live_CPDLC_Trial.bat alongside the corrected softcdu.py launcher.
+Do not place the package or desktop launchers under MobiFlight Scripts.
+No change to Lua, .mfproj, or the hardware launcher. The hardware client still uses local ATC.
+
+Test with a second, cooperating Hoppie-compatible simulation ground endpoint (not an active
+VATSIM controller or KUSA). Use distinct, unused test callsigns and the appropriate private
+Hoppie credentials. Do not share credentials or use the same pilot callsign in two programs.
+Use only where network use is permitted; do not send sensitive or personal content.
+The test peer is fixed for the launch. Normal live ACARS and all offline profiles remain intact.
+
+1. Launch Start_Live_CPDLC_Trial.bat. Enter the cooperating peer's callsign and confirm.
+2. Enter your private Hoppie credential in the masked dialog. It is not saved by SoftCDU.
+3. MENU -> 4R CONFIG -> 1L LINK STATUS. Enter your unused pilot test callsign at 1L;
+   select 5R CONNECT. Wait for LINK READY. Make sure the cooperating ground endpoint is online.
+4. MENU -> 3L ATC. Peer and flight ID are displayed. Select 1R START.
+   LOGON SENDING means queued; LOGON PENDING means server accepted the transmission,
+   not that the peer accepted the session. Allow normal polling (45–75 seconds).
+5. Have the cooperating peer accept the logon. ACTIVE requires a matching acceptance packet.
+6. Have the peer send a benign non-operational message requiring a response. ATC INDEX -> 4L LOG;
+   select the newest message at 1R. Review every page before choosing the appropriate response.
+   Verify on the confirmation page and select 5R SEND. SENDING means queued; the response
+   status changes on server acceptance. Verify receipt independently at the cooperating peer.
+7. Confirm ordinary ACARS weather/TELEX still works with the same pilot session.
+8. Close any outstanding response-required messages. ATC INDEX -> 5L LOGON/STATUS -> 1R END ->
+   5R CONFIRM. CLOSED / LOGOFF RELAYED means the server accepted the logoff request, not proof
+   that the peer closed its session. Confirm at the ground endpoint, then disconnect ACARS.
+
+Failure: DELIVERY UNKNOWN blocks additional CPDLC transmissions; do not blindly retry.
+Confirm the state with the peer. LOGON/STATUS -> 4R RESET -> 5R CONFIRM abandons only local state,
+not the remote session. Use a fresh, unused test identity for each launch. The server retains
+queued messages; old messages or peers that reuse IDs can be incompatible. There is one trial
+session per launch and a finite message-ID budget. No automatic handoffs, structured requests,
+free-text ATC sends, synthetic test injection, automatic retry, or aircraft/FMC uplinks.
+No KUSA logon yet. Normal hardware and normal Start_Live.bat retain local-only ATC.
+If the peer does not accept the logon or the message remains pending, use independent peer
+logs and the Hoppie message log to diagnose; don't send repeated requests. Redact secrets
+and identifying information before sharing logs. Do not send real credentials in screenshots.
+
+Sources: Hoppie simulation network API https://www.hoppie.nl/acars/system/tech.html
+Magknight simulation documentation https://docs.magknight.org/hoppie/
+Recorded simulator exchanges https://aerowinx.com/board/index.php?topic=7591.100
+and https://aerowinx.com/board/index.php?topic=7591.120
+Dedicated Hoppie CPDLC specification currently unavailable; syntax and response attributes
+are experimental and need peer validation. KUSA compatibility not established.

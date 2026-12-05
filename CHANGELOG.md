@@ -1,0 +1,114 @@
+# Changelog
+
+## 0.7.2c alpha — physical MSG and runtime watchdog
+- Captain-only hardware status publishes one packed heartbeat/unread integer every 0.5 s, using the existing local X-Plane REST mechanism. No external network changes.
+- Lua combines the original native MSG (`war/main/53`, read only) with the shared Session.msg indication, independent of the active CDU page. Only the existing captain MSG output source changes in the new MobiFlight project.
+- Lua returns to native key mode and disables overlay/app entry when heartbeat expires (roughly 2–3 seconds, while Lua frames run). Clears only the OpenCMU contribution to MSG; native MSG remains independent.
+- Display recovery depends on Python and MobiFlight being connected; a dead display process cannot render native frames. Restart the script/MobiFlight if needed. A silent socket stall may take longer to detect than an explicit disconnect.
+- 33 unit tests, 41 legacy display snapshots, four GUI scenarios, and Lua mock passed. Actual native lamp dataref, timing, and hardware restart behavior require physical testing.
+
+## 0.7.2b2 alpha — hardware feedback hotfix
+- Route physical CONFIG as one sequence event (93), which selects bridge mode 2 and opens CONFIG atomically. Accept the previous paired-event protocol as well.
+- Add targeted 4R press/routing diagnostics to Lua and CONFIG reception logging to Python.
+- Wake MENU lease worker on native frame, display connection and bridge mode changes; retry acknowledgment at 50 ms while waiting, retain 250 ms steady-state renewal. Bypass ordinary native display throttle for acknowledged overlay updates.
+- Preserve the verified native MENU checks, opt-in flag, lease expiry, existing project mappings and Hoppie backend.
+- 30 Python unit tests, 41 legacy display snapshots, four GUI scenarios and Lua router mock passed. Physical CONFIG operation and latency still require validation.
+
+## 0.7.2b alpha — layout preparation only
+- Verify native FF767 MCDU MENU from physical capture: 1L FMC + ACT, 5R SETTINGS.
+- Move system CONFIG to 4R in both previews; do not alter other 5R actions.
+- Correct automatic capture title recognition and test exact captured frame.
+- Physical overlay remains disabled pending exclusive hardware input routing.
+
+## 0.7.2a alpha
+- Keep the modular runtime outside MobiFlight Scripts to avoid recursive duplicate filename discovery.
+- Preserve launcher filename and stock FlightFactor script/certificate lookup. No Lua, page or network protocol changes.
+- 24 unit tests, 41 legacy display snapshots, four GUI scenarios passed; external runtime and stock loader tested in a synthetic install. Actual MobiFlight/Windows not tested.
+
+## 0.7.2 alpha
+- Route incoming Hoppie records through a shared dispatcher using the existing single polling loop.
+- Preserve TELEX and information traffic in ACARS; retain unsupported inbound kinds in a separate bounded diagnostic inbox. No automatic replies or live ATC sessions.
+- Keep the virtual ATC service isolated; explicitly reject unsupported transport request types.
+- Preserve legacy histories, CDU pages, menu assignments, hardware and Lua adapter code.
+- Add four synthetic dispatcher tests and mixed-message mock GUI coverage. 23 unit tests, 41 unchanged legacy frames and four desktop GUI scenarios passed. No external network or hardware test.
+
+## 0.7.1 alpha
+- Add a shared ATC service protocol and injectable local service.
+- Add read-only session archive, optional persistent SoftCDU history and separate hardware history. Prior sessions never resume automatically.
+- Keep multipage messages unread until every page is viewed; gate response prompts on complete review.
+- Add information-only and multipage test cases; retain existing quick test action.
+- Refine context-sensitive ATC access, page numbers and archive labels.
+- 19 unit tests, 41 legacy frame checks and four GUI scenarios pass. No real network or physical hardware test. Hoppie and Lua bridge unchanged.
+
+## 0.7.0 alpha
+- Add dedicated Pegasus-inspired ATC pages and an in-process virtual ATC test service.
+- Support local DEMO session start/end, separate paginated message log, local test injection, verified replies and verified free-text test messages.
+- Share flight identification and aggregate unread indication with ACARS, without sending ATC traffic to Hoppie.
+- Preserve menu positions, existing hardware routing and the Hoppie backend.
+- Pass 14 unit tests, 41 unchanged legacy frames (ATC HOME replaced), and four local GUI scenarios.
+- ATC is local simulation only, even when ACARS is live. No external CPDLC, real clearance handling, ADS, FMC uplinks or physical annunciator changes.
+
+## 0.6.5 alpha
+- Move OpenCMU CONFIG to 5R in both standalone and integrated preview.
+- Leave standalone 1L and 6R blank; preserve native 1L FMC and 6R SETTINGS in the integrated preview.
+- Shared CONFIG page links to existing link status; 6L returns to the parent.
+- Extend native overlay collision and stale-frame checks to 5R.
+- Retain physical menu passthrough pending real frame capture and exclusive hardware key routing.
+- Pass eight unit tests (including all 42 golden frames) and three local GUI scenarios. No actual network traffic or hardware test.
+
+## 0.6.4 alpha
+- Add shared standalone system MENU: ACARS 2L, ATC 3L, SETTINGS 6R.
+- Add SETTINGS entry to existing link status controls.
+- Add synthetic FlightFactor integrated-menu preview, preserving native FMC and SETTINGS cells.
+- Add fail-closed menu-frame identification and exclusive input routing model with stale-frame rejection.
+- Capture native MENU frames locally, with scratchpad redacted; no hardware overlay enabled yet.
+- Retain the v0.6.3 backend, MF launcher and Lua input protocol.
+- Pass 42 golden-frame comparisons, four existing core tests, four new menu tests and three GUI scenarios (offline, mock live and synthetic integrated).
+
+## 0.6.3 alpha
+- Package the verified v0.6.2 page logic and SoftCDU v0.2 datalink implementation together.
+- Extract renderer primitives, page catalog, keys and shared session facade.
+- Isolate native stock script loading, FlyWithLua input bridge and GUI/display adapters.
+- Preserve existing MF launcher filename and input protocol.
+- Add optional private credential file and locate existing CA bundle without changing verification.
+- Use unified version numbering in SoftCDU and MF launcher logging.
+- Add repeatable golden-frame and mocked integration tests. No new operational functionality.
+
+## 0.7.2b-router — opt-in physical MENU integration alpha
+- Derive exact project mappings from supplied v050 project; four keys use a single unconditional Lua press/release router; disable eight duplicate mappings. MENU release now targets the actual MENU dataref.
+- Captain only: native overlay requires explicit flag, connected display and bridge, verified captured frame, and a renewable Lua-acknowledged lease. Native text is checked again at press. Unverified raw text leaves native keys and display alone.
+- New ordered event 93 opens CONFIG in physical AOC mode; 6L exits to AOC HOME; physical MENU restores native MENU. No changes to live Hoppie or offline ATC service.
+- Actual FWL raw symbol representation, command release, REST write support and hardware responsiveness remain unverified. See docs/INSTALL.md (supersedes historical router instructions).
+
+## 0.7.3 Alpha — mock ATC transport integration
+
+- Added opt-in `--mock-atc` / `Start_Mock_ATC.bat` with an in-process mock server and a separate client session. No sockets or external CPDLC protocol implementation.
+- Added synthetic session-bound message envelopes, remote/local ID correlation, duplicate suppression, mismatched session/station/flight rejection, and read-only previous session history.
+- Added controlled link down/up, queued message recovery, replay and lost response acknowledgement tests. Failed responses remain unconfirmed locally; retrying the same response is idempotent in the mock server.
+- Kept normal DEMO ATC, live Hoppie ACARS, physical display/routing, Lua, MobiFlight project and single polling dispatcher unchanged. Mock mode cannot be combined with live or persistent ATC history.
+- Included the dual-layout SoftCDU launcher verified by the user at home.
+- Validation: 40 Python unit tests, including the original 41 legacy frame comparisons; five desktop GUI scenarios. No live network or physical hardware test performed here.
+
+## 0.7.4 - offline CPDLC protocol lab
+- Added original experimental data2 codec and local fixture peer; reuse the existing Hoppie poll parser and ACARS dispatcher for mixed fixture records.
+- Explicit local pending/accepted/rejected logon and pending/confirmed termination, correlated responses, response attributes, duplicate/conflicting record checks and uncertain-delivery lockout.
+- Separate temporary SoftCDU --protocol-lab profile, no network access. KUSA is a local fixture label only.
+- No live CPDLC requests enabled; real Hoppie backend, Lua, MF project and hardware adapter unchanged. Termination fixture is deliberately not a claimed Hoppie protocol command.
+- 50 unit tests, 41 unchanged legacy ACARS display cases, six GUI scenarios passed on Linux; Windows and physical validation pending.
+
+## 0.7.4a — opt-in controlled-peer external CPDLC trial
+- Adds a separate live SoftCDU launcher with explicit, fixed cooperating peer selection; KUSA excluded.
+- Reuses one serialized Hoppie link and dispatcher. Non-trial profiles still reject external CPDLC.
+- Implements asynchronous logon, matching acceptance, explicit correlated response sends and experimental LOGOFF. Relay acceptance is not remote acknowledgement.
+- Preserves unrelated traffic in diagnostics; no automatic retransmission or handoff; local reset is not remote logoff. One session per launch, bounded IDs, fresh test identity required.
+- No synthetic traffic, free-text ATC sends, aircraft uplinks or changes to hardware adapter/Lua/MobiFlight mappings.
+- Tests: 55 Python unit tests including 5 new controlled-trial tests; 7 GUI scenarios using mocked network only; legacy display comparisons unchanged. External interoperability untested.
+
+## 0.7.4b — experimental KUSA logon probe
+
+Separate opt-in SoftCDU profile; explicit KUSA peer, strict acceptance matching, read-only unverified reply log, no synthetic test injections or clearance responses. Includes the controlled-peer dialog fix. No changes to normal Hoppie transport or hardware adapters. External validation outstanding.
+
+## Repository migration (v0.7.4b baseline)
+- Source modules unchanged. Repository layout, launcher paths, documentation, CI and test fixture paths updated.
+- Personal MobiFlight projects replaced by anonymous synthetic mapping fixtures; actual hardware mapping is not certified by these fixtures.
+- User reported successful external KUSA logon and informational uplink; full CPDLC response handling and hardware watchdog/MSG remain unverified.

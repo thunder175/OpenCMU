@@ -1,37 +1,57 @@
 # OpenCMU
 
-**An open-source, aircraft-independent Communications Management Unit for flight simulation.**
+**An aircraft-independent communications management unit for flight simulation.**
 
-OpenCMU brings simulated airline operational communications (AOC), ACARS and CPDLC functionality to desktop flight simulators and physical cockpit installations.
+OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-Inspired by the Honeywell Pegasus avionics architecture, OpenCMU is designed to complement existing aircraft avionics without replacing native flight management functionality.
+**Alpha baseline: v0.7.4b.** This initial repository is intended for private development pending licensing and release review. No open-source license has been granted yet.
 
-### Features
+## Capabilities and status
 
-- Hoppie ACARS integration
-- Experimental CPDLC connectivity
-- Standalone SoftCDU application
-- Physical CDU integration through MobiFlight
-- FlightFactor 757/767 native MCDU integration
-- Integrated and standalone operating profiles
-- Persistent message history
-- Configurable communications architecture
-- Offline ATC simulation and protocol testing
+| Capability | Status |
+|---|---|
+| Standalone SoftCDU, offline demo | User tested |
+| Live Hoppie ACARS, TELEX, weather | User tested |
+| FlightFactor 757/767 captain PFP-4 integration via MobiFlight and FlyWithLua | 767 native display, keys and enhanced MENU user tested |
+| Local ATC and mock transport / protocol lab | User tested |
+| KUSA external simulated logon and information uplink | User reported successful logon; hub reported service not in use |
+| External CPDLC responses / logoff | Experimental, independent verification outstanding |
+| Physical MSG and runtime watchdog | Implemented, complete physical validation outstanding |
+| Live CPDLC on physical CDU | Not implemented |
+| SimBrief, airline profiles, OOOI, additional hardware | Planned |
 
-### Development objectives
+## Quick start
 
-- Expanded simulated CPDLC functionality
-- SimBrief integration
-- Airline-specific AOC profiles
-- Automated OOOI reporting
-- Load control and dispatch integration
-- Additional aircraft and hardware support
-- Dedicated physical CMU operation
+Use Python 3 with Tkinter (the local regression environment uses Python 3.13). From the repository root, `python softcdu.py` launches offline. On Windows, double-click `launchers/Start_SoftCDU.bat`. For other profiles, installation, certificate verification and hardware deployment, see [installation](docs/INSTALL.md). Hardware and regression tests require `websockets` (see `requirements.txt`). Do not put the application package inside the MobiFlight Scripts directory.
 
-### Design philosophy
+## Architecture
 
-OpenCMU is aircraft-independent, hardware-independent and modular. Aircraft-specific integration enhances functionality but is not a prerequisite for operation.
+- `opencmu/` — shared application, display, aircraft adapters, interfaces, pages and services.
+- `hardware/` — FlyWithLua and MobiFlight entry points; anonymous mapping reference, not a complete cockpit project.
+- `launchers/` — Windows launchers; `softcdu.py` remains at the root.
+- `tests/` — offline unit, GUI, display and Lua mocks; synthetic mapping fixtures.
+- `docs/` — installation and test procedures.
+- `.github/` — offline regression workflow and issue templates.
 
-### Disclaimer
+See [design history](DESIGN.md), [roadmap](ROADMAP.md), [changelog](CHANGELOG.md), [contribution guidance](CONTRIBUTING.md) and [security](SECURITY.md).
 
-OpenCMU is intended exclusively for flight simulation and virtual aviation networks. It is not certified avionics software and must never be used for real-world aviation.
+## Deployment packaging
+
+Run `python tools/build_release.py` to generate a conventional flat runtime ZIP in `dist/`. It excludes private hardware projects and local state; use the existing private project for hardware deployment.
+
+## Local regression tests
+
+```sh
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -p 'test_*.py' -v
+python -m tests.test_softcdu
+lua tests/router_mock.lua
+```
+
+GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.test_softcdu`). Tests use local fixtures or mocked network responses, not a live Hoppie account. CI has been configured but not run on GitHub yet.
+
+## References and disclaimer
+
+[Hoppie ACARS](https://www.hoppie.nl/acars/system/tech.html), [VATFLOW vUSAlink](https://vatflow.io/vusalink/index.html), [EasyCPDLC Modernized](https://github.com/fresH229a/EasyCPDLC-Modernized). These are interoperability and design references, not bundled dependencies or endorsements. The stock MobiFlight script must be provided by the user's own installation. Proprietary manuals and personal project files are not included.
+
+**For flight simulation only. Not certified avionics; never use in real-world aviation.** Live CPDLC trials are experimental, not an operationally validated virtual ATC client. Keep normal simulation communications available and respect network rules.

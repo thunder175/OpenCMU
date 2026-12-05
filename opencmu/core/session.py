@@ -1,0 +1,38 @@
+"""Terminal-independent application composition."""
+from .cdu import CDU
+from ..pages.system import SYSTEM_MENU
+from ..services.hoppie import Link
+from ..services.virtual_atc import VirtualATC
+
+class Session:
+    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,**options):
+        self.link = link if link is not None else Link(wake,**options)
+        self.cdu = CDU(self.link, atc_service=atc_service if atc_service is not None else VirtualATC(atc_history))
+
+    def key(self,code):
+        self.cdu.key(code)
+
+    def select(self,mode):
+        self.cdu.select(mode)
+
+    def menu(self):
+        self.select(SYSTEM_MENU)
+        # MENU from settings or link-status always returns to system root.
+        self.cdu.screen = 'SYSTEM MENU'
+        self.cdu.stack = []
+        self.cdu.scratch = self.cdu.notice = ''
+        self.cdu.confirm = None
+        self.cdu.page = self.cdu.detail = 0
+        self.cdu.selected = None
+        self.cdu.list_snapshot = []
+
+    def config(self):
+        self.menu()
+        self.key(10)
+
+    def render(self):
+        return self.cdu.render()
+
+    @property
+    def msg(self):
+        return bool(self.cdu.unread() or self.cdu.atc.service.unread)

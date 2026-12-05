@@ -1,0 +1,266 @@
+"""Pegasus-inspired local ATC test pages, shared by all terminal adapters.
+Only non-operational, local test messages; no live CPDLC or FMS uplinks.
+"""
+import re
+import textwrap
+from ..display.renderer import Frame
+from ..services.virtual_atc import VirtualATC
+from ..services.atc_interface import ATCService
+
+class ATCPages:
+    def __init__(self, service: ATCService = None):
+        self.service = service if service is not None else VirtualATC()
+        self.screen = 'LOGON'
+        self.station = getattr(self.service,'peer','')
+        self.page = 0
+        self.snapshot = []
+        self.selected = None
+        self.response = ''
+        self.draft = ''
+        self.reviewed = False
+        self.visited = set()
+        self.log_scope = 'CURRENT'
+
+    def enter(self):
+        self.log_scope='CURRENT'
+        pending = self.service.pending
+        unread = self.service.unread
+        if not self.service.active: self.go('LOGON')
+        elif len(unread)==1 and not any(m is not unread[0] for m in pending): self.open(unread[0])
+        elif len(pending)==1 and not unread: self.open(pending[0])
+        elif pending or unread: self.log_scope='CURRENT'; self.go('LOG')
+        else: self.go('INDEX')
+
+    def go(self, screen):
+        self.screen=screen; self.page=0; self.response=''; self.snapshot=[]
+
+    def open(self, msg):
+        self.selected=msg; self.go('UPLINK'); self.visited={0}; self.reviewed=False
+        self.review_page()
+
+    def review_page(self):
+        self.visited.add(self.page)
+        self.reviewed=len(self.visited)==len(self.body_pages())
+        if self.reviewed: self.service.mark_read(self.selected)
+
+    def log_items(self):
+        return list(reversed(self.service.archive if self.log_scope=='ARCHIVE' else self.service.messages))
+
+    def title(self, f, label, page):
+        limit=24-len(page)-1
+        label=label[:limit]
+        f.put(0,label,(limit-len(label))//2)
+        f.put(0,page,24-len(page),size=1)
+
+    def body_pages(self):
+        lines=[]
+        for line in (self.selected.body if self.selected else '').splitlines():
+            lines.extend(textwrap.wrap(line,24) or [''])
+        return [lines[n:n+5] for n in range(0,len(lines),5)] or [[]]
+
+    def key(self, c, code):
+        s=self.screen; svc=self.service
+        lab=getattr(svc,'protocol_lab',False)
+        external=getattr(svc,'external_trial',False)
+        if code in (28,29):
+            count=max(1,(len(self.log_items())+4)//5) if s=='LOG' else len(self.body_pages()) if s=='UPLINK' else 1
+            self.page=max(0,min(count-1,self.page+(1 if code==29 else -1)))
+            if s=='UPLINK': self.review_page()
+            return
+        if not 1<=code<=12: return
+        if s=='LOGON':
+            if external:
+                if code==7 and svc.state=='ACTIVE': self.go('END VERIFY')
+                elif code==7 and not svc.locked:
+                    if svc.connect(self.station,c.fields['flight']): self.selected=None; c.notice='LOGON QUEUED'
+                    else: c.notice=svc.error
+                elif code==10 and svc.locked and not svc.inflight: self.go('TRIAL RESET')
+                elif code==6: self.go('INDEX')
+                return
+            if lab:
+                if code==1 and not svc.locked: self.station=c.transfer(self.station,lambda x:x in ('DEMO','KUSA'),4)
+                elif code==2 and not svc.locked: c.field('flight',lambda x:bool(re.fullmatch('[A-Z0-9]{1,8}',x)),8)
+                elif code==7 and svc.state=='ACTIVE' and not svc.uncertain: self.go('END VERIFY')
+                elif code==7 and not svc.locked:
+                    if svc.connect(self.station,c.fields['flight']): self.draft=''; self.selected=None; c.notice=svc.state
+                    else: c.notice=svc.error
+                elif code==8 and svc.state=='LOGON PENDING': svc.accept(True); c.notice=svc.state
+                elif code==9 and svc.state=='LOGON PENDING': svc.accept(False); c.notice=svc.state
+                elif code==8 and svc.state=='END PENDING': svc.finish(); c.notice=svc.state
+                elif code==10 and svc.locked: self.go('LAB RESET')
+                elif code==6: self.go('INDEX')
+                return
+            if code==1 and not svc.active:
+                self.station=c.transfer(self.station,lambda x: x=='DEMO',4)
+            elif code==2:
+                if svc.active and c.scratch: c.notice='END TEST SESSION FIRST'
+                else: c.field('flight',lambda x:bool(re.fullmatch('[A-Z0-9]{1,8}',x)),8)
+            elif code==7:
+                if svc.active: self.go('END VERIFY')
+                elif svc.connect(self.station,c.fields['flight']):
+                    self.draft=''; self.selected=None; c.notice='LOCAL SESSION READY'
+                else: c.notice=getattr(svc,'error','') or 'ENTER DEMO / FLT NO'
+            elif code==6: self.go('INDEX')
+        elif s=='INDEX':
+            if code==5: self.go('LOGON')
+            elif code==4: self.log_scope='CURRENT'; self.go('LOG')
+            elif code==1: self.log_scope='ARCHIVE'; self.go('LOG')
+            elif code==3 and svc.active and not external: self.go('TEST SCENARIOS')
+            elif code==9 and svc.active and not external: self.go('FREE TEXT')
+            elif code==11 and svc.active and not external:
+                if not svc.inject(): c.notice='TEST MESSAGE BLOCKED'; return
+                c.notice='MOCK MESSAGE QUEUED' if getattr(svc,'mock_network',False) and not svc.online else 'LOCAL TEST MSG RECEIVED'
+        elif s=='TRIAL RESET' and external:
+            if code==6: self.go('LOGON')
+            elif code==11 and svc.reset(): self.go('LOGON'); c.notice=svc.error
+        elif s=='LAB RESET' and lab:
+            if code==6: self.go('LOGON')
+            elif code==11: svc.reset(); self.go('LOGON'); c.notice='LOCAL LAB RESET'
+        elif s=='TEST SCENARIOS':
+            if lab:
+                if code==6: self.go('INDEX')
+                elif code==4: svc.replay(); c.notice=f'DUP {svc.duplicates} REJ {svc.rejected}'
+                elif code==10: svc.online=not svc.online; c.notice='LAB LINK UP' if svc.online else 'LAB LINK DOWN'
+                elif code==11: svc.lose_next_ack=True; c.notice='NEXT ACK LOST'
+                elif code in (1,2,3,7,8,9):
+                    if svc.inject({1:'basic',2:'info',3:'long',7:'roger',8:'affirm',9:'unknown'}[code]): self.go('INDEX'); c.notice='LAB MESSAGE RECEIVED'
+                    else: c.notice='LAB MESSAGE BLOCKED'
+            elif getattr(svc,'mock_network',False) and code in (4,10,11):
+                if code==4: c.notice='REPLAY QUEUED' if svc.replay() else 'NO MESSAGE TO REPLAY'
+                elif code==10: c.notice='MOCK LINK UP' if svc.toggle_link() else 'MOCK LINK DOWN'
+                else: svc.server.lose_next_reply=True; c.notice='NEXT RESPONSE ACK LOST'
+            elif code==6: self.go('INDEX')
+            elif code in (1,2,3) and svc.inject({1:'basic',2:'info',3:'long'}[code]):
+                self.go('INDEX'); c.notice='MOCK MESSAGE QUEUED' if getattr(svc,'mock_network',False) and not svc.online else 'LOCAL TEST MSG RECEIVED'
+        elif s=='LOG':
+            if code==6: self.go('INDEX')
+            elif 7<=code<=11 and code-7<len(self.snapshot): self.open(self.snapshot[code-7])
+        elif s=='UPLINK':
+            m=self.selected
+            if code==12: self.go('LOG')
+            elif code in (4,5,11) and self.can_respond() and self.page==len(self.body_pages())-1:
+                if not self.reviewed: c.notice='REVIEW ALL PAGES'; return
+                response=self.response_keys().get(code)
+                if not response: return
+                if response=='STANDBY' and m.status=='STANDBY': return
+                self.go('VERIFY RESPONSE'); self.response=response
+        elif s=='VERIFY RESPONSE':
+            if code==6: self.go('UPLINK'); self.page=len(self.body_pages())-1
+            elif code==11:
+                if svc.respond(self.selected,self.response): self.go('UPLINK'); self.page=len(self.body_pages())-1; c.notice='SEND QUEUED' if external else 'LAB SEND ACCEPTED' if lab else 'LOCAL RESPONSE SAVED'
+                else: c.notice=getattr(svc,'error','') or 'RESPONSE NOT AVAILABLE'
+        elif s=='FREE TEXT':
+            if code==1: self.draft=c.transfer(self.draft)
+            elif code==6: self.go('INDEX')
+            elif code==11 and self.draft and svc.active: self.go('VERIFY TEXT')
+        elif s=='VERIFY TEXT':
+            if code==6: self.go('FREE TEXT')
+            elif code==11:
+                if svc.request(self.draft): self.draft=''; self.go('LOG')
+                else: c.notice=getattr(svc,'error','') or 'REQUEST NOT AVAILABLE'
+        elif s=='END VERIFY':
+            if code==6: self.go('LOGON')
+            elif code==11:
+                if svc.disconnect() is False: c.notice=svc.error
+                else: self.draft=''; self.go('LOGON'); c.notice=svc.state if (lab or external) else 'LOCAL SESSION ENDED'
+
+    def response_keys(self):
+        svc=self.service; m=self.selected
+        if getattr(svc,'protocol_lab',False) or getattr(svc,'external_trial',False):
+            choices=svc.response_choices(m)
+            keys={}
+            if 'STANDBY' in choices: keys[4]='STANDBY'
+            for first,second in (('WILCO','UNABLE'),('ROGER',''),('AFFIRM','NEGATIVE')):
+                if first in choices: keys[5]=first
+                if second in choices: keys[11]=second
+            return keys
+        return {4:'STANDBY',5:'WILCO',11:'UNABLE'}
+
+    def can_respond(self):
+        m=self.selected
+        return self.service.active and getattr(self.service,'state','ACTIVE')=='ACTIVE' and not getattr(self.service,'uncertain',False) and not getattr(self.service,'inflight',False) and (not getattr(self.service,'external_trial',False) or self.service.online) and m and any(x is m for x in self.service.messages) and m.direction=='RX' and m.response_required and m.status in ('OPEN','STANDBY')
+
+    def render(self,c):
+        f=Frame(); s=self.screen; svc=self.service
+        f.heading('ATC '+s)
+        mock=getattr(svc,'mock_network',False)
+        lab=getattr(svc,'protocol_lab',False)
+        external=getattr(svc,'external_trial',False)
+        f.center(11,'KUSA LOGON PROBE' if getattr(svc,'kusa_trial',False) else 'LIVE SIM TRIAL' if external else 'OFFLINE PROTOCOL LAB' if lab else 'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY',1)
+        if s=='LOGON' and external:
+            f.heading('ATC LOGON/STATUS'); f.pair(1,' LOGON TO' if getattr(svc,'kusa_trial',False) else ' TEST PEER','SESSION ',1)
+            f.pair(2,self.station,'END>' if svc.state=='ACTIVE' and not svc.inflight else 'START>' if not svc.locked and not svc.session_id and svc.online else '')
+            f.put(3,' FLT NO',size=1); f.put(4,svc.flight or c.fields['flight'] or '[      ]')
+            f.put(5,' CONNECT ACARS FIRST' if not svc.online else ' HOPPIE SIMULATION',size=1)
+            if svc.locked and not svc.inflight: f.pair(8,'','RESET>')
+            f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.online else 'DOWN',svc.state)
+            f.pair(12,'<ATC INDEX')
+        elif s=='TRIAL RESET':
+            f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK REMOTE PEER FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
+        elif s=='LOGON' and lab:
+            f.heading('ATC LOGON/STATUS'); f.pair(1,' LOGON TO','LAB SESSION ',1)
+            f.pair(2,self.station or '[----]','END>' if svc.state=='ACTIVE' and not svc.uncertain else 'START>' if not svc.locked else '')
+            f.put(3,' FLT NO',size=1); f.pair(4,svc.flight if svc.locked else c.fields['flight'] or '[      ]','ACCEPT>' if svc.state=='LOGON PENDING' else 'CONFIRM END>' if svc.state=='END PENDING' else '')
+            f.pair(6,'','REJECT>' if svc.state=='LOGON PENDING' else '')
+            f.pair(8,'','RESET>' if svc.locked else '')
+            f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.online else 'DOWN','UNCERTAIN' if svc.uncertain else svc.state)
+            f.pair(12,'<ATC INDEX')
+        elif s=='LAB RESET':
+            f.heading('RESET LOCAL LAB'); f.center(4,'ABANDON LOCAL SESSION?'); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
+        elif s=='LOGON':
+            f.heading('ATC LOGON/STATUS')
+            f.pair(1,' LOGON TO','SESSION ',1)
+            f.pair(2,self.station or '[----]','END>' if svc.active else 'START>' if self.station=='DEMO' and c.fields['flight'] else '')
+            f.put(3,' FLT NO',size=1); f.put(4,svc.flight if svc.active else c.fields['flight'] or '[      ]')
+            f.put(5,' TEST STATION',size=1); f.put(6,'DEMO ONLY')
+            f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,('MOCK UP' if svc.online else 'MOCK DOWN') if mock else 'LOCAL','ACTIVE' if svc.active else 'OFF')
+            if svc.storage_error: f.put(8,'LOG STORAGE ERROR',size=1)
+            f.pair(12,'<ATC INDEX','')
+        elif s=='INDEX':
+            f.heading('ATC INDEX')
+            f.pair(2,'<ARCHIVE'); f.pair(8,'<LOG'); f.pair(10,'<LOGON/STATUS','TEST MSG>' if svc.active and not external else '')
+            if svc.active and not external: f.pair(6,'<TEST CASES','FREE TEXT>')
+            if svc.storage_error: f.put(4,'LOG STORAGE ERROR',size=1)
+            if svc.unread: f.put(3,'NEW MSG IN LOG',size=1)
+        elif s=='TEST SCENARIOS':
+            f.heading('ATC TEST SCENARIOS'); f.pair(2,'<RESPONSE TEST'); f.pair(4,'<INFO ONLY'); f.pair(6,'<MULTIPAGE TEST'); f.pair(12,'<ATC INDEX')
+            if lab:
+                f.pair(2,'<RESPONSE TEST','ROGER>'); f.pair(4,'<INFO ONLY','AFFIRM>'); f.pair(6,'<MULTIPAGE TEST','UNKNOWN>'); f.pair(8,'<REPLAY','LINK DOWN>' if svc.online else 'LINK UP>'); f.pair(10,f'DUP {svc.duplicates}','LOSE ACK>')
+            elif mock:
+                f.pair(8,'<REPLAY', 'LINK DOWN>' if svc.online else 'LINK UP>')
+                f.pair(10,'','LOSE ACK>')
+                f.put(9,f'DUP {svc.duplicates} REJ {svc.rejected}',size=1)
+        elif s=='LOG':
+            items=self.log_items(); count=max(1,(len(items)+4)//5)
+            self.page=min(self.page,count-1); self.title(f,'ATC ARCHIVE' if self.log_scope=='ARCHIVE' else 'ATC LOG',f'{self.page+1}/{count}')
+            if self.log_scope=='CURRENT': f.pair(1,' UTC  DIR  ID','STATUS ',1)
+            self.snapshot=items[self.page*5:self.page*5+5]
+            for i,m in enumerate(self.snapshot):
+                f.pair(2+i*2,f'{m.utc} {m.direction} {m.ident}',('NEW' if m.unread else m.status)+'>')
+                if self.log_scope=='ARCHIVE': f.put(1+i*2,f'{m.date} {m.flight}',size=1)
+            if not items: f.center(6,'NO ATC MESSAGES')
+            f.pair(12,'<ATC INDEX')
+        elif s=='UPLINK':
+            m=self.selected; pages=self.body_pages(); self.page=min(self.page,len(pages)-1)
+            self.title(f,f'{m.utc} ATC '+('UPLINK' if m.direction=='RX' else 'DOWNLINK'),f'{self.page+1}/{len(pages)}')
+            f.pair(1,(' RA '+svc.refs[m.ident].ra if (lab or external) and m.ident in svc.refs else ' SIM MESSAGE' if external else ' TEST MESSAGE'), 'STATUS ',1); f.pair(2,f'{m.ident} {m.flight}',m.status)
+            for i,line in enumerate(pages[self.page],3): f.put(i,line,size=1)
+            if self.can_respond() and self.reviewed and self.page==len(pages)-1:
+                keys=self.response_keys()
+                f.pair(8,'<STANDBY' if m.status!='STANDBY' and 4 in keys else '')
+                f.pair(10,'<'+keys[5] if 5 in keys else '',keys[11]+'>' if 11 in keys else '')
+            if self.page<len(pages)-1: f.center(9,'MORE - NEXT PAGE',1)
+            elif not self.reviewed: f.center(9,'REVIEW ALL PAGES',1)
+            f.pair(12,'','LOG>')
+        elif s=='VERIFY RESPONSE':
+            f.heading('VERIFY RESPONSE'); f.put(2,self.response); f.put(4,f'MSG {self.selected.ident}'); f.pair(10,'','SEND>'); f.pair(12,'<CANCEL')
+        elif s=='FREE TEXT':
+            f.heading('ATC FREE TEXT'); f.put(1,' TEST TEXT',size=1); f.put(2,self.draft or '[                      ]')
+            if self.draft: f.pair(10,'','VERIFY>')
+            f.pair(12,'<ATC INDEX')
+        elif s=='VERIFY TEXT':
+            f.heading('VERIFY TEST REQUEST'); f.put(2,self.draft); f.pair(10,'','SEND>'); f.pair(12,'<CANCEL')
+        elif s=='END VERIFY':
+            f.heading('END SIM SESSION' if external else 'END LOCAL SESSION'); f.center(4,'SEND LOGOFF TO PEER?' if external else 'END THIS TEST SESSION?'); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
+        f.put(13,(c.scratch or svc.error or c.notice) if external else (c.notice or c.scratch))
+        return f.encode()

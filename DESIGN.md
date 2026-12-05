@@ -1,0 +1,137 @@
+# OpenCMU design history through v0.7.4b
+
+This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
+
+## Original design baseline — 0.6.5
+
+For flight simulation only. One application, multiple terminals.
+
+## Requirements
+- Shared application and logical 24 × 14 display cells across hardware and SoftCDU.
+- Pegasus visual standard; BlueBird-inspired airline menus. Original implementation.
+- Physical and software interfaces own input capture, presentation, device management only.
+- Use stock MF aircraft scripts unchanged. One display writer per physical CDU.
+- FlyWithLua is replaceable transport, not application logic. Existing 16-slot protocol retained.
+- Keep credentials and user data outside the replaceable application package.
+- Offline by default; live communication explicitly selected. Verify TLS.
+- Do not fabricate aircraft telemetry or advertise unavailable functionality as working.
+- Future standalone hardware mode must not require an FMC.
+
+## Implemented boundaries
+`core/session.py`: common session construction, logical keys, mode, display and unread indication.
+`core/cdu.py`: existing page controller and scratchpad behavior.
+`core/keys.py`, `pages/catalog.py`: key mapping and page catalog.
+`display/renderer.py`: common cell encoding and drawing primitives.
+`services/hoppie.py`: asynchronous simulation-network backend.
+`core/configuration.py`: local credential resolution.
+`interfaces/softcdu.py`: Tkinter interface and offline test injection.
+`interfaces/mobiflight.py`: single-writer display arbitration and native display consumption.
+`interfaces/lua_bridge.py`: existing input transport.
+`aircraft/flightfactor.py`: explicit stock script loading.
+
+## Compatibility / limits
+Existing captain-only hardware integration and mode codes 0/1/2 retained.
+The SoftCDU runs without MobiFlight, X-Plane, FlyWithLua or websockets.
+The MF interface still depends on its bundled websockets and stock aircraft script.
+No additional hardware configuration changes. Application-level exceptions and
+MF updates may still require remediation; this release does not guarantee failover.
+No physical MSG indication or heartbeat changes in this release. Shared session
+facade does not yet implement simultaneous terminals. Separate operating profiles
+and per-domain page handlers are next-stage changes, not claimed complete.
+
+## System-menu contract (0.7.2b, verified FF767 layout)
+Standalone mode reserves 2L for ACARS, 3L for ATC, 4R for OpenCMU CONFIG. 1L, 5R and 6R remain blank.
+6L is reserved for returning to the parent page. The CONFIG page currently
+provides a functional LINK STATUS selection only. No future functions are advertised.
+No FMC selection is displayed without a native FMC. The Python-only mode 3
+is internal to the standalone terminal; the Lua protocol remains 0/1/2.
+Integrated mode preserves FlightFactor 1L FMC including <ACT> and 5R SETTINGS. The overlay
+helper in aircraft/flightfactor_menu.py consumes native 336-cell frames and
+adds only ACARS/ATC/CONFIG cells when the expected layout is identified and the
+target rows are blank. Stale injected-key routing must be suppressed, not
+forwarded to the native FMC.
+The integrated preview uses synthetic native frames; the native FMC and
+SETTINGS destinations are explicitly labelled as not emulated. The actual
+MobiFlight hardware adapter does not enable overlay or intercept keys yet.
+A safe hardware router must own both press and release for 2L/3L/4R, preserve
+native pass-through everywhere else (especially 1L and 5R), and fail closed on lost sync.
+Captain native MENU diagnostic capture removes the scratchpad and writes only
+local display cells. No network upload. The observed native title is MCDU MENU. The captured frame is a regression
+fixture. Live exclusive routing still requires simulator validation.
+
+## Local ATC test domain (0.7.0)
+`pages/atc.py` owns local ATC page state, navigation, scratchpad field transfers
+and display generation using the shared Frame renderer.
+`services/virtual_atc.py` owns the local session, message identities, responses
+and log. It has no network or simulator control dependency. Only DEMO is
+accepted as a station. All ATC pages identify the local test scope. Existing
+ACARS Hoppie functionality remains independently available.
+The ATC log is in memory and reset on a new local session; no real ATC traffic
+is generated. Both terminal adapters use the same CDU controller and ATC page
+module. SoftCDU MSG aggregates ACARS and local ATC unread flags. No physical MSG
+light change. Real aircraft integration and external protocol support are not
+implemented. Reference: Honeywell Pegasus guide section 17, visual conventions
+from figures 17-1, 17-20 and 17-21; local-only prompts and layouts are adaptations,
+not exact reproductions or operational procedures.
+
+## Local ATC refinements (0.7.1)
+`services/atc_interface.py` defines the transport-independent local test contract.
+The shared session injects the service into ATCPages; no new network behavior.
+Historical sessions are read-only; pending items close on restart, message IDs
+remain unique across the history, and archive entries carry date, flight and
+session identity. Storage uses an atomic replacement; corrupt input is preserved
+and reported. Persistence is opt-in in SoftCDU via --persist-atc, and enabled
+for the hardware adapter in a separate file. Concurrent writers are unsupported.
+Unread flags remain set until all pages are visited. Contextual ATC access opens
+logon, a single outstanding message, the log, or index as appropriate. Test
+scenario prompts and the archive are simulator adaptations, not exact Pegasus
+features. Native menu, Lua routing and physical annunciator remain unchanged.
+
+## Shared inbound message dispatch (0.7.2)
+The existing Hoppie Link remains the sole owner of polling, request pacing,
+credentials and network IO. `services/dispatcher.py` classifies received
+records without interpreting unsupported message bodies. TELEX, INFO and
+INFOREQ retain existing ACARS presentation and history; other kinds are
+retained in a separate bounded, local diagnostic inbox. VirtualATC is not
+a subscriber to external messages and cannot cause network sends. Outgoing
+transport requests remain restricted to the existing ACARS functions.
+The diagnostic inbox uses the same per-interface storage root as ACARS,
+with atomic replacement and preservation of corrupt files. No migration
+of prior ACARS records or concurrent writer support. This is a simulation
+transport foundation, not external CPDLC support. No changes to page logic,
+Lua interface, native menu overlay activation or physical annunciators.
+
+## MobiFlight deployment boundary (0.7.2a)
+MobiFlight recursively discovers Python files under Scripts and indexes their
+basenames. Python packages with repeated __init__.py cannot reside there.
+Keep the mapped launcher in Winwing; deploy the modular package to
+%LOCALAPPDATA%\OpenCMU\runtime\opencmu. The launcher explicitly supplies
+the external package search path and the stock-script directory. Certificate
+lookup still supports the existing Winwing bundle. SoftCDU continues to use
+its adjacent package. Never store backups containing .py files under Scripts.
+
+### Physical MENU router alpha
+Four captain keys (2L, 3L, 4R, MENU) are routed exclusively in Lua, independent of cached MobiFlight mode preconditions. Press and release are latched together. Native overlay is opt-in and requires Python frame matching plus a renewable Lua acknowledgment of exact native symbols. No raw dataref representation is assumed valid until checked. A stale verified lease suppresses ambiguous presses until expiry. Other hardware bindings remain unchanged. Physical CONFIG uses existing AOC bridge mode 2 with ordered event 93; physical MENU restores native MENU. This is not a complete process watchdog. See docs/INSTALL.md for physical test gate and rollback.
+
+### 0.7.2b2 hardware feedback
+CONFIG is a single ring event 93 selecting mode 2 and entering SYSTEM CONFIG. The native MENU handshake wakes on frame/bridge/display changes and retries acknowledgment after 50 ms while awaiting Lua verification. Ordinary lease renewal remains 250 ms. The native overlay is still opt-in and conditional on both native page recognition and a live lease. The actual simulator latency is not established by mock tests.
+
+## 0.7.2c hardware status
+The captain adapter publishes `opencmu/cdu/runtime_status`: zero if not ready, otherwise a changing positive token times two plus the shared unread flag. Lua derives `opencmu/cdu/msg_combined` by OR-ing native `war/main/53` (read-only) with a fresh OpenCMU unread flag. The captain physical MSG output has one writer in MobiFlight. A stale heartbeat resets mode to zero, removes overlay readiness, and blocks entering OpenCMU until a new heartbeat. This is key-mode recovery, not a process supervisor or independent display writer. Native data remains untouched. No change to Hoppie or local ATC transport.
+
+## v0.7.3: mock ATC transport boundary
+
+`MockNetworkATC` implements the existing ATC service contract using a separate in-process `MockServer` and synthetic `Envelope` records. The server owns its session token, queue and response ledger; the client owns local message IDs, display state and a session-scoped correlation table. Validated envelopes are acknowledged after recording; exact repeats are not displayed twice, and inconsistent or foreign-session records are rejected without acknowledgement. A response awaiting retry is locked to the same local message and response value. The server deduplicates identical retries after a simulated lost acknowledgement. Link outages do not end the session or affect ACARS; reconnection drains the queue. Ending the session requires the mock server to acknowledge termination. Mock-only controls exercise these paths via the shared ATC pages. They are not actual CPDLC protocol fields, and this implementation is not a network server or Hoppie adapter.
+
+The mock service is selected only through the offline desktop launch option. It has no sockets, credentials, real station logons, automatic external traffic or persistent history. Ordinary ATC continues to use VirtualATC, including in live ACARS and physical hardware profiles. Existing network records still enter the isolated diagnostic inbox; they cannot enter the mock service. A real simulation-network adapter, protocol mapping, asynchronous network lifecycle, session resumption/timeout policy and KUSA interoperability remain future work. Hardware files from 0.7.2c are unchanged and physical MSG/watchdog acceptance remains separately pending unless confirmed by the user.
+
+## 0.7.4 protocol boundary
+The experimental cpdlc_codec.py handles data2 fields; cpdlc_lab.py consumes local Hoppie-format poll fixtures via the existing parse_response function. Other message kinds go to the ordinary dispatcher in demo mode. ProtocolLabATC is injected only by the opt-in SoftCDU lab profile. No live CPDLC route or outbound request is added. The previous virtual and mock service profiles remain available.
+
+The mock peer controls are not pilot controls for actual stations. The session-end fixtures, response mapping and acknowledgement model remain provisional until verified with simulation-network documentation. Duplicate detection uses peer plus message ID for the lifetime of this local test service; real peers may reuse IDs, and late messages from a previous session require a validated policy. A lost local send acknowledgement locks sending until explicit lab reset; no automatic retry or implied remote confirmation. No structured clearance execution, handoff, real aviation use, or FMS uplink.
+
+## 0.7.4a controlled-peer trial
+The opt-in SoftCDU composition attaches LiveATC to the existing Link. The Link owns all HTTP requests and polling, with the CPDLC handler accepting only its fixed peer and current session. Other messages follow the existing dispatcher. The trial has independent local states, asynchronous send callbacks, no automatic responses, and no automatic retries. A server-success status means relayed, not acknowledged by a remote peer. A matching logon acceptance is required for ACTIVE. Explicit logoff is experimental; confirm at the peer. No KUSA, handoffs, free-text ATC or automatic aircraft control. One session per launch and no ID reuse during that session; peer ID reuse and old queued messages remain interoperability limitations. Hardware adapter is unchanged and still uses local-only ATC. See docs/LIVE_CPDLC_TRIAL.txt for scope and test procedure.
+
+### KUSA logon probe (0.7.4b)
+Separate temporary SoftCDU profile, one fixed peer. No automatic requests, clearance responses or handoffs. Unmatched or malformed hub replies are surfaced as inert diagnostic messages; strict correlation remains required for ACTIVE. Normal ACARS and controlled-peer trial remain available. See docs/KUSA_TRIAL.txt.
