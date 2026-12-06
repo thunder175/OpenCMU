@@ -1,5 +1,6 @@
 """Value objects for simulator loadsheet review."""
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Mapping, Protocol
 
@@ -14,6 +15,7 @@ class Sheet:
     destination: str
     aircraft: str
     registration: str
+    aircraft_id: str
     units: str
     numbers: Mapping[str, Decimal]
     reported: Mapping[str, str]
@@ -24,10 +26,11 @@ class ParseResult:
     status: str
     sheet: Sheet | None = None
     issues: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
 
 
 class Parser(Protocol):
-    def __call__(self, body: str) -> ParseResult: ...
+    def __call__(self, body: str, *, received_at: datetime | None = None) -> ParseResult: ...
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,7 @@ from .loadsheet.pagani import parse as parse_pagani
 from .loadsheet.comparison import associate
 
 CALLSIGN = re.compile(r'[A-Z0-9]{1,8}')
+MAX_EDITIONS = 24
 LOADSHEET_PARSERS: dict[str, Parser] = {'pagani': parse_pagani}
 
 
@@ -46,7 +47,6 @@ class Edition:
     source: SourceMessage
     result: ParseResult
     reviewed: bool = False
-    accepted: bool = False
 
 
 class Loadsheet:
@@ -61,7 +61,8 @@ class Loadsheet:
         self.candidate = None
         self.received = None
         self.editions = {}
-        self.latest = None
+        self.latest_received = None
+        self.latest_reply_edition = None
         self.accepted = None
         self.reply_status = ''
         self.conflicts = set()
@@ -84,6 +85,8 @@ class Loadsheet:
             self.identity = (link.active, link.mode)
             self.status = 'SENDING'
             self.candidate = self.received = None
+            if not self.structured:
+                self.latest_received = None
         return error
 
     def matches(self, record):
@@ -92,12 +95,14 @@ class Loadsheet:
                 and record['kind'] == 'TELEX' and station(record['peer']) == self.profile.load_control
                 and (record['owner'], record['mode']) == self.identity)
 
-    def observe(self, record):
+    def observe(self, record, *, received_at=None):
         self.candidate = record
+        self.latest_received = record
         if not self.structured:
             return
-        result = LOADSHEET_PARSERS[self.profile.loadsheet_format](record['body'])
+        result = LOADSHEET_PARSERS[self.profile.loadsheet_format](record['body'], received_at=received_at)
         self.reply_status = result.status
+        self.latest_reply_edition = None
         if result.status == 'NO PAC FLIGHT FOUND':
             self.status = result.status
             return
@@ -111,35 +116,41 @@ class Loadsheet:
         if previous:
             duplicate = ' '.join(previous.source.raw.split()) == ' '.join(entry.source.raw.split())
             self.reply_status = 'DUPLICATE EDITION' if duplicate else 'EDITION CONFLICT'
-            if not duplicate:
+            if duplicate:
+                self.latest_reply_edition = previous
+            else:
                 self.conflicts.add(previous)
             return
-        self.editions[key] = entry
-        self.latest = entry
-        if not self.is_latest(entry):
-            self.reply_status = 'OLDER EDITION'
-        elif result.status == 'RECOGNIZED' and any(other[:3] == key[:3] and other[3] < key[3]
-                                                     for other in self.editions):
-            self.reply_status = 'NEW EDITION'
+        self.editions[key] = self.latest_reply_edition = entry
+        if result.status == 'RECOGNIZED':
+            older = any(other[:3] == key[:3] and other[3] > key[3] for other in self.editions)
+            if older:
+                self.reply_status = 'OLDER EDITION'
+            elif any(other[:3] == key[:3] and other[3] < key[3] for other in self.editions):
+                self.reply_status = 'NEW EDITION'
+        if len(self.editions) > MAX_EDITIONS:
+            oldest = next(key for key, edition in self.editions.items() if edition is not self.accepted)
+            self.conflicts.discard(self.editions.pop(oldest))
 
-    def is_latest(self, entry):
-        sheet = entry.result.sheet
-        return not any(
-            key[:3] == (sheet.callsign, sheet.origin, sheet.destination) and key[3] > sheet.edition
-            for key in self.editions
+    def latest_valid(self, flight, ofp):
+        return max(
+            (entry for entry in self.editions.values()
+             if entry.result.status == 'RECOGNIZED' and entry not in self.conflicts
+             and not associate(entry.result.sheet, flight, ofp)),
+            key=lambda entry: entry.result.sheet.edition, default=None,
         )
 
+    def can_review_edition(self, entry, flight, ofp):
+        return (entry is not None and entry is self.latest_valid(flight, ofp)
+                and (self.accepted is None or entry.result.sheet.edition > self.accepted.result.sheet.edition))
+
     def can_accept_edition(self, entry, flight, ofp):
-        return (entry is not None and entry.reviewed and not entry.accepted and entry not in self.conflicts
-                and entry.result.status == 'RECOGNIZED' and entry in self.editions.values()
-                and self.is_latest(entry) and not associate(entry.result.sheet, flight, ofp))
+        return self.can_review_edition(entry, flight, ofp) and entry.reviewed
 
     def accept_edition(self, entry, flight, ofp):
         if not self.can_accept_edition(entry, flight, ofp):
             return False
-        entry.accepted = True
         self.accepted = entry
-        self.received = entry.record
         self.status = 'ACCEPTED'
         return True
 
