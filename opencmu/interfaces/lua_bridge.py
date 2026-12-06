@@ -8,6 +8,7 @@ import urllib.request
 import websockets
 
 from ..aircraft.flightfactor import ff
+from .menu_lease import READY as MENU_READY_REF
 
 MODE_REF = "opencmu/cdu/mode"
 SEQ_REF = "opencmu/cdu/sequence"
@@ -28,8 +29,8 @@ def find_refs():
     with urllib.request.urlopen(base, timeout=5) as response:
         data = json.load(response)["data"]
     required = {*REFS, PROBE_REF, ECHO_REF}
-    ids = {x["name"]: int(x["id"]) for x in data if x["name"] in required}
-    if set(ids) != required:
+    ids = {x["name"]: int(x["id"]) for x in data if x["name"] in required | {MENU_READY_REF}}
+    if not required.issubset(ids):
         raise LookupError("Missing bridge datarefs: " + ", ".join(sorted(required - set(ids))))
     return base, ids
 
@@ -110,7 +111,7 @@ class Bridge:
 
 
 async def read_subscription(ws, state, base, ids):
-    names = {str(ids[ref]): ref for ref in [*REFS, ECHO_REF]}
+    names = {str(ids[ref]): ref for ref in [*REFS, ECHO_REF, MENU_READY_REF] if ref in ids}
     await ws.send(json.dumps({"type": "dataref_subscribe_values", "req_id": 1,
         "params": {"datarefs": [{"id": int(ref)} for ref in names]}}))
     bridge = Bridge(state)
@@ -138,9 +139,13 @@ async def read_subscription(ws, state, base, ids):
             continue
         values = {names[k]: v for k, v in msg.get("data", {}).items() if k in names}
         echo = values.pop(ECHO_REF, None)
+        menu_ack = values.pop(MENU_READY_REF, None)
         if state.bridge_ready and echo is not None and echo <= 0:
             raise RuntimeError("Lua probe reset")
         complete = bridge.update(values, replay=state.bridge_ready)
+        if menu_ack is not None:
+            state.menu_ack = (menu_ack, loop.time())
+            state.menu_changed.set()
         if pending and echo == -token:
             # A fresh Lua instance echoes its first challenge with a minus sign.
             # Its inputs stay native until a second challenge is received.
@@ -168,6 +173,7 @@ async def watch_mode(state):
                     await read_subscription(ws, state, base, ids)
                 finally:
                     state.bridge_ready = False
+                    state.menu_ack = (0, 0.0)
                     state.withdraw_overlay()
                     state.app.select(0)
                     state.menu_changed.set()

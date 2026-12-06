@@ -14,7 +14,6 @@ ACK_TIMEOUT = 1.5
 # Lua expires a lease at 3 ticks of its second-resolution clock, so the
 # earliest expiry is just over 2 seconds after observation.
 ACK_FRESHNESS = 1.9
-ACK_RETRY = 0.05
 RENEW_INTERVAL = 0.25
 RECOVERY_INTERVAL = 0.75
 
@@ -34,12 +33,6 @@ def write_lease(base, ids, token):
                                  headers={'Content-Type':'application/json'}, method='PATCH')
     with urllib.request.urlopen(req, timeout=REST_TIMEOUT):
         pass
-
-def read_ack(base, ids, timeout):
-    req = urllib.request.Request(f'{base}/{ids[READY]}/value', headers={'Cache-Control': 'no-cache, no-store'})
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return int(json.load(response)['data'])
-
 
 def ineligible_reason(state):
     if not (state.link.root / 'enable_native_menu.flag').is_file():
@@ -80,28 +73,21 @@ async def wait_for_ack(state, base, ids, token, ticket):
     LOG.debug('Native MENU lease PATCH token=%d elapsed=%.3fs', token, loop.time() - started)
     while True:
         check_ticket(state, ticket)
-        read_started = loop.time()
-        budget = started + ACK_FRESHNESS - read_started
-        if budget <= 0:
-            raise TimeoutError(f'lease {token} freshness budget elapsed before readback')
-        ack = await asyncio.to_thread(read_ack, base, ids, min(REST_TIMEOUT, budget))
-        now = loop.time()
-        latency = now - started
-        LOG.debug('Native MENU lease readback requested=%d ack=%d GET=%.3fs total=%.3fs',
-                  token, ack, now - read_started, latency)
-        check_ticket(state, ticket)
-        if ack == token:
+        ack, received = state.menu_ack
+        latency = loop.time() - started
+        if ack == token and received >= started:
+            LOG.debug('Native MENU subscription ack=%d received=%.3fs total=%.3fs',
+                      ack, received - started, latency)
             if latency >= ACK_FRESHNESS:
                 raise TimeoutError(f'lease {token} matching readback too old ({latency:.3f}s)')
             if latency >= ACK_TIMEOUT:
                 LOG.info('Native MENU lease accepted late matching ack=%d total=%.3fs', ack, latency)
+            state.menu_changed.clear()
             return started
         remaining = ACK_TIMEOUT - latency
         if remaining <= 0:
             raise TimeoutError(f'lease {token} not acknowledged after {latency:.3f}s (last readback {ack})')
-        # REST can return a previous token (or zero) before Lua runs its frame.
-        # Poll readback without rewriting or advancing the lease.
-        await wait_menu_change(state, min(ACK_RETRY, remaining))
+        await wait_menu_change(state, remaining)
 
 
 def check_ticket(state, ticket):

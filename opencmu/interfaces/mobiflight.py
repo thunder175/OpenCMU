@@ -52,6 +52,7 @@ class DisplayState:
         self.menu_capture = None
         self.changed = asyncio.Event()
         self.menu_changed = asyncio.Event()
+        self.menu_ack = (0, 0.0)
         self.link = Link(self.changed.set, root=root, **link_options)
         atc_service = None
         if captain:
