@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.7.4b
+# OpenCMU design history through v0.7.4c
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -135,3 +135,11 @@ The opt-in SoftCDU composition attaches LiveATC to the existing Link. The Link o
 
 ### KUSA logon probe (0.7.4b)
 Separate temporary SoftCDU profile, one fixed peer. No automatic requests, clearance responses or handoffs. Unmatched or malformed hub replies are surfaced as inert diagnostic messages; strict correlation remains required for ACTIVE. Normal ACARS and controlled-peer trial remain available. See docs/KUSA_TRIAL.txt.
+
+### v0.7.4c CPDLC session recovery and delivery status
+
+- The serialized Hoppie Link still owns polling and all requests. When Link clears a connection, it informs the attached trial session. Open and standby uplinks become `STALE`, and the trial enters `RECOVERY REQUIRED`. ACARS can reconnect while the trial awaits review. A reconnect or delayed packet cannot revive the old trial, including under the original callsign. The current log remains readable.
+- `LOGON RELAYED` records Hoppie's acceptance of the send. `LOGON ACCEPTED` requires a matching peer reply. The service indicator starts at `UNKNOWN`. For a controlled peer, a supported new response-required uplink provides evidence of `AVAILABLE` for this trial. Recognized informational unavailability notices set `UNAVAILABLE` for the rest of the trial and invalidate open responses. This heuristic does not verify general network service availability. KUSA has no response controls and does not infer availability from response attributes.
+- The response log records `RELAYED` when Hoppie accepts the send. There is no wire-level confirmation of the peer's receipt. A relayed standby keeps the uplink open for a final response. An ambiguous send enters `UNCERTAIN` and blocks further CPDLC sends. No automatic retransmissions occur.
+- Logoff progresses from `END SENDING` to `END RELAYED` on relay success. The operator can independently verify closure and record `PEER CLOSED`, or use RESET to record `LOCAL CLOSED` without claiming peer closure. Recovery after Link clears the connection uses local reset and a fresh identity on a new launch. The one-session-per-launch limit remains in effect.
+- Offline ATC profiles, ordinary ACARS, and physical terminal routing retain their existing behavior. No live or physical validation was performed for this release.

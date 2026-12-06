@@ -26,7 +26,7 @@ class KusaTests(unittest.IsolatedAsyncioTestCase):
     async def start(self):
         s=LiveATC(self.link,'KUSA',kusa_trial=True)
         self.assertFalse(self.calls); self.assertTrue(s.connect('KUSA','TEST1')); await self.drain()
-        self.assertEqual(s.state,'LOGON PENDING'); self.assertFalse(s.active)
+        self.assertEqual(s.state,'LOGON RELAYED'); self.assertFalse(s.active)
         self.assertEqual(self.calls[0][:3],('TEST1','cpdlc','KUSA'))
         self.assertEqual(decode(self.calls[0][3]).body,'REQUEST LOGON')
         return s
@@ -44,8 +44,14 @@ class KusaTests(unittest.IsolatedAsyncioTestCase):
     async def test_accepted_read_only(self):
         s=await self.start()
         self.link.receive([('KUSA','cpdlc','/data2/2/1/N/LOGON ACCEPTED')]); self.assertTrue(s.active)
+        self.assertEqual(s.service_availability, 'UNKNOWN')
         self.link.receive([('KUSA','cpdlc','/data2/3//WU/LOCAL FIXTURE')]); m=s.messages[-1]; s.mark_read(m)
         self.assertFalse(s.respond(m,'WILCO')); self.assertFalse(s.inject()); self.assertFalse(s.request('TEST'))
+        self.link.receive([('KUSA','cpdlc','/data2/4//NE/CPDLC NOT IN USE')])
+        self.assertEqual(s.state, 'LOGON ACCEPTED')
+        self.assertEqual(s.service_availability, 'UNAVAILABLE')
+        self.assertFalse(s.responses_enabled)
         self.assertEqual(len(self.calls),1)
         self.link.last_request=0; self.assertTrue(s.disconnect()); await self.drain()
-        self.assertEqual(s.state,'CLOSED'); self.assertEqual(decode(self.calls[-1][3]).body,'LOGOFF')
+        self.assertEqual(s.state,'END RELAYED'); self.assertEqual(decode(self.calls[-1][3]).body,'LOGOFF')
+        self.assertTrue(s.confirm_peer_closed())

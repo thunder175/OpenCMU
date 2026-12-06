@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.4c alpha — CPDLC session recovery
+
+- Retire the current trial and invalidate its open responses when Hoppie resets the connection. ACARS can reconnect without reactivating CPDLC.
+- Show logon relay, peer acceptance, and evidence of service availability separately. Record response and logoff relay acceptance without claiming remote delivery. Logoff now requires independent peer verification for `PEER CLOSED`, or an explicit local reset for `LOCAL CLOSED`.
+- Keep uncertain sends blocked without automatic retries. Preserve the response-disabled KUSA probe, offline profiles, and physical integration.
+
 ## 0.7.2c alpha — physical MSG and runtime watchdog
 - Captain-only hardware status publishes one packed heartbeat/unread integer every 0.5 s, using the existing local X-Plane REST mechanism. No external network changes.
 - Lua combines the original native MSG (`war/main/53`, read only) with the shared Session.msg indication, independent of the active CDU page. Only the existing captain MSG output source changes in the new MobiFlight project.

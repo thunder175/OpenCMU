@@ -1,6 +1,6 @@
 Repository layout note: Windows batch launchers are in launchers/. In a packaged runtime ZIP they are at the root. See docs/INSTALL.md.
 
-OpenCMU 0.7.4a — controlled-peer Hoppie interoperability trial
+OpenCMU 0.7.4c — controlled-peer Hoppie interoperability trial
 Flight simulation only. Not for real aviation. Experimental, not validated against the live network.
 
 Install:
@@ -21,21 +21,24 @@ The test peer is fixed for the launch. Normal live ACARS and all offline profile
 3. MENU -> 4R CONFIG -> 1L LINK STATUS. Enter your unused pilot test callsign at 1L;
    select 5R CONNECT. Wait for LINK READY. Make sure the cooperating ground endpoint is online.
 4. MENU -> 3L ATC. Peer and flight ID are displayed. Select 1R START.
-   LOGON SENDING means queued; LOGON PENDING means server accepted the transmission,
-   not that the peer accepted the session. Allow normal polling (45–75 seconds).
-5. Have the cooperating peer accept the logon. ACTIVE requires a matching acceptance packet.
+   LOGON SENDING means queued. LOGON RELAYED means Hoppie accepted the send.
+   Allow normal polling (45–75 seconds).
+5. Have the cooperating peer accept the logon. LOGON ACCEPTED requires a matching reply.
+   SERVICE stays UNKNOWN until an eligible uplink provides evidence of service. A recognized
+   unavailability notice sets SERVICE to UNAVAILABLE for the remainder of the trial.
 6. Have the peer send a benign non-operational message requiring a response. ATC INDEX -> 4L LOG;
    select the newest message at 1R. Review every page before choosing the appropriate response.
    Verify on the confirmation page and select 5R SEND. SENDING means queued; the response
-   status changes on server acceptance. Verify receipt independently at the cooperating peer.
+   is marked RELAYED on server acceptance. Verify receipt independently at the cooperating peer.
 7. Confirm ordinary ACARS weather/TELEX still works with the same pilot session.
 8. Close any outstanding response-required messages. ATC INDEX -> 5L LOGON/STATUS -> 1R END ->
-   5R CONFIRM. CLOSED / LOGOFF RELAYED means the server accepted the logoff request, not proof
-   that the peer closed its session. Confirm at the ground endpoint, then disconnect ACARS.
+   5R CONFIRM. END RELAYED means Hoppie accepted the logoff. After verifying remote closure,
+   select 2R PEER CLOSED and 5R CONFIRM to record that verification, then disconnect ACARS.
 
-Failure: DELIVERY UNKNOWN blocks additional CPDLC transmissions; do not blindly retry.
-Confirm the state with the peer. LOGON/STATUS -> 4R RESET -> 5R CONFIRM abandons only local state,
-not the remote session. Use a fresh, unused test identity for each launch. The server retains
+Failure: DELIVERY UNKNOWN blocks additional CPDLC transmissions. A Hoppie connection reset
+puts CPDLC in RECOVERY REQUIRED. ACARS may reconnect, and old uplinks remain read-only.
+Check the state with the peer. LOGON/STATUS -> 4R RESET -> 5R CONFIRM records LOCAL CLOSED.
+RESET sends no logoff. Use a fresh, unused test identity for each launch. The server retains
 queued messages; old messages or peers that reuse IDs can be incompatible. There is one trial
 session per launch and a finite message-ID budget. No automatic handoffs, structured requests,
 free-text ATC sends, synthetic test injection, automatic retry, or aircraft/FMC uplinks.
