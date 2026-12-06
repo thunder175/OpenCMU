@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.7 alpha — stabilization
+
+- Record the FF767/PFP-4 acceptance of commit `171446d`. Correct shared display headings, enable captain DEMO structured requests, batch ACARS history writes and include the MIT license in deployment ZIPs.
+
 ## 0.7.6 alpha — offline structured ATC requests
 
 - Correct native MENU blinking and inactive selectors under delayed Lua readback. Wait for the exact arming token, renew verification during publication, and add diagnostics and delayed-frame regressions.

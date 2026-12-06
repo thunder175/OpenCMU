@@ -221,6 +221,24 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any('subscription ack=' in line and 'total=' in line for line in logs.output))
             patch_lease.assert_called_once()
 
+    async def test_matching_subscription_ack_after_freshness_cutoff_is_rejected(self):
+        state = mobiflight.DisplayState()
+        state.native = synthetic_menu()
+        state.bridge_ready = state.display_ready = True
+        loop = asyncio.get_running_loop()
+
+        def write(*args):
+            time.sleep(.07)
+            loop.call_soon_threadsafe(publish_menu_ack, state, -42)
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(menu_lease, 'write_lease', side_effect=write),
+              patch.object(menu_lease, 'ACK_FRESHNESS', .05)):
+            state.link.root = Path(folder)
+            (state.link.root / 'enable_native_menu.flag').touch()
+            with self.assertRaisesRegex(TimeoutError, 'matching readback too old'):
+                await menu_lease.wait_for_ack(state, 'mock', {}, -42, None)
+
     async def test_subscription_ignores_preexisting_matching_ack(self):
         state = mobiflight.DisplayState()
         state.native = synthetic_menu()

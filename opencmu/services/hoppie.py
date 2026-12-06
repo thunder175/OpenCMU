@@ -105,15 +105,15 @@ class Link:
             if isinstance(old,list):
                 self.history=[m for m in old[-200:] if isinstance(m,dict) and all(isinstance(m.get(k),str) for k in ('owner','direction','peer','kind','body','utc','mode'))]
         except (OSError,ValueError): pass
-        self.dispatcher = MessageDispatcher(self.root, self.record)
+        self.dispatcher = MessageDispatcher(self.root, lambda *args: self.record(*args, save=False))
 
     def visible(self, callsign):
         return [m for m in self.history if m['owner']==callsign and m['mode']==self.mode]
 
-    def record(self,direction,peer,kind,body):
+    def record(self,direction,peer,kind,body,*,save=True):
         self.history.append(dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),body=str(body)[:16000],utc=datetime.now(timezone.utc).strftime('%H%MZ'),mode=self.mode, unread=direction=='RX'))
         self.history=self.history[-200:]
-        self.save()
+        if save: self.save()
 
     def save(self):
         try:
@@ -191,6 +191,7 @@ class Link:
             records=[(peer,kind,body) for peer,kind,body in records if not
                      (kind.upper()=='CPDLC' and self.cpdlc_handler.receive(self.active,peer,body))]
         counts = self.dispatcher.dispatch(records, owner=self.active, mode=self.mode)
+        if counts[0]: self.save()
         if self.dispatcher.storage_error:
             self.error = 'INBOX NOT SAVED'
         return counts

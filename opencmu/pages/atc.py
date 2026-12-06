@@ -67,10 +67,7 @@ class ATCPages:
                 and msg.session == self.service.session_id)
 
     def title(self, f, label, page):
-        limit=24-len(page)-1
-        label=label[:limit]
-        f.put(0,label,(limit-len(label))//2)
-        f.put(0,page,24-len(page),size=1)
+        f.heading(label, page)
 
     def body_pages(self):
         lines=[]

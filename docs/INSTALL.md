@@ -1,4 +1,4 @@
-# Installation — v0.7.5 repository baseline
+# Installation — v0.7.7 repository baseline
 
 ## Desktop
 
@@ -35,7 +35,7 @@ Hardware credential resolution supports the `OPENCMU_HOPPIE_CODE` environment va
 
 ### Parked physical CDU acceptance
 
-Physical acceptance of the v0.7.4d bridge, display watchdog and MSG changes is still pending. Complete these DEMO checks before attempting the v0.7.5 networked profile.
+FF767/PFP-4 enhanced MENU, selector routing, native FMC and native fallback passed at commit `171446d`. Use these DEMO checks for deployment regression and before attempting the separate v0.7.5 networked profile. Structured requests are available on the captain CDU in DEMO mode.
 
 1. Select DEMO in the private configuration before starting. With the overlay flag absent, open native MENU and verify 1L FMC, 5R SETTINGS, MENU return and native scratchpad keys. Confirm the Python log reports a verified Lua probe even while the CDU is idle. Compare the native MSG lamp with its stock behavior.
 2. Enable the flag and return to the verified native MENU. Check 2L ACARS, 3L local ATC and 4R CONFIG, one activation per physical press. Hold and release a selector while the MENU changes. Verify the release goes to the press recipient and no native button remains stuck. Repeat 1L FMC and 5R SETTINGS with the enhanced MENU visible. Use MENU to return from each OpenCMU page.
