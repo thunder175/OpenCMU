@@ -47,18 +47,18 @@ class CoreTests(unittest.TestCase):
         # No stock aircraft package, socket connection, or simulator needed.
         stub=ModuleType('opencmu.aircraft.flightfactor'); stub.ff=SimpleNamespace()
         with patch.dict(sys.modules,{'opencmu.aircraft.flightfactor':stub}):
-            from opencmu.interfaces.lua_bridge import Bridge, MODE_REF, SEQ_REF, SLOT_REFS
+            from opencmu.interfaces.lua_bridge import Bridge, MODE_REF, SEQ_REF, CURSOR_REF, SLOT_REFS
             from opencmu.interfaces.mobiflight import DisplayState
         with tempfile.TemporaryDirectory() as d:
             a=Session(lambda:None,root=Path(d)); b=Session(lambda:None,root=Path(d)); a.select(2)
-            state=SimpleNamespace(app=b.cdu,current=b.render,changed=asyncio.Event(),mode='AOC'); bridge=Bridge(state)
-            bridge.update({MODE_REF:2,SEQ_REF:0,**{k:0 for k in SLOT_REFS}})
+            state=SimpleNamespace(app=b.cdu,current=b.render,changed=asyncio.Event(),menu_changed=asyncio.Event(),withdraw_overlay=lambda:None,mode='AOC'); bridge=Bridge(state)
+            bridge.update({MODE_REF:2,SEQ_REF:0,CURSOR_REF:0,**{k:0 for k in SLOT_REFS}})
             for seq,key in enumerate([11,44,57,65,30,31,32,1,6,8,10,1,52,60,43,45,1,6],1):
-                a.key(key);bridge.update({SEQ_REF:seq,SLOT_REFS[(seq-1)%16]:seq*100+key}); self.assertEqual(a.render(),b.render())
+                a.key(key);bridge.update({SEQ_REF:seq,CURSOR_REF:seq,SLOT_REFS[(seq-1)%16]:seq*100+key}); self.assertEqual(a.render(),b.render())
             # Repeat sequence cannot duplicate key; switch to native via event.
             prior=b.render();bridge.update({SEQ_REF:seq});self.assertEqual(prior,b.render())
-            seq+=1;bridge.update({MODE_REF:0,SEQ_REF:seq,SLOT_REFS[(seq-1)%16]:seq*100+90}); self.assertEqual(b.cdu.mode,0)
+            seq+=1;bridge.update({MODE_REF:0,SEQ_REF:seq,CURSOR_REF:seq,SLOT_REFS[(seq-1)%16]:seq*100+90}); self.assertEqual(b.cdu.mode,0)
             # Overrun discards stale input.
-            bridge.update({MODE_REF:2,SEQ_REF:seq+17}); self.assertEqual(b.cdu.notice,'KEY INPUT OVERRUN')
+            bridge.update({MODE_REF:2,SEQ_REF:seq+17,CURSOR_REF:seq+17}); self.assertEqual(b.cdu.notice,'KEY INPUT OVERRUN')
 
 if __name__=='__main__': unittest.main()

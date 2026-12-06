@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.4d alpha — physical CDU bridge reliability
+
+- Verify the captain bridge with a bounded Lua challenge echoed on the subscribed X-Plane dataref stream. Loss of verification withdraws the overlay and returns routing to native FMC.
+- Separate MENU page verification from selector arming. The single display writer must complete the enhanced frame send before Lua can arm 2L, 3L and 4R.
+- Preserve the existing ring slots across sequence rollover and order them with a Lua lifetime cursor. Reconnect baselines and Lua restarts discard historical inputs.
+- Keep the 10 Hz cap for normal native frames. A mode change or overlay transition can interrupt the throttle wait.
+- Bound active display writes and withdraw hardware readiness on failure, including during a fast reconnect. Reserve enhanced MENU selectors between native verification and arming to prevent native activation during frame publication.
+- Update the runtime and Lua script together. The existing captain project mappings are compatible. Physical CDU validation is pending.
+
 ## 0.7.4c alpha — CPDLC session recovery
 
 - Retire the current trial and invalidate its open responses when Hoppie resets the connection. ACARS can reconnect without reactivating CPDLC.
