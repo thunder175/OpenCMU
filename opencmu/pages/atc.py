@@ -70,10 +70,12 @@ class ATCPages:
         if not 1<=code<=12: return
         if s=='LOGON':
             if external:
-                if code==7 and svc.state=='ACTIVE': self.go('END VERIFY')
+                if code==7 and svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight:
+                    self.go('END VERIFY')
                 elif code==7 and not svc.locked:
                     if svc.connect(self.station,c.fields['flight']): self.selected=None; c.notice='LOGON QUEUED'
                     else: c.notice=svc.error
+                elif code==8 and svc.state=='END RELAYED': self.go('PEER CLOSE VERIFY')
                 elif code==10 and svc.locked and not svc.inflight: self.go('TRIAL RESET')
                 elif code==6: self.go('INDEX')
                 return
@@ -113,6 +115,9 @@ class ATCPages:
         elif s=='TRIAL RESET' and external:
             if code==6: self.go('LOGON')
             elif code==11 and svc.reset(): self.go('LOGON'); c.notice=svc.error
+        elif s=='PEER CLOSE VERIFY' and external:
+            if code==6: self.go('LOGON')
+            elif code==11 and svc.confirm_peer_closed(): self.go('LOGON')
         elif s=='LAB RESET' and lab:
             if code==6: self.go('LOGON')
             elif code==11: svc.reset(); self.go('LOGON'); c.notice='LOCAL LAB RESET'
@@ -147,6 +152,10 @@ class ATCPages:
         elif s=='VERIFY RESPONSE':
             if code==6: self.go('UPLINK'); self.page=len(self.body_pages())-1
             elif code==11:
+                if external and not self.can_respond():
+                    self.go('UPLINK'); self.page=len(self.body_pages())-1
+                    c.notice='RESPONSE NOT AVAILABLE'
+                    return
                 if svc.respond(self.selected,self.response): self.go('UPLINK'); self.page=len(self.body_pages())-1; c.notice='SEND QUEUED' if external else 'LAB SEND ACCEPTED' if lab else 'LOCAL RESPONSE SAVED'
                 else: c.notice=getattr(svc,'error','') or 'RESPONSE NOT AVAILABLE'
         elif s=='FREE TEXT':
@@ -177,8 +186,15 @@ class ATCPages:
         return {4:'STANDBY',5:'WILCO',11:'UNABLE'}
 
     def can_respond(self):
-        m=self.selected
-        return self.service.active and getattr(self.service,'state','ACTIVE')=='ACTIVE' and not getattr(self.service,'uncertain',False) and not getattr(self.service,'inflight',False) and (not getattr(self.service,'external_trial',False) or self.service.online) and m and any(x is m for x in self.service.messages) and m.direction=='RX' and m.response_required and m.status in ('OPEN','STANDBY')
+        svc = self.service
+        m = self.selected
+        if getattr(svc, 'external_trial', False):
+            enabled = svc.responses_enabled
+        else:
+            enabled = (svc.active and getattr(svc, 'state', 'ACTIVE') == 'ACTIVE'
+                       and not getattr(svc, 'uncertain', False) and not getattr(svc, 'inflight', False))
+        return (enabled and m and any(x is m for x in svc.messages)
+                and m.direction == 'RX' and m.response_required and m.status in ('OPEN','STANDBY'))
 
     def render(self,c):
         f=Frame(); s=self.screen; svc=self.service
@@ -189,14 +205,19 @@ class ATCPages:
         f.center(11,'KUSA LOGON PROBE' if getattr(svc,'kusa_trial',False) else 'LIVE SIM TRIAL' if external else 'OFFLINE PROTOCOL LAB' if lab else 'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY',1)
         if s=='LOGON' and external:
             f.heading('ATC LOGON/STATUS'); f.pair(1,' LOGON TO' if getattr(svc,'kusa_trial',False) else ' TEST PEER','SESSION ',1)
-            f.pair(2,self.station,'END>' if svc.state=='ACTIVE' and not svc.inflight else 'START>' if not svc.locked and not svc.session_id and svc.online else '')
-            f.put(3,' FLT NO',size=1); f.put(4,svc.flight or c.fields['flight'] or '[      ]')
+            f.pair(2,self.station,'END>' if svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight else 'START>' if not svc.locked and not svc.session_id and svc.online else '')
+            f.put(3,' FLT NO',size=1)
+            f.pair(4,svc.flight or c.fields['flight'] or '[      ]','PEER CLOSED>' if svc.state=='END RELAYED' else '')
             f.put(5,' CONNECT ACARS FIRST' if not svc.online else ' HOPPIE SIMULATION',size=1)
+            f.pair(7,' SERVICE',svc.service_availability,size=1)
             if svc.locked and not svc.inflight: f.pair(8,'','RESET>')
             f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.online else 'DOWN',svc.state)
             f.pair(12,'<ATC INDEX')
         elif s=='TRIAL RESET':
             f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK REMOTE PEER FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
+        elif s=='PEER CLOSE VERIFY':
+            f.heading('CONFIRM PEER CLOSED'); f.center(4,'VERIFY AT REMOTE PEER',1)
+            f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
         elif s=='LOGON' and lab:
             f.heading('ATC LOGON/STATUS'); f.pair(1,' LOGON TO','LAB SESSION ',1)
             f.pair(2,self.station or '[----]','END>' if svc.state=='ACTIVE' and not svc.uncertain else 'START>' if not svc.locked else '')
@@ -253,7 +274,12 @@ class ATCPages:
             elif not self.reviewed: f.center(9,'REVIEW ALL PAGES',1)
             f.pair(12,'','LOG>')
         elif s=='VERIFY RESPONSE':
-            f.heading('VERIFY RESPONSE'); f.put(2,self.response); f.put(4,f'MSG {self.selected.ident}'); f.pair(10,'','SEND>'); f.pair(12,'<CANCEL')
+            f.heading('VERIFY RESPONSE'); f.put(2,self.response); f.put(4,f'MSG {self.selected.ident}')
+            if not external or self.can_respond():
+                f.pair(10,'','SEND>')
+            else:
+                f.center(10,'RESPONSE NOT AVAILABLE',1)
+            f.pair(12,'<CANCEL')
         elif s=='FREE TEXT':
             f.heading('ATC FREE TEXT'); f.put(1,' TEST TEXT',size=1); f.put(2,self.draft or '[                      ]')
             if self.draft: f.pair(10,'','VERIFY>')

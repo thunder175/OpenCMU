@@ -181,14 +181,16 @@ def exercise_live_trial():
             app.menu(); app.key(10); app.key(1); app.key(11); wait()
             assert app.link.active=='TEST1'
             app.menu(); app.key(3); app.link.last_request=0; app.key(7); wait()
-            assert svc.state=='LOGON PENDING' and not svc.active
+            assert svc.state=='LOGON RELAYED' and not svc.active
             app.link.receive([('TESTPEER','cpdlc','/data2/12/1/NE/LOGON ACCEPTED')]); root.update(); assert svc.active
             app.key(6); app.key(3); app.key(11); assert a.screen=='INDEX'
             app.link.receive([('TESTPEER','cpdlc','/data2/13//WU/LOCAL TEST')]); root.update()
             app.key(4); app.key(7); app.key(5); app.link.last_request=0; app.key(11); wait()
-            assert a.selected.status=='WILCO'
+            assert a.selected.status=='RELAYED'
             app.key(12); app.key(6); app.key(5); app.key(7); app.link.last_request=0; app.key(11); wait()
-            assert svc.state=='CLOSED' and app.link.active=='TEST1'
+            assert svc.state=='END RELAYED' and app.link.active=='TEST1'
+            app.key(8); assert a.screen=='PEER CLOSE VERIFY'
+            app.key(11); assert svc.state=='PEER CLOSED'
             assert [x[0] for x in calls]==['ping','cpdlc','cpdlc','cpdlc']
         finally:
             app.close(); loop.run_until_complete(loop.shutdown_default_executor()); loop.close()

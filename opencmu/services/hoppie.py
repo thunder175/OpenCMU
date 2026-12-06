@@ -123,10 +123,18 @@ class Link:
         if self.busy: return 'LINK BUSY'
         if action=='disconnect':
             if self.cpdlc_handler and self.cpdlc_handler.locked: return 'END ATC SESSION FIRST'
-            self.active=''; self.next_poll=None; self.status='STANDBY'; self.error=''; self.wake(); return ''
+            self.clear_connection()
+            self.error=''; self.wake(); return ''
         if action!='connect' and not self.active: return 'CONNECT FIRST'
         if action=='connect' and self.active: return 'DISCONNECT FIRST'
         self.busy=True; self.error=''; self.actions.put_nowait((action,args)); self.wake(); return ''
+
+    def clear_connection(self):
+        self.active = ''
+        self.next_poll = None
+        self.status = 'STANDBY'
+        if self.cpdlc_handler:
+            self.cpdlc_handler.connection_reset()
 
     def submit_cpdlc(self,peer,packet,done):
         if self.mode!='live' or not self.cpdlc_handler or peer!=self.cpdlc_handler.peer:
@@ -198,11 +206,11 @@ class Link:
                 await self.execute(action,args)
             except Exception as exc:
                 self.error=str(exc) if isinstance(exc,ProtocolError) else ('TLS VERIFY ERROR' if isinstance(getattr(exc,'reason',exc),ssl.SSLCertVerificationError) else 'NETWORK ERROR')
+                if action=='cpdlc': args[2](False)
                 if action=='connect' or self.error in ('CALLSIGN IN USE','SET HOPPIE CODE') or (self.error=='SERVER REJECTED' and action!='cpdlc'):
-                    self.active=''; self.next_poll=None; self.status='STANDBY'
+                    self.clear_connection()
                 elif action=='poll': self.status='LINK DEGRADED'
                 elif action=='telex': self.error='SEND NOT CONFIRMED'
-                if action=='cpdlc': args[2](False)
             finally:
                 if action=='poll' and self.active: self.next_poll=time.monotonic()+random.uniform(45,75)
                 self.busy=False; self.wake()
