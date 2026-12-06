@@ -19,7 +19,7 @@ class StatusTests(unittest.TestCase):
     def test_session_msg_and_mode_independence(self):
         s = Session(lambda: None, link=Fake())
         s.link.history.clear()
-        state = SimpleNamespace(session=s, bridge_ready=True, display_ready=True, native='frame')
+        state = SimpleNamespace(session=s, bridge_ready=True, display_ready=True, display_reset=None, native='frame')
         self.assertEqual(hw.status_value(state, 99), 198)
         s.cdu.fields['flight'] = 'TEST'
         s.link.history.append(dict(owner='TEST', mode=s.link.mode, direction='RX', unread=True))
@@ -53,7 +53,7 @@ class StatusTests(unittest.TestCase):
 
 class StatusLoopTests(unittest.IsolatedAsyncioTestCase):
     async def test_renewal_and_shutdown(self):
-        s = SimpleNamespace(session=SimpleNamespace(msg=True), bridge_ready=True, display_ready=True, native='frame')
+        s = SimpleNamespace(session=SimpleNamespace(msg=True), bridge_ready=True, display_ready=True, display_reset=None, native='frame')
         writes = []
         with patch.object(hw, 'discover_status', return_value='mock'), patch.object(hw, 'write_status', side_effect=lambda url, n: writes.append(n)):
             task = asyncio.create_task(hw.watch_hardware_status(s))

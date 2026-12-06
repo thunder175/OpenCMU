@@ -34,12 +34,17 @@ symbols[0]='';ref('menu_lease')[0]=1;opencmu_menu_tick();assert(ref('menu_ready'
 press(3);assert(native('LLSK3')==1);release(3);assert(native('LLSK3')==0)
 -- Direct positive leases (older Python) cannot arm, even with a valid signature.
 symbols[0]=expected..string.rep(' ',24);ref('menu_lease')[0]=2;opencmu_menu_tick();assert(ref('menu_ready')[0]==0)
--- An acknowledged negative lease still routes a native press. Release goes
--- to the same recipient if Python arms the overlay while the key is held.
+-- A native press made before verification still releases to its recipient.
+press(2);assert(native('LLSK2')==1)
 ref('menu_lease')[0]=-2;opencmu_menu_tick();assert(ref('menu_ready')[0]==-2)
-press(2);assert(native('LLSK2')==1 and ref('mode')[0]==0)
-ref('menu_lease')[0]=2;opencmu_menu_tick();assert(ref('menu_ready')[0]==2)
-press(2);assert(ref('mode')[0]==0);release(2);assert(native('LLSK2')==0)
+release(2);assert(native('LLSK2')==0)
+-- Reserved keys are suppressed during publication and until Lua arms them.
+press(2);assert(native('LLSK2')==0 and ref('mode')[0]==0)
+release(2)
+ref('menu_lease')[0]=2
+press(2);assert(native('LLSK2')==0 and ref('mode')[0]==0)
+opencmu_menu_tick();assert(ref('menu_ready')[0]==2)
+press(2);assert(ref('mode')[0]==0);release(2)
 press(2);assert(ref('mode')[0]==2 and native('LLSK2')==0);release(2)
 -- app-mode keys still emit ordinary ring events
 press(3);release(3);assert(ref('event02')[0]==203)
@@ -66,6 +71,7 @@ opencmu_select_atc();assert(ref('mode')[0]==0)
 refs['war/main/53'][0]=1;opencmu_menu_tick();assert(lamp[0]==1)
 ref('bridge_probe')[0]=103;ref('runtime_status')[0]=12;opencmu_menu_tick();opencmu_select_atc();assert(ref('mode')[0]==1)
 ref('runtime_status')[0]=0;opencmu_menu_tick();assert(ref('mode')[0]==0 and lamp[0]==1)
+press(2);assert(native('LLSK2')==1);release(2);assert(native('LLSK2')==0)
 -- Crossing the wire wrap preserves the previous slot and advances the cursor.
 ref('runtime_status')[0]=14;opencmu_menu_tick();opencmu_select_aoc()
 ref('sequence')[0]=99999;ref('event_cursor')[0]=99999

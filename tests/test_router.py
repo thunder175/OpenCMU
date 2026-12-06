@@ -39,7 +39,7 @@ class RouterTests(unittest.TestCase):
         b.update({MODE_REF:2});self.assertEqual(s.cdu.screen,'SYSTEM CONFIG')
     def test_overlay_opt_in_and_conditions(self):
         with tempfile.TemporaryDirectory() as d:
-            s=SimpleNamespace(link=SimpleNamespace(root=Path(d)),bridge_ready=True,display_ready=True,app=SimpleNamespace(mode=0),native=synthetic_menu())
+            s=SimpleNamespace(link=SimpleNamespace(root=Path(d)),bridge_ready=True,display_ready=True,display_reset=None,app=SimpleNamespace(mode=0),native=synthetic_menu())
             self.assertFalse(eligible(s))
             (Path(d)/'enable_native_menu.flag').touch();self.assertTrue(eligible(s))
             for name in ('bridge_ready','display_ready'):

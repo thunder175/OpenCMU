@@ -26,6 +26,8 @@ from .lua_bridge import watch_mode, MODE_REF, MODE_NAMES
 ROWS, COLS = 14, 24
 LOG = logging.getLogger("OpenCMU")
 FONT = json.dumps({"Target":"Font", "Data":"Boeing"})
+DISPLAY_SEND_TIMEOUT = 1.0
+DISPLAY_RETRY_DELAY = 1.0
 
 
 def waiting_page():
@@ -42,6 +44,7 @@ class DisplayState:
         self.native = None
         self.bridge_ready = False
         self.display_ready = False
+        self.display_reset = None
         self.overlay_ticket = None
         self.overlay_sent = None
         self.menu_capture = None
@@ -155,16 +158,15 @@ async def send_display(device, state):
     endpoint = device.get_endpoint()
     while True:
         try:
-            async with websockets.connect(endpoint, open_timeout=5) as ws:
-                await ws.send(FONT)
-                state.display_ready = True
-                state.menu_changed.set()
+            async with websockets.connect(endpoint, open_timeout=5, close_timeout=1) as ws:
                 last = None
                 last_send = 0.0
                 last_mode = None
                 last_ticket = None
                 closed = asyncio.create_task(ws.wait_closed())
                 try:
+                    async with asyncio.timeout(DISPLAY_SEND_TIMEOUT):
+                        await ws.send(FONT)
                     while not closed.done():
                         state.changed.clear()
                         current = state.current()
@@ -177,7 +179,13 @@ async def send_display(device, state):
                             if sent_mode == last_mode == "FMC" and ticket is last_ticket is None:
                                 delay = max(0, 0.1 - (asyncio.get_running_loop().time() - last_send))
                             if not delay:
-                                await ws.send(current)
+                                # A timed-out send ends this connection. The next
+                                # writer iteration opens a fresh socket.
+                                async with asyncio.timeout(DISPLAY_SEND_TIMEOUT):
+                                    await ws.send(current)
+                                if not state.display_ready:
+                                    state.display_ready = True
+                                    state.menu_changed.set()
                                 last = current
                                 last_mode = sent_mode
                                 last_ticket = ticket
@@ -196,6 +204,7 @@ async def send_display(device, state):
                             await asyncio.gather(wake, return_exceptions=True)
                 finally:
                     state.display_ready = False
+                    state.display_reset = object()
                     state.withdraw_overlay()
                     state.menu_changed.set()
                     closed.cancel()
@@ -204,7 +213,7 @@ async def send_display(device, state):
             raise
         except (OSError, TimeoutError, websockets.WebSocketException) as exc:
             LOG.warning("Display disconnected (%s): %s", device, exc)
-        await asyncio.sleep(1)
+        await asyncio.sleep(DISPLAY_RETRY_DELAY)
 
 
 async def available_devices():

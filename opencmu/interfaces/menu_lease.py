@@ -30,7 +30,8 @@ def exchange(base, ids, token):
 
 def eligible(state):
     return bool((state.link.root / 'enable_native_menu.flag').is_file() and
-                state.bridge_ready and state.display_ready and state.app.mode == 0 and
+                state.bridge_ready and state.display_ready and state.display_reset is None and
+                state.app.mode == 0 and
                 state.native and enhance(state.native).enabled)
 
 

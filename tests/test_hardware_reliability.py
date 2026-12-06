@@ -107,6 +107,62 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_blocked_send_withdraws_heartbeat_and_reconnects(self):
+        state = mobiflight.DisplayState()
+        state.native = synthetic_menu()
+        state.bridge_ready = True
+        device = SimpleNamespace(get_endpoint=lambda: 'mock-display')
+        first, second = MockSocket(), MockSocket()
+        blocked = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        statuses = asyncio.Queue()
+        connections = []
+
+        async def stalled_send(frame):
+            if frame == mobiflight.enhance(state.native).display:
+                blocked.set()
+                await asyncio.Future()
+            await MockSocket.send(first, frame)
+
+        @asynccontextmanager
+        async def connect(*args, **kwargs):
+            self.assertFalse(state.display_ready)
+            socket = (first, second)[len(connections)]
+            self.assertTrue(not connections or connections[-1].closed.is_set())
+            connections.append(socket)
+            try:
+                yield socket
+            finally:
+                self.assertFalse(state.display_ready)
+                self.assertIsNone(state.overlay_ticket)
+                self.assertEqual(hardware_status.status_value(state, 7), 0)
+                socket.closed.set()
+
+        first.send = stalled_send
+        with (patch.object(mobiflight.websockets, 'connect', side_effect=connect),
+              patch.object(mobiflight, 'DISPLAY_SEND_TIMEOUT', .05),
+              patch.object(mobiflight, 'DISPLAY_RETRY_DELAY', .01),
+              patch.object(hardware_status, 'discover_status', return_value='mock'),
+              patch.object(hardware_status, 'write_status',
+                           side_effect=lambda url, n: loop.call_soon_threadsafe(statuses.put_nowait, n))):
+            async with running(mobiflight.send_display(device, state)):
+                self.assertEqual(await asyncio.wait_for(first.sent.get(), 1), mobiflight.FONT)
+                self.assertEqual(await asyncio.wait_for(first.sent.get(), 1), state.native)
+                await asyncio.sleep(.07)
+                self.assertEqual(connections, [first])
+                async with running(hardware_status.watch_hardware_status(state)):
+                    self.assertGreater(await asyncio.wait_for(statuses.get(), 1), 0)
+                    state.overlay_ticket = object()
+                    state.changed.set()
+                    await asyncio.wait_for(blocked.wait(), 1)
+                    self.assertEqual(await asyncio.wait_for(second.sent.get(), 1), mobiflight.FONT)
+                    self.assertEqual(await asyncio.wait_for(second.sent.get(), 1), state.native)
+                    self.assertTrue(state.display_ready)
+                    self.assertIsNone(state.overlay_sent)
+                    self.assertEqual(hardware_status.status_value(state, 7), 0)
+                    self.assertEqual(await asyncio.wait_for(statuses.get(), 1), 0)
+                    self.assertGreater(await asyncio.wait_for(statuses.get(), 1), 0)
+
     async def test_lease_arms_only_after_display_send_completes(self):
         await self.exercise_send(invalidate=False)
 

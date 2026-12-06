@@ -131,6 +131,7 @@ local observed = 0
 local observed_at = 0
 local verified_token = 0
 local armed_lease = false
+local reserved_lease = false
 local logged_probe = false
 local native_refs = {}
 local held = {}
@@ -182,11 +183,14 @@ function opencmu_menu_tick()
     local msg = (native_msg or cmu_msg) and 1 or 0
     if combined_msg[0] ~= msg then combined_msg[0] = msg end
     local live = runtime_ok and lease_live()
-    if not live then verified_token = 0; armed_lease = false end
+    if not live then
+        verified_token = 0; armed_lease = false; reserved_lease = false
+    end
     local valid = live and mode[0] == 0 and native_menu()
     if live and observed < 0 then
         armed_lease = false
         verified_token = valid and -observed or 0
+        if valid then reserved_lease = true end
     elseif not valid then
         verified_token = 0
     elseif verified_token == observed then
@@ -207,11 +211,12 @@ function opencmu_route_press(code)
         select_mode(0)
     elseif mode[0] ~= 0 then
         held[code] = true; emit(code); return
-    elseif runtime_live() and lease_live() and observed > 0 and armed_lease then
+    elseif runtime_live() and lease_live() and reserved_lease then
         held[code] = true
-        -- Drop ambiguous presses while the displayed overlay may be stale.
+        -- Reserve injected positions before the frame can arrive. A press
+        -- during publication or on a stale overlay is dropped.
         -- Never forward a selector both to OpenCMU and to the aircraft.
-        if ready[0] > 0 and verified_token > 0 and native_menu() then
+        if observed > 0 and armed_lease and ready[0] > 0 and verified_token > 0 and native_menu() then
             ready[0] = 0
             verified_token = 0
             if code == 2 then select_mode(2)

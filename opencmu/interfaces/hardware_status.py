@@ -31,7 +31,7 @@ def write_status(url, value):
 
 def status_value(state, token):
     # Require both transport paths AND a native frame before allowing app input.
-    if not (state.bridge_ready and state.display_ready and state.native):
+    if state.display_reset is not None or not (state.bridge_ready and state.display_ready and state.native):
         return 0
     return token * 2 + int(state.session.msg)
 
@@ -46,7 +46,12 @@ async def watch_hardware_status(state):
                 if url is None:
                     url = await asyncio.to_thread(discover_status)
                 token = token % 1000000 + 1
+                reset = state.display_reset
                 await asyncio.to_thread(write_status, url, status_value(state, token))
+                # Publish zero even if the display has already reconnected.
+                # An older write must not clear a newer display failure.
+                if reset is state.display_reset:
+                    state.display_reset = None
                 if not logged:
                     LOG.warning('OpenCMU hardware heartbeat publishing')
                     logged = True
