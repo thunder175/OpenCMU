@@ -2,6 +2,7 @@
 
 ## 0.7.6 alpha — offline structured ATC requests
 
+- Correct native MENU blinking and inactive selectors under delayed Lua readback. Wait for the exact arming token, renew verification during publication, and add diagnostics and delayed-frame regressions.
 - Add shared altitude, speed, route and voice contact request pages, with validated scratchpad entry, verification and pre-send cancellation.
 - Record outgoing requests and correlated mock acceptance or rejection in the ATC log. Bind verification to the current session, prevent repeated confirmation, and close pending requests on local session end.
 - Keep structured requests in the offline DEMO, mock and protocol-lab fixtures. Live Hoppie, KUSA and physical terminal behavior retain their existing scope.

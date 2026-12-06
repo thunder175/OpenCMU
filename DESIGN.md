@@ -179,3 +179,11 @@ In a DEMO session, open ATC INDEX → REQUEST. Altitude accepts FL180–FL450 or
 Submitting records a pending downlink. Open that entry in the existing ATC log and select SIM ACCEPT or SIM REJECT to inject a fixture reply. The reply matches the request's local ID and current session, updates the downlink and creates an unread informational log entry. Only the current verified draft can be submitted, and another identical request is blocked while its first copy is pending. Session end or restart closes outstanding local requests. Archived log entries remain read-only.
 
 The v0.7.4d bridge and watchdog and v0.7.5 physical captain CPDLC acceptance procedures remain outstanding. See docs/INSTALL.md.
+
+### Native MENU lease acknowledgement correction
+
+On the FF767/PFP-4, v0.7.6 physical feedback reported a blinking enhanced MENU and inactive selector keys while dedicated ATC and COMM worked. The original Python worker could advance the positive token after reading the previous negative acknowledgement. Lua requires the first positive token to match the verified negative token, so a later Lua frame could see only the newer, ineligible positive token. Python then withdrew the overlay, allowing the cycle to repeat.
+
+The worker now keeps one outstanding token through verification, initial arming and renewal until the exact Lua readback arrives. Previous tokens and zero can be transient REST readbacks within the acknowledgement deadline. The worker renews negative verification while a frame is in flight, and uses the latest acknowledged negative token to arm after the writer reports send completion. Persistent acknowledgement loss revokes the overlay and backs off before a retry. Lua expires the previous lease before considering a late positive renewal. The independent runtime heartbeat and subscription probe still gate all OpenCMU input.
+
+Python DEBUG logging records each request token and acknowledgement. INFO records verification, arming and withdrawal reasons. Lua logs reservation, arming, routed selectors and why reservation was cleared. Send completion still has no physical paint acknowledgement. During the transition, reserved selector presses can be dropped until armed.

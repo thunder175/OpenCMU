@@ -157,10 +157,24 @@ local function native_menu()
     local normalized = string.gsub(string.sub(text,1,312), "%z", " ")
     return normalized == expected
 end
+local function clear_menu_lease(reason)
+    if reserved_lease or armed_lease then
+        logMsg("OpenCMU MENU reservation cleared: "..reason.." token="..observed)
+    end
+    verified_token = 0; armed_lease = false; reserved_lease = false
+    ready[0] = 0
+end
 local function lease_live()
     local n = lease[0]
-    if n ~= observed then observed = n; observed_at = os.time() end
-    return n ~= 0 and os.time() - observed_at < 2
+    local now = os.time()
+    -- Expire the previous authorization before considering a new token.
+    -- A late positive renewal must never resurrect an expired overlay.
+    if observed ~= 0 and now - observed_at >= 3 then
+        clear_menu_lease("lease expired")
+    end
+    if n ~= observed then observed = n; observed_at = now end
+    if n == 0 then clear_menu_lease("lease revoked") end
+    return n ~= 0 and now - observed_at < 3
 end
 function opencmu_menu_tick()
     echo_probe()
@@ -182,19 +196,25 @@ function opencmu_menu_tick()
     local cmu_msg = runtime_ok and runtime_status[0] % 2 == 1
     local msg = (native_msg or cmu_msg) and 1 or 0
     if combined_msg[0] ~= msg then combined_msg[0] = msg end
-    local live = runtime_ok and lease_live()
-    if not live then
-        verified_token = 0; armed_lease = false; reserved_lease = false
-    end
+    local fresh_lease = lease_live()
+    if not runtime_ok then clear_menu_lease("runtime heartbeat or bridge probe unavailable") end
+    local live = runtime_ok and fresh_lease
     local valid = live and mode[0] == 0 and native_menu()
     if live and observed < 0 then
         armed_lease = false
         verified_token = valid and -observed or 0
-        if valid then reserved_lease = true end
+        if valid and not reserved_lease then
+            reserved_lease = true
+            logMsg("OpenCMU MENU selectors reserved token="..observed)
+        end
     elseif not valid then
+        if verified_token > 0 then
+            logMsg("OpenCMU MENU verification lost: native page or mode changed token="..observed)
+        end
         verified_token = 0
-    elseif verified_token == observed then
+    elseif not armed_lease and verified_token == observed then
         armed_lease = true
+        logMsg("OpenCMU MENU selectors armed token="..observed)
     end
     local value = valid and (observed < 0 or (armed_lease and verified_token > 0)) and observed or 0
     if ready[0] ~= value then ready[0] = value end
@@ -217,6 +237,7 @@ function opencmu_route_press(code)
         -- during publication or on a stale overlay is dropped.
         -- Never forward a selector both to OpenCMU and to the aircraft.
         if observed > 0 and armed_lease and ready[0] > 0 and verified_token > 0 and native_menu() then
+            logMsg("OpenCMU MENU selector routed code="..code.." token="..observed)
             ready[0] = 0
             verified_token = 0
             if code == 2 then select_mode(2)
