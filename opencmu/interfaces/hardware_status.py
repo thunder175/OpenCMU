@@ -18,7 +18,7 @@ def discover_status():
         refs = json.load(response)['data']
     ref = next((r for r in refs if r['name'] == STATUS), None)
     if ref is None:
-        raise LookupError('Install matching OpenCMU 0.7.2c Lua bridge')
+        raise LookupError('Install the matching OpenCMU.lua bridge')
     return f"{base}/{int(ref['id'])}/value"
 
 

@@ -37,51 +37,74 @@ def eligible(state):
 async def watch_menu_lease(state):
     base = ids = None
     token = 0
-    previous = 0
-    status = None
+    requested = 0
+    ticket = None
+    verify_until = 0.0
+    loop = asyncio.get_running_loop()
     try:
         while True:
             state.menu_changed.clear()
-            armed = False
+            interval = 0.25
             try:
-                want = eligible(state)
-                if want or previous:
-                    if ids is None: base, ids = await asyncio.to_thread(discover)
-                    token = token % 1000000 + 1
-                    sent = token if want else 0
-                    ack = await asyncio.to_thread(exchange, base, ids, sent)
-                    # Lua runs asynchronously: acknowledge current or immediately prior lease.
-                    armed = bool(want and eligible(state) and ack > 0 and ack in (sent,previous))
-                    previous = sent
-                    if want and not armed and status != 'waiting':
-                        LOG.warning('Native MENU lease waiting for Lua page verification')
-                        status = 'waiting'
-                    elif armed and status != 'armed':
-                        LOG.warning('Native MENU overlay armed; exclusive selectors available')
-                        status = 'armed'
-                    elif not want: status = None
-                else: status = None
-            except asyncio.CancelledError: raise
+                if not eligible(state):
+                    state.withdraw_overlay()
+                    ticket = None
+                    if requested:
+                        await asyncio.to_thread(exchange, base, ids, 0)
+                        requested = 0
+                else:
+                    if requested and ticket is not None and ticket is not state.overlay_ticket:
+                        await asyncio.to_thread(exchange, base, ids, 0)
+                        requested = 0
+                        ticket = None
+                    if ids is None:
+                        base, ids = await asyncio.to_thread(discover)
+                    if not requested or (ticket is None and loop.time() >= verify_until):
+                        token = token % 1_000_000 + 1
+                        requested = -token
+                        verify_until = loop.time() + 0.5
+                    previous = requested
+                    # Verification stays negative until this writer finishes the frame.
+                    if ticket is not None and state.overlay_sent is ticket and state.overlay_ticket is ticket:
+                        if requested > 0:
+                            token = token % 1_000_000 + 1
+                        requested = token
+                    ack = await asyncio.to_thread(exchange, base, ids, requested)
+                    if requested < 0 and ack == requested and ticket is None and eligible(state):
+                        ticket = state.overlay_ticket = object()
+                        state.changed.set()
+                    elif requested < 0:
+                        interval = 0.05
+                    if requested > 0 and (
+                        ack not in (requested, previous)
+                        or not eligible(state)
+                        or ticket is not state.overlay_ticket
+                    ):
+                        state.withdraw_overlay()
+                        await asyncio.to_thread(exchange, base, ids, 0)
+                        requested = 0
+                        ticket = None
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
-                if status != 'error': LOG.warning('Native MENU disabled: %s',exc)
-                status = 'error'; base = ids = None
-            if armed != state.overlay_ready:
-                state.overlay_ready = armed
-                state.changed.set()
-            # React immediately to native frame/mode changes; keep periodic renewal.
-            # Fast acknowledgment retry only while waiting, not throughout the flight.
-            if status == 'error':
-                await asyncio.sleep(1)
-            else:
-                interval = 0.05 if status == 'waiting' else 0.25
-                try:
-                    await asyncio.wait_for(state.menu_changed.wait(), interval)
-                except asyncio.TimeoutError:
-                    pass
+                LOG.warning('Native MENU disabled: %s', exc)
+                state.withdraw_overlay()
+                if ids is not None:
+                    try:
+                        await asyncio.to_thread(exchange, base, ids, 0)
+                    except Exception:
+                        pass
+                base = ids = ticket = None
+                requested = 0
+                interval = 1
+            try:
+                await asyncio.wait_for(state.menu_changed.wait(), interval)
+            except TimeoutError:
+                pass
     finally:
-        state.overlay_ready = False
-        state.changed.set()
-        # Lua's lease expires independently if the process stops.
-        if ids is not None:
-            try: await asyncio.to_thread(exchange, base, ids, 0)
-            except Exception: pass
+        state.withdraw_overlay()
+        if ids is not None and requested:
+            try:
+                await asyncio.to_thread(exchange, base, ids, 0)
+            except Exception:
+                pass

@@ -23,14 +23,23 @@ local lamp=ref('msg_combined')
 refs['war/main/53'][0]=1;opencmu_menu_tick();assert(lamp[0]==1)
 refs['war/main/53'][0]=0;opencmu_menu_tick();assert(lamp[0]==0)
 opencmu_select_aoc();assert(ref('mode')[0]==0)
-ref('runtime_status')[0]=2;opencmu_menu_tick()
+ref('runtime_status')[0]=2
+ref('bridge_probe')[0]=100;opencmu_menu_tick();assert(ref('bridge_echo')[0]==-100)
+opencmu_select_aoc();assert(ref('mode')[0]==0)
+ref('bridge_probe')[0]=101;opencmu_menu_tick();assert(ref('bridge_echo')[0]==101)
 -- ordinary native press/release
 press(2); assert(native('LLSK2')==1); release(2); assert(native('LLSK2')==0)
 -- lease with unverified page must not swallow native input
 symbols[0]='';ref('menu_lease')[0]=1;opencmu_menu_tick();assert(ref('menu_ready')[0]==0)
 press(3);assert(native('LLSK3')==1);release(3);assert(native('LLSK3')==0)
--- valid signature + lease arms; never forward injected key
-symbols[0]=expected..string.rep(' ',24);ref('menu_lease')[0]=2;opencmu_menu_tick();assert(ref('menu_ready')[0]==2)
+-- Direct positive leases (older Python) cannot arm, even with a valid signature.
+symbols[0]=expected..string.rep(' ',24);ref('menu_lease')[0]=2;opencmu_menu_tick();assert(ref('menu_ready')[0]==0)
+-- An acknowledged negative lease still routes a native press. Release goes
+-- to the same recipient if Python arms the overlay while the key is held.
+ref('menu_lease')[0]=-2;opencmu_menu_tick();assert(ref('menu_ready')[0]==-2)
+press(2);assert(native('LLSK2')==1 and ref('mode')[0]==0)
+ref('menu_lease')[0]=2;opencmu_menu_tick();assert(ref('menu_ready')[0]==2)
+press(2);assert(ref('mode')[0]==0);release(2);assert(native('LLSK2')==0)
 press(2);assert(ref('mode')[0]==2 and native('LLSK2')==0);release(2)
 -- app-mode keys still emit ordinary ring events
 press(3);release(3);assert(ref('event02')[0]==203)
@@ -38,15 +47,15 @@ press(3);release(3);assert(ref('event02')[0]==203)
 press(26);assert(ref('mode')[0]==0 and native('mcdu_menu')==1);release(26);assert(native('mcdu_menu')==0)
 -- CONFIG uses one event 93; native key is not written
 local before_config=ref('sequence')[0]
-ref('menu_lease')[0]=3;opencmu_menu_tick();press(10);release(10);assert(ref('mode')[0]==2 and native('RLSK4')==0)
+ref('menu_lease')[0]=-3;opencmu_menu_tick();ref('menu_lease')[0]=3;opencmu_menu_tick();press(10);release(10);assert(ref('mode')[0]==2 and native('RLSK4')==0)
 local seq=ref('sequence')[0];assert(seq==before_config+1);assert(ref(string.format('event%02d',((seq-1)%16)+1))[0]==seq*100+93)
 press(26);release(26)
 -- stale native page with existing lease drops ambiguous press, never routes both
-ref('menu_lease')[0]=4;opencmu_menu_tick();symbols[0]='not menu';opencmu_menu_tick();press(2);release(2);assert(ref('mode')[0]==0 and native('LLSK2')==0)
+ref('menu_lease')[0]=-4;opencmu_menu_tick();ref('menu_lease')[0]=4;opencmu_menu_tick();symbols[0]='not menu';opencmu_menu_tick();press(2);release(2);assert(ref('mode')[0]==0 and native('LLSK2')==0)
 -- expiry restores native
  t=103;opencmu_menu_tick();press(2);assert(native('LLSK2')==1);release(2);assert(native('LLSK2')==0)
 -- Heartbeat and MSG truth table: native OR OpenCMU, not dependent on menu or mode.
-ref('runtime_status')[0]=4;opencmu_menu_tick();assert(lamp[0]==0)
+ref('bridge_probe')[0]=102;ref('runtime_status')[0]=4;opencmu_menu_tick();assert(lamp[0]==0)
 ref('runtime_status')[0]=7;opencmu_menu_tick();assert(lamp[0]==1)
 refs['war/main/53'][0]=1;opencmu_menu_tick();assert(lamp[0]==1)
 ref('runtime_status')[0]=8;opencmu_menu_tick();assert(lamp[0]==1)
@@ -55,6 +64,17 @@ ref('runtime_status')[0]=11;opencmu_menu_tick();opencmu_select_aoc();assert(ref(
 t=t+3;opencmu_menu_tick();assert(ref('mode')[0]==0 and lamp[0]==0 and ref('menu_ready')[0]==0)
 opencmu_select_atc();assert(ref('mode')[0]==0)
 refs['war/main/53'][0]=1;opencmu_menu_tick();assert(lamp[0]==1)
-ref('runtime_status')[0]=12;opencmu_menu_tick();opencmu_select_atc();assert(ref('mode')[0]==1)
+ref('bridge_probe')[0]=103;ref('runtime_status')[0]=12;opencmu_menu_tick();opencmu_select_atc();assert(ref('mode')[0]==1)
 ref('runtime_status')[0]=0;opencmu_menu_tick();assert(ref('mode')[0]==0 and lamp[0]==1)
-print('Lua router and heartbeat/MSG mock PASS')
+-- Crossing the wire wrap preserves the previous slot and advances the cursor.
+ref('runtime_status')[0]=14;opencmu_menu_tick();opencmu_select_aoc()
+ref('sequence')[0]=99999;ref('event_cursor')[0]=99999
+opencmu_key(42);opencmu_key(43)
+assert(ref('sequence')[0]==1 and ref('event_cursor')[0]==100001)
+assert(ref('event16')[0]==10000042 and ref('event01')[0]==143)
+-- A fresh display heartbeat alone cannot keep routing live after probes stop.
+t=t+3;ref('runtime_status')[0]=16;opencmu_menu_tick()
+assert(ref('mode')[0]==0 and ref('menu_ready')[0]==0 and lamp[0]==1)
+dofile('hardware/flywithlua/OpenCMU.lua')
+assert(ref('sequence')[0]==0 and ref('event_cursor')[0]==0 and ref('bridge_echo')[0]==0)
+print('Lua router, rollover and heartbeat/MSG mock PASS')

@@ -42,7 +42,8 @@ class DisplayState:
         self.native = None
         self.bridge_ready = False
         self.display_ready = False
-        self.overlay_ready = False
+        self.overlay_ticket = None
+        self.overlay_sent = None
         self.menu_capture = None
         self.changed = asyncio.Event()
         self.menu_changed = asyncio.Event()
@@ -78,9 +79,15 @@ class DisplayState:
 
     def current(self):
         if self.app.mode: return self.session.render()
-        if self.native and self.overlay_ready:
+        if self.native and self.bridge_ready and self.overlay_ticket is not None:
             return enhance(self.native).display
         return self.native or WAITING
+
+    def withdraw_overlay(self):
+        if self.overlay_ticket is not None:
+            self.overlay_ticket = self.overlay_sent = None
+            self.menu_changed.set()
+            self.changed.set()
 
 
 async def collect_native(queue, device, state):
@@ -96,6 +103,8 @@ async def collect_native(queue, device, state):
             native = ff.generate_display_json(device, values)
             if native != state.native:
                 state.native = native
+                if state.overlay_ticket is not None and not enhance(native).enabled:
+                    state.withdraw_overlay()
                 state.menu_changed.set()
                 if device == ff.CduDevice.Captain:
                     state.capture_native_menu(native)
@@ -135,6 +144,7 @@ async def subscribe_native(queue, device, state):
         except Exception as exc:
             LOG.warning("Native data task failed; retrying: %s", exc)
         state.native = None
+        state.withdraw_overlay()
         state.menu_changed.set()
         state.changed.set()
         await asyncio.sleep(2)
@@ -152,33 +162,41 @@ async def send_display(device, state):
                 last = None
                 last_send = 0.0
                 last_mode = None
+                last_ticket = None
                 closed = asyncio.create_task(ws.wait_closed())
                 try:
                     while not closed.done():
                         state.changed.clear()
                         current = state.current()
-                        if current != last:
-                            # Preserve native 10 Hz cap; do not throttle menu changes.
-                            if state.mode == "FMC" and last_mode == "FMC" and not (state.overlay_ready and state.native and enhance(state.native).enabled):
-                                delay = 0.1 - (asyncio.get_running_loop().time() - last_send)
-                                if delay > 0:
-                                    await asyncio.sleep(delay)
-                            current = state.current()
-                            if current != last:
-                                sent_mode = state.mode
+                        ticket = state.overlay_ticket if state.mode == "FMC" and state.bridge_ready else None
+                        delay = None
+                        if current != last or ticket is not last_ticket or state.mode != last_mode:
+                            sent_mode = state.mode
+                            # Cap ordinary native updates at 10 Hz. Interrupt the wait
+                            # for a mode transition, overlay publication or withdrawal.
+                            if sent_mode == last_mode == "FMC" and ticket is last_ticket is None:
+                                delay = max(0, 0.1 - (asyncio.get_running_loop().time() - last_send))
+                            if not delay:
                                 await ws.send(current)
                                 last = current
                                 last_mode = sent_mode
+                                last_ticket = ticket
                                 last_send = asyncio.get_running_loop().time()
+                                if ticket is not None and ticket is state.overlay_ticket:
+                                    if state.overlay_sent is not ticket:
+                                        state.overlay_sent = ticket
+                                        state.menu_changed.set()
+                                if state.changed.is_set():
+                                    continue
                         wake = asyncio.create_task(state.changed.wait())
                         try:
-                            await asyncio.wait((wake, closed), return_when=asyncio.FIRST_COMPLETED)
+                            await asyncio.wait((wake, closed), timeout=delay, return_when=asyncio.FIRST_COMPLETED)
                         finally:
                             wake.cancel()
                             await asyncio.gather(wake, return_exceptions=True)
                 finally:
                     state.display_ready = False
-                    state.overlay_ready = False
+                    state.withdraw_overlay()
                     state.menu_changed.set()
                     closed.cancel()
                     await asyncio.gather(closed, return_exceptions=True)

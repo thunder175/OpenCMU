@@ -1,4 +1,4 @@
-# Installation — v0.7.4b repository baseline
+# Installation — v0.7.4d repository baseline
 
 ## Desktop
 
@@ -21,17 +21,26 @@ Live profiles prompt for a private Hoppie credential. Do not share it. TLS verif
 1. Close MobiFlight and XP12. Back up the working runtime, launcher, Lua script and private `.mfproj` outside the entire MobiFlight Scripts tree and outside the repository.
 2. Copy the **opencmu** directory into `%LOCALAPPDATA%\OpenCMU\runtime`, replacing the old package. Do not merge stale files. Keep private credentials, CA bundle, configuration and history at the user data root.
 3. For a first install or when needed, copy `hardware/mobiflight/flightfactor_75_76_opencmu.py` to `%LOCALAPPDATA%\MobiFlight\MobiFlight Connector\Scripts\Winwing`. Keep the original `flightfactor_75_76.py` provided by MobiFlight. Configure MobiFlight to use the OpenCMU launcher as appropriate for your setup. Do not place the package, desktop launchers or backups of Python files inside Scripts; MobiFlight recursively indexes filenames.
-4. Copy `hardware/flywithlua/OpenCMU.lua` to `X-Plane 12\Resources\plugins\FlyWithLua\Scripts`, keeping only one copy there. Existing v0.7.2c hardware files and mappings do not need a change for v0.7.4b.
-5. Use your existing private v0.7.2c MSG project. New hardware installations require manual configuration; see `hardware/mobiflight/README.md`. A full .mfproj is intentionally not included. Do not import the synthetic fixtures as projects.
+4. Copy the v0.7.4d `hardware/flywithlua/OpenCMU.lua` to `X-Plane 12\Resources\plugins\FlyWithLua\Scripts`, keeping only one copy there. Update the Python runtime and Lua script together. The new probe and cursor datarefs are internal to the bridge and need no MobiFlight mapping.
+5. Use your existing private captain MSG project. New hardware installations require manual configuration. See `hardware/mobiflight/README.md`. A full .mfproj is intentionally not included. Do not import the synthetic fixtures as projects.
 6. Start XP12 with FF767 and MobiFlight. Check native FMC, 1L FMC, 5R SETTINGS, physical key routing and FMC COMM. To enable the verified native menu overlay create the flag using PowerShell:
    ```powershell
    New-Item -ItemType File -Path "$env:LOCALAPPDATA\OpenCMU\enable_native_menu.flag" -Force
    ```
    Remove that flag to disable. Check 2L ACARS, 3L local ATC and 4R CONFIG. CONFIG uses physical mode 2; MENU returns to the native MENU. Physical live CPDLC is not enabled.
-7. Verify MSG using local DEMO messages, native FMC and ACARS. With the simulator parked, optionally stop the Python script via MF controls and verify native key mode after roughly 2–3 seconds. A frozen display may require restart; watchdog does not restart the display process.
+7. Run the parked CDU checks below using DEMO mode. A frozen display may require restarting its MobiFlight script.
 8. Rollback by closing both applications and restoring the corresponding runtime, Lua and project together.
 
 Hardware credential resolution supports the `OPENCMU_HOPPIE_CODE` environment variable or private `%LOCALAPPDATA%\OpenCMU\credentials.json` with `{"hoppie_code":"YOUR_PRIVATE_CODE"}`. For live hardware ACARS set private `config.json` to `{"mode":"live"}`. Never commit these files. Offline remains the default.
+
+### Parked physical CDU acceptance
+
+1. Select DEMO in the private configuration before starting. With the overlay flag absent, open native MENU and verify 1L FMC, 5R SETTINGS, MENU return and native scratchpad keys. Confirm the Python log reports a verified Lua probe even while the CDU is idle. Compare the native MSG lamp with its stock behavior.
+2. Enable the flag and return to the verified native MENU. Check 2L ACARS, 3L local ATC and 4R CONFIG, one activation per physical press. Hold and release a selector while the MENU changes. Verify the release goes to the press recipient and no native button remains stuck. Repeat 1L FMC and 5R SETTINGS with the enhanced MENU visible. Use MENU to return from each OpenCMU page.
+3. In an isolated test copy, suppress Lua probe echoes after the bridge has verified, while X-Plane continues running and the local WebSocket stays open. One way is to add a temporary elapsed-time guard to `echo_probe()` in the installed test Lua copy. Confirm a probe timeout appears in the Python log, the overlay disappears, native keys work, and native MSG still works while the OpenCMU MSG contribution clears. Check that an idle healthy session survives several probe cycles in the control run. Restore the original Lua script, reload it, wait for verification, and confirm fresh key presses work without replay.
+4. Stop the Python script while an OpenCMU page is active. Verify native key routing returns after the Lua probe or heartbeat expires, typically about 2–3 seconds while Lua frames run. Restore the Python script and confirm native display recovery separately.
+5. In a disposable test Lua copy, initialize both `sequence` and `event_cursor` to `99998` instead of zero. After verification, enter AOC with COMM (event 99999) and press A then B. Verify `AB` appears once, the legacy sequence wraps through 100000 to 1, and the cursor reaches 100001. Reload the original Lua script and confirm its zero baseline does not replay those keys. Do not ship the seeded Lua copy.
+6. During frequent native frame updates, film or timestamp the physical key press and visible mode change. Compare v0.7.4c and v0.7.4d under the same conditions. Check transitions into and out of the enhanced MENU and record missed or double activations. WebSocket send completion does not confirm that the physical CDU has painted the frame, so press once and retry only after the display settles if a transition press is missed.
 
 ## Shared home SoftCDU runtime
 

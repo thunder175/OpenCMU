@@ -1,6 +1,9 @@
--- OpenCMU v0.7.2c router alpha: simulator-only command bridge.
+-- OpenCMU v0.7.4d router alpha: simulator-only command bridge.
 local mode = create_dataref_table("opencmu/cdu/mode", "Int")
 local seq = create_dataref_table("opencmu/cdu/sequence", "Int")
+local cursor = create_dataref_table("opencmu/cdu/event_cursor", "Int")
+local probe = create_dataref_table("opencmu/cdu/bridge_probe", "Int")
+local echo = create_dataref_table("opencmu/cdu/bridge_echo", "Int")
 local slots = {}
 for i=1,16 do
     slots[i] = create_dataref_table(string.format("opencmu/cdu/event%02d", i), "Int")
@@ -8,6 +11,17 @@ for i=1,16 do
 end
 mode[0] = 0
 seq[0] = 0
+cursor[0] = 0; probe[0] = 0; echo[0] = 0
+local probe_seen = 0
+local probe_at = 0
+local function echo_probe()
+    local n = probe[0]
+    if n > 0 and n ~= probe_seen then
+        echo[0] = probe_seen == 0 and -n or n
+        probe_seen = n
+        probe_at = os.time()
+    end
+end
 -- Heartbeat is independent of the native MENU lease. Low bit is CMU MSG.
 local runtime_status = create_dataref_table("opencmu/cdu/runtime_status", "Int")
 local combined_msg = create_dataref_table("opencmu/cdu/msg_combined", "Int")
@@ -18,16 +32,17 @@ local runtime_was_live = false
 local function runtime_live()
     local n = runtime_status[0]
     if n ~= runtime_seen then runtime_seen = n; runtime_at = os.time() end
-    return n > 0 and os.time() - runtime_at < 3
+    return n > 0 and echo[0] > 0 and os.time() - probe_at < 3
+        and os.time() - runtime_at < 3
 end
 local function emit(code)
     local n = seq[0] + 1
     if n > 100000 then
         n = 1
-        for i=1,16 do slots[i][0] = 0 end
     end
     slots[((n-1) % 16)+1][0] = n*100 + code
     seq[0] = n
+    cursor[0] = cursor[0] + 1
 end
 local function select_mode(m)
     if mode[0] == m then return end
@@ -108,13 +123,14 @@ create_command("opencmu/cdu/slash", "OpenCMU: slash", "opencmu_key(70)", "", "")
 create_command("opencmu/cdu/clear", "OpenCMU: clear", "opencmu_key(71)", "", "")
 
 -- Exclusive native MENU routing. Only simulator CDU inputs are touched.
--- Python must grant a renewable lease AND the native text must match locally.
+-- Negative leases verify the page. Only a positive lease can arm selectors.
 local lease = create_dataref_table("opencmu/cdu/menu_lease", "Int")
 local ready = create_dataref_table("opencmu/cdu/menu_ready", "Int")
 lease[0] = 0; ready[0] = 0
 local observed = 0
 local observed_at = 0
-local verified_lease = false
+local verified_token = 0
+local armed_lease = false
 local logged_probe = false
 local native_refs = {}
 local held = {}
@@ -143,9 +159,10 @@ end
 local function lease_live()
     local n = lease[0]
     if n ~= observed then observed = n; observed_at = os.time() end
-    return n > 0 and os.time() - observed_at < 2
+    return n ~= 0 and os.time() - observed_at < 2
 end
 function opencmu_menu_tick()
+    echo_probe()
     local runtime_ok = runtime_live()
     if not runtime_ok then
         if mode[0] ~= 0 then select_mode(0) end
@@ -165,10 +182,17 @@ function opencmu_menu_tick()
     local msg = (native_msg or cmu_msg) and 1 or 0
     if combined_msg[0] ~= msg then combined_msg[0] = msg end
     local live = runtime_ok and lease_live()
-    if not live then verified_lease = false end
+    if not live then verified_token = 0; armed_lease = false end
     local valid = live and mode[0] == 0 and native_menu()
-    if valid then verified_lease = true end
-    local value = valid and observed or 0
+    if live and observed < 0 then
+        armed_lease = false
+        verified_token = valid and -observed or 0
+    elseif not valid then
+        verified_token = 0
+    elseif verified_token == observed then
+        armed_lease = true
+    end
+    local value = valid and (observed < 0 or (armed_lease and verified_token > 0)) and observed or 0
     if ready[0] ~= value then ready[0] = value end
 end
 local paths = {[2]="757Avionics/CDU/LLSK2",[3]="757Avionics/CDU/LLSK3",
@@ -183,12 +207,13 @@ function opencmu_route_press(code)
         select_mode(0)
     elseif mode[0] ~= 0 then
         held[code] = true; emit(code); return
-    elseif runtime_live() and lease_live() and verified_lease then
+    elseif runtime_live() and lease_live() and observed > 0 and armed_lease then
         held[code] = true
         -- Drop ambiguous presses while the displayed overlay may be stale.
         -- Never forward a selector both to OpenCMU and to the aircraft.
-        if ready[0] > 0 and native_menu() then
+        if ready[0] > 0 and verified_token > 0 and native_menu() then
             ready[0] = 0
+            verified_token = 0
             if code == 2 then select_mode(2)
             elseif code == 3 then select_mode(1)
             elseif code == 10 then
@@ -213,6 +238,7 @@ end
 function opencmu_route_cleanup()
     for code,_ in pairs(held) do opencmu_route_release(code) end
     ready[0] = 0
+    echo[0] = 0
     runtime_status[0] = 0
     combined_msg[0] = 0
     select_mode(0)
@@ -226,4 +252,4 @@ end
 do_every_frame("opencmu_menu_tick()")
 do_on_exit("opencmu_route_cleanup()")
 
-logMsg("OpenCMU v0.7.2c router alpha: command bridge loaded")
+logMsg("OpenCMU v0.7.4d router alpha: command bridge loaded")
