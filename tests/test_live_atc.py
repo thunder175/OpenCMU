@@ -163,11 +163,20 @@ class LiveTrialTests(unittest.IsolatedAsyncioTestCase):
         message = self.svc.messages[-1]
         self.svc.mark_read(message)
         self.assertTrue(self.svc.responses_enabled)
-        self.link.receive([('TESTPEER', 'cpdlc', '/data2/16//NE/CPDLC NOT IN USE'),
-                           ('TESTPEER', 'cpdlc', '/data2/17//WU/LATER UPLINK')])
+        self.link.receive([
+            ('TESTPEER', 'cpdlc', '/data2/16//NE/PREVIOUS NOTICE: CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'),
+            ('TESTPEER', 'cpdlc', '/data2/17//Y/CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'),
+        ])
+        self.assertEqual(self.svc.service_availability, 'AVAILABLE')
+        self.assertIn(message, self.svc.pending)
+        self.link.receive([
+            ('TESTPEER', 'cpdlc', '/data2/18//NE/  cpdlc\tNot in USE@until\r\nfurther notification  '),
+            ('TESTPEER', 'cpdlc', '/data2/19//WU/LATER UPLINK'),
+        ])
         self.assertEqual(self.svc.state, 'LOGON ACCEPTED')
         self.assertEqual(self.svc.service_availability, 'UNAVAILABLE')
         self.assertEqual(message.status, 'STALE')
+        self.assertFalse(self.svc.pending)
         self.assertFalse(self.svc.respond(message, 'WILCO'))
         self.assertFalse(self.svc.messages[-1].response_required)
 

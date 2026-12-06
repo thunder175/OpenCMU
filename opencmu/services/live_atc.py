@@ -5,7 +5,12 @@ from .virtual_atc import VirtualATC
 from .cpdlc_codec import Packet, encode, decode, CodecError, RESPONSES
 from .hoppie import CALL
 
-UNAVAILABLE_NOTICES = frozenset({'CPDLC NOT IN USE', 'CPDLC IS NOT IN USE', 'CPDLC SERVICE UNAVAILABLE'})
+UNAVAILABLE_NOTICES = frozenset({
+    'CPDLC NOT IN USE',
+    'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION',
+    'CPDLC IS NOT IN USE',
+    'CPDLC SERVICE UNAVAILABLE',
+})
 
 
 class LiveATC(VirtualATC):
@@ -103,7 +108,8 @@ class LiveATC(VirtualATC):
             elif body.startswith(('LOGON ACCEPTED','LOGON REJECTED','REQUEST LOGON')): return False
             else:
                 informational = p.ra in ('N', 'NE')
-                if informational and body in UNAVAILABLE_NOTICES:
+                # The display already treats @ as a line break in CPDLC text.
+                if informational and ' '.join(body.replace('@', ' ').split()) in UNAVAILABLE_NOTICES:
                     self.service_availability = 'UNAVAILABLE'
                     for message in self.pending:
                         message.status = 'STALE'

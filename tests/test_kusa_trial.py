@@ -47,7 +47,7 @@ class KusaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(s.service_availability, 'UNKNOWN')
         self.link.receive([('KUSA','cpdlc','/data2/3//WU/LOCAL FIXTURE')]); m=s.messages[-1]; s.mark_read(m)
         self.assertFalse(s.respond(m,'WILCO')); self.assertFalse(s.inject()); self.assertFalse(s.request('TEST'))
-        self.link.receive([('KUSA','cpdlc','/data2/4//NE/CPDLC NOT IN USE')])
+        self.link.receive([('KUSA','cpdlc','/data2/4//NE/CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION')])
         self.assertEqual(s.state, 'LOGON ACCEPTED')
         self.assertEqual(s.service_availability, 'UNAVAILABLE')
         self.assertFalse(s.responses_enabled)
