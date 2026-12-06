@@ -12,13 +12,14 @@ def main():
         for path in sorted((ROOT / 'opencmu').rglob('*.py')):
             archive.write(path, path.relative_to(ROOT).as_posix())
         archive.write(ROOT / 'opencmu/resources/README.txt', 'opencmu/resources/README.txt')
-        for name in ('softcdu.py','VERSION','README.md','CHANGELOG.md','DESIGN.md','requirements.txt'):
+        for name in ('softcdu.py','VERSION','README.md','CHANGELOG.md','DESIGN.md','requirements.txt','LICENSE','ROADMAP.md','SECURITY.md','CONTRIBUTING.md'):
             archive.write(ROOT / name, name)
         for path in sorted((ROOT / 'launchers').glob('Start_*.bat')):
             archive.writestr(path.name, path.read_bytes().replace(b'cd /d "%~dp0.."', b'cd /d "%~dp0"'))
         for folder, name in [('flywithlua','OpenCMU.lua'), ('mobiflight','flightfactor_75_76_opencmu.py')]:
             archive.write(ROOT / 'hardware' / folder / name, name)
-        for path in sorted((ROOT / 'docs').glob('*')):
+        for name in ('INSTALL.md', 'KUSA_TRIAL.txt', 'LIVE_CPDLC_TRIAL.txt', 'MOCK_ATC_TEST.txt', 'PROTOCOL_LAB_TEST.txt'):
+            path = ROOT / 'docs' / name
             if path.is_file():
                 content = path.read_text(encoding='utf-8')
                 if path.name == 'INSTALL.md':
@@ -26,7 +27,7 @@ def main():
                 archive.writestr(f'docs/{path.name}', content)
         archive.write(ROOT / 'hardware/mobiflight/README.md', 'hardware/mobiflight/README.md')
         archive.write(ROOT / 'hardware/mobiflight/captain_mapping_reference.json', 'hardware/mobiflight/captain_mapping_reference.json')
-        archive.writestr('README.txt', 'OpenCMU deployment archive. Launch Start_SoftCDU.bat for offline demo. All batch files are at archive root. See docs/INSTALL.md; source-tree launchers/ paths correspond to root in this archive. No private .mfproj included. Preserve your existing hardware project. License review pending; private development only.\n')
+        archive.writestr('README.txt', 'OpenCMU deployment archive. Launch Start_SoftCDU.bat for offline demo. All batch files are at archive root. See docs/INSTALL.md; source-tree launchers/ paths correspond to root in this archive. No private .mfproj included. Preserve your existing hardware project. See LICENSE for MIT terms. Private alpha deployment.\n')
     print(out)
 
 if __name__ == '__main__': main()

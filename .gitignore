@@ -37,3 +37,5 @@ runtime/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+simbrief_ofp.json

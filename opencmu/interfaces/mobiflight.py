@@ -62,7 +62,7 @@ class DisplayState:
                 LOG.warning("Experimental ATC disabled: %s", exc)
         self.session = Session(
             self.changed.set, link=self.link, atc_service=atc_service,
-            atc_history=self.link.root / 'atc_history.json',
+            structured_requests=captain, atc_history=self.link.root / 'atc_history.json',
         )
         self.app = self.session.cdu
 

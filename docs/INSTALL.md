@@ -1,4 +1,4 @@
-# Installation — v0.7.5 repository baseline
+# Installation — v0.8.1a repository baseline
 
 ## Desktop
 
@@ -35,7 +35,7 @@ Hardware credential resolution supports the `OPENCMU_HOPPIE_CODE` environment va
 
 ### Parked physical CDU acceptance
 
-Physical acceptance of the v0.7.4d bridge, display watchdog and MSG changes is still pending. Complete these DEMO checks before attempting the v0.7.5 networked profile.
+FF767/PFP-4 enhanced MENU, selector routing, native FMC and native fallback passed at commit `171446d`. Use these DEMO checks for deployment regression and before attempting the separate v0.7.5 networked profile. Structured requests are available on the captain CDU in DEMO mode.
 
 1. Select DEMO in the private configuration before starting. With the overlay flag absent, open native MENU and verify 1L FMC, 5R SETTINGS, MENU return and native scratchpad keys. Confirm the Python log reports a verified Lua probe even while the CDU is idle. Compare the native MSG lamp with its stock behavior.
 2. Enable the flag and return to the verified native MENU. Check 2L ACARS, 3L local ATC and 4R CONFIG, one activation per physical press. Hold and release a selector while the MENU changes. Verify the release goes to the press recipient and no native button remains stuck. Repeat 1L FMC and 5R SETTINGS with the enhanced MENU visible. Use MENU to return from each OpenCMU page.
@@ -80,3 +80,26 @@ For a reproduction, launch MobiFlight with `LOGLEVEL=DEBUG` in its environment a
 The trace shows PATCH duration, delivery time for the WebSocket acknowledgement and total time from PATCH start. The MENU lease uses no separate REST GET. An exact match arriving after 1.5 seconds may be logged as accepted if it arrives before the 1.9-second freshness cutoff and the current MENU remains eligible. A missing, mismatched or expired readback still leads to withdrawal. The Lua watchdog limits are unchanged.
 
 For a zero readback on a positive token, capture the FlyWithLua line beginning `OpenCMU MENU positive not acknowledged` along with Python's lease, bridge probe and runtime heartbeat PATCH timings. The Lua diagnostic is rate-limited and includes the previous lease age, observed and verified tokens, heartbeat and probe ages, and native MENU validity. Use the Python and Lua from the same checkout to get both traces.
+
+### SimBrief flight initialization
+
+Add `"simbrief": {"username": "YOUR_SIMBRIEF_NAME"}` or `"simbrief": {"pilot_id": "123456"}` to the private OpenCMU `config.json`. This is an account identifier, not a password. The same settings root applies to desktop and captain hardware. Restart the application. Open ACARS OPERATIONS → PREFLIGHT → INIT FLT, then SIMBRIEF → FETCH OFP. The fetch uses the SimBrief service even if ACARS is in DEMO. Review the route and estimates, then select ADOPT OFP to update OpenCMU flight fields. Manual entry on FLT INIT remains available. FUEL DATA shows the adopted plan's estimates in source units. FLT WEATHER opens the existing METAR page for each entered airport. The local account-scoped cache can contain flight details.
+
+### Airline profile and loadsheets
+
+For Pagani Air Cargo add `"airline": {"preset": "pagani-air-cargo"}` to private `config.json`. Add optional `dispatch`, `maintenance` and `operations` callsigns supplied by the airline. A custom profile can specify `name`, `load_control` and `loadsheet_request` instead. Preserve your existing Hoppie and SimBrief settings in the same JSON object. Restart OpenCMU after editing.
+
+Connect ACARS with the intended flight callsign. Open OPERATIONS → PREFLIGHT → LOADSHEET. Select REQUEST and CONFIRM. The Pagani preset sends a single TELEX with literal body `REQ LS` to `PACLD`. REQUESTED indicates a sent request awaiting review. REVIEW opens raw TELEX from the configured station received during that wait. Read it and select MARK RECEIVED only if it is the intended loadsheet. A different TELEX from the same sender can appear as a candidate. The inbox retains the original message. END WAIT marks the local request failed so you can deliberately start another. There is no automatic retransmission. Generic AIR-TO-AIR TELEX still accepts manual recipients.
+
+### Cargo-sprint physical acceptance checklist
+
+1. Deploy the versioned archive and matching runtime using the existing MobiFlight and Lua layout. Keep the last working archive for rollback. With ACARS in DEMO, verify native FMC, enhanced MENU stability, 2L/3L/4R, held-key release, MSG and native fallback. Verify structured ATC requests are offered in captain DEMO and absent from live CPDLC.
+2. Open FLT INIT. Test manual entry, then fetch an approved SimBrief OFP. Review all route pages and confirm the fields change only after ADOPT OFP. Check source-unit fuel and estimated times against the OFP, and try origin, destination and alternate METAR shortcuts. With SimBrief unavailable, verify manual entry and any cached plan remain usable.
+3. On an approved simulation account, connect with the intended test callsign. Verify the configured recipient and request before confirming one loadsheet request. Compare the raw reply with the sender's record and mark it received. Verify wrong-sender replies remain in the inbox, a failed send stays failed, and ordinary TELEX still works.
+4. Keep the v0.7.5 controlled-peer physical CPDLC procedure separate. No live SimBrief, Hoppie or cargo loadsheet exchange was exercised by the automated tests.
+
+### v0.8.1a flight-data checks
+
+Changing the flight identity or any airport manually invalidates adopted OFP fuel and weights. Reopen OFP REVIEW and adopt the relevant plan to restore FUEL DATA. Disconnecting or changing flights clears the previous confirmed loadsheet from the workflow. Its raw message remains in ACARS history for the original callsign. The LOADSHEET SEND page displays the full literal request and recipient before CONFIRM.
+
+SimBrief HTTPS uses the same trusted local `cacert.pem` lookup as Hoppie, including the OpenCMU data directory and the MobiFlight script directory. Install only a trusted CA bundle. Certificate and hostname verification remain enabled.

@@ -14,20 +14,30 @@ CALL = lambda s: bool(re.fullmatch(r'[A-Z0-9]{1,8}',s))
 from ..pages.catalog import MENUS, TITLES
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.atc import ATCPages
+from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
 
 class CDU:
-    def __init__(self, link, *, atc_service=None):
+    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None):
+        self.flight_pages = flight_pages
+        self.airline = airline
+        self.loadsheet_review = None
+        self.loadsheet_confirm = False
         self.atc=ATCPages(service=atc_service)
         self.link=link; self.mode=0; self.screen='HOME'; self.stack=[]
         self.scratch=''; self.notice=''; self.confirm=None; self.page=0; self.detail=0
         self.selected=None; self.reviewed=False
-        self.fields=dict(flight='',origin='',destination='',station='',metar='',taf='',atis='',recipient='')
+        self.fields=dict(flight='',origin='',destination='',alternate='',station='',metar='',taf='',atis='',recipient='')
         self.drafts={k:['']*5 for k in ('TELEX','OPS COMMS','MX COMMS')}
         self.recipients={k:'' for k in self.drafts}
+        if airline:
+            self.drafts['DISPATCH'] = [''] * 5
+            self.recipients.update({'OPS COMMS': airline.operations, 'MX COMMS': airline.maintenance,
+                                    'DISPATCH': airline.dispatch})
         self.editor_parent='TELEX'; self.edit_lines=['']*5
         self.list_snapshot=[]
 
     def select(self, mode):
+        self.loadsheet_confirm = False
         if mode==1 and self.mode==1:
             self.scratch=self.notice=''
             self.atc.enter()
@@ -39,11 +49,13 @@ class CDU:
             if mode==1: self.atc.enter()
 
     def go(self, target):
+        self.loadsheet_confirm = False
         self.stack.append((self.screen,self.page)); self.screen=target; self.page=0; self.confirm=None
 
     def back(self):
         self.screen,self.page=self.stack.pop() if self.stack else ('ATC HOME' if self.mode==1 else 'HOME',0)
         self.confirm=None
+        self.loadsheet_confirm = False
 
     def messages(self):
         return list(reversed(self.link.visible(self.fields['flight'])))
@@ -92,13 +104,25 @@ class CDU:
     def field(self,name,validator=None,limit=24):
         if name=='flight' and (self.link.active or self.link.busy or self.atc.service.active or getattr(self.atc.service,'locked',False)) and self.scratch:
             self.notice='DISCONNECT FIRST'; return
-        self.fields[name]=self.transfer(self.fields[name],validator,limit)
+        value = self.transfer(self.fields[name], validator, limit)
+        if value != self.fields[name]:
+            self.set_field(name, value)
+            if self.flight_pages and name in IDENTITY_FIELDS:
+                self.flight_pages.invalidate()
+
+    def set_field(self, name, value):
+        if value != self.fields[name]:
+            self.fields[name] = value
+            if name in IDENTITY_FIELDS and getattr(self.link, 'loadsheet', None):
+                self.link.loadsheet.reset()
 
     def act(self,action,*args):
         self.notice=self.link.submit(action,*args)
         return not self.notice
 
     def key(self,code):
+        if code != 7:
+            self.loadsheet_confirm = False
         if not self.mode: return
         if self.screen == 'SYSTEM CONFIG' and self.mode == 2:
             if code == 1: self.go('STATUS')
@@ -138,6 +162,10 @@ class CDU:
             elif self.screen=='DETAIL':
                 self.detail=max(0,min(self.detail+d,len(self.message_pages())-1))
                 if self.detail==len(self.message_pages())-1: self.reviewed=True
+            elif self.screen == 'LOADSHEET REVIEW':
+                self.page = max(0, min(self.page + d, len(self.loadsheet_pages()) - 1))
+            elif self.screen=='OFP REVIEW' and self.flight_pages:
+                self.page=max(0,min(self.page+d,len(self.flight_pages.review_pages())-1))
             elif self.screen in ('INIT','EDITOR'): self.page=max(0,min(self.page+d,1))
         elif code==25: self.notice='USE LINE SELECT KEY'
         elif 1<=code<=12: self.lsk(code)
@@ -150,6 +178,18 @@ class CDU:
         if code==12 and s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS'):
             items=self.unread()
             if items: self.open_message(items[-1])
+            return
+        if self.flight_pages and s in FLIGHT_SCREENS:
+            self.flight_pages.key(self,code)
+            return
+        if s == 'PREFLIGHT' and code == 4 and getattr(self.link, 'loadsheet', None):
+            self.go('LOADSHEET')
+            return
+        if s == 'COMMS' and code == 7 and self.airline:
+            self.go('DISPATCH')
+            return
+        if s in ('LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW'):
+            self.loadsheet_key(code)
             return
         if s in MENUS:
             if code in MENUS[s]: self.go(MENUS[s][code][1])
@@ -197,6 +237,43 @@ class CDU:
         elif s in ('REQUEST','REPORT'): self.notice='CPDLC NOT AVAILABLE'
         else: self.notice='FUNCTION NOT AVAILABLE'
 
+    def loadsheet_pages(self):
+        review = self.loadsheet_review
+        service = self.link.loadsheet
+        if review is None or (review is not service.received and review is not service.candidate):
+            return [['REVIEW FROM ACARS INBOX']]
+        body = review['body'].replace('@', '\n')
+        lines = [line for part in body.splitlines() for line in (textwrap.wrap(part, COLS) or [''])]
+        return [lines[i:i+7] for i in range(0, len(lines), 7)] or [['NO MESSAGE']]
+
+    def loadsheet_key(self, code):
+        service = self.link.loadsheet
+        if self.screen == 'LOADSHEET':
+            if code == 7 and service.status not in ('SENDING', 'REQUESTED'):
+                if not self.link.active:
+                    self.notice = 'CONNECT FIRST'
+                else:
+                    self.go('LOADSHEET SEND')
+                    self.loadsheet_confirm = service.epoch
+            elif code == 8 and (service.received or service.candidate):
+                self.loadsheet_review = service.received or service.candidate
+                self.go('LOADSHEET REVIEW')
+            elif code == 10 and service.status == 'REQUESTED':
+                service.fail()
+        elif self.screen == 'LOADSHEET SEND':
+            if code == 7:
+                confirmed = self.loadsheet_confirm is service.epoch
+                self.back()
+                self.notice = service.submit(self.link) if confirmed else 'REVIEW REQUEST AGAIN'
+        elif code == 11 and self.page == len(self.loadsheet_pages())-1:
+            if service.confirm(self.loadsheet_review):
+                if self.loadsheet_review.get('unread'):
+                    self.loadsheet_review['unread'] = False
+                    self.link.save()
+                self.notice = 'LOADSHEET RECEIVED'
+            else:
+                self.notice = 'CHECK CURRENT REPLY'
+
     def render(self):
         if self.mode==1: return self.atc.render(self)
         if self.screen in ('SYSTEM MENU','SYSTEM CONFIG'):
@@ -214,10 +291,46 @@ class CDU:
         heading(TITLES.get(s,'ACARS '+s))
         pending='MSG*' if self.unread() else ''
         footer('' if s in ('HOME','ATC HOME') else '<RETURN',pending if s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS') else '')
-        if s in MENUS:
+        if s == 'LOADSHEET':
+            service = self.link.loadsheet
+            heading('ACARS LOADSHEET')
+            label(1, ' LOAD CONTROL')
+            request = '' if service.status in ('SENDING', 'REQUESTED') else 'REQUEST>'
+            pair(2, service.profile.load_control, request)
+            label(3, ' STATE')
+            pair(4, service.status, 'REVIEW>' if service.received or service.candidate else '')
+            if service.candidate and not service.received:
+                put(6, 'RAW REPLY AVAILABLE', size=1)
+            if service.status == 'REQUESTED':
+                pair(8, '', 'END WAIT>')
+        elif s == 'LOADSHEET SEND':
+            service = self.link.loadsheet
+            heading('ACARS LOADSHEET SEND')
+            label(1, ' RECIPIENT')
+            pair(2, service.profile.load_control, 'CONFIRM>' if self.loadsheet_confirm is service.epoch else '')
+            label(3, ' REQUEST TEXT')
+            request = service.profile.loadsheet_request
+            for row, start in enumerate(range(0, len(request), COLS), 4):
+                put(row, request[start:start + COLS])
+        elif s == 'LOADSHEET REVIEW':
+            pages = self.loadsheet_pages()
+            self.page = min(self.page, len(pages)-1)
+            heading('ACARS LOADSHEET', f'{self.page+1}/{len(pages)}')
+            for row,line in enumerate(pages[self.page], 2): put(row,line)
+            service = self.link.loadsheet
+            if (self.page == len(pages)-1 and service.status == 'REQUESTED'
+                    and self.loadsheet_review is service.candidate):
+                pair(10, '', 'MARK RECEIVED>')
+        elif self.flight_pages and s in FLIGHT_SCREENS:
+            self.flight_pages.render(self,frame)
+        elif s in MENUS:
             for i in range(1,6):
                 l=MENUS[s].get(i); r=MENUS[s].get(i+6)
                 pair(2*i,'<'+l[0] if l else '',r[0]+'>' if r else '')
+            if s == 'PREFLIGHT' and getattr(self.link, 'loadsheet', None):
+                put(8, '<LOADSHEET')
+            if s == 'COMMS' and self.airline:
+                pair(2, '<IN RANGE', 'DISPATCH>')
         elif s=='INIT':
             heading('ACARS INIT FLIGHT',f'{self.page+1}/2')
             if self.page==0:

@@ -1,4 +1,17 @@
 # Changelog
+## 0.8.1a alpha — flight data and loadsheet corrections
+
+- Mark adopted OFP fuel and weights stale after manual flight or airport changes. Scope loadsheet state to the current flight and connection, preview its full request and recipient, and use the existing trusted local CA bundle for SimBrief HTTPS.
+## 0.8.1 alpha — airline operations
+
+- Add configurable load control, dispatch, maintenance and operations addressing. The Pagani Air Cargo preset sends REQ LS to PACLD. Review and identify the raw incoming TELEX before marking a loadsheet received.
+## 0.8.0 alpha — SimBrief
+
+- Add asynchronous OFP fetch and local cache, FLT INIT, SIMBRIEF, review and fuel pages with explicit adoption and existing weather shortcuts.
+
+## 0.7.7 alpha — stabilization
+
+- Record the FF767/PFP-4 acceptance of commit `171446d`. Correct shared display headings, enable captain DEMO structured requests, batch ACARS history writes and include the MIT license in deployment ZIPs.
 
 ## 0.7.6 alpha — offline structured ATC requests
 

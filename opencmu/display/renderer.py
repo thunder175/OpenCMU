@@ -19,8 +19,14 @@ class Frame:
         txt=str(txt)[:COLS]; self.put(row,txt,(COLS-len(txt))//2,size,color)
 
     def heading(self,txt,pg=''):
-        if pg: self.pair(0,txt,pg)
-        else: self.center(0,txt)
+        self.grid[0] = [[] for _ in range(COLS)]
+        if not pg:
+            self.center(0, txt)
+            return
+        limit = COLS - len(pg) - 1
+        txt = txt[:limit]
+        self.put(0, txt, (limit - len(txt)) // 2)
+        self.put(0, pg, COLS - len(pg), size=1)
 
     def encode(self):
         return json.dumps({'Target':'Display','Data':[c for row in self.grid for c in row]})

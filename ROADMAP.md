@@ -8,10 +8,11 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.7.5a | Independent external response and termination testing; hardware MSG/watchdog completion |
 | v0.7.6 | Offline Pegasus-inspired pilot request pages and ATC heading correction |
 | v0.7.7 | Refine page layouts against the guide and measure physical MENU latency |
-| v0.8 | SimBrief and configurable airline/AOC profiles |
+| v0.8 | SimBrief OFP fetch, review and flight initialization |
+| v0.8.1 | Configurable airline profiles and raw loadsheet workflow |
 | v0.9 | Telemetry, automated OOOI, dedicated CDU profile and additional hardware |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 
-Physical acceptance remains pending for the v0.7.4d bridge, native MENU and MSG watchdog changes and the v0.7.5 captain CPDLC trial. Follow the parked procedures in [INSTALL.md](docs/INSTALL.md). The v0.7.6 request controls remain offline while layouts and external interoperability are assessed.
+FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. The v0.7.5 live captain CPDLC trial still needs physical acceptance. Follow the parked procedures in [INSTALL.md](docs/INSTALL.md). The v0.7.6 request controls remain offline while layouts and external interoperability are assessed.
 
 First backlog: external response correlation, peer handoff and link recovery, native MENU latency, portable MF setup, CI validation, SimBrief, load control, dedicated CDU and Cockpit Simulator hardware support. Keep offline regression profiles permanently. No automatic aircraft control or real-world aviation use.

@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.7.6
+# OpenCMU design history through v0.8.1a
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -195,3 +195,23 @@ A later physical retest returned matching REST acknowledgements at 1.930 seconds
 The PR #7 physical retest returned zero for positive tokens after successful negative verification. A healthy bridge probe alone cannot establish that the runtime heartbeat is still fresh or that Lua still sees the exact native MENU. A negative verification can also expire before a positive write reaches Lua. Python now runs probe writes independently of the WebSocket reader so an outstanding REST response cannot delay delivery of MENU or key updates. Probe, runtime heartbeat and MENU writes still use REST and can contend at X-Plane. DEBUG PATCH timings show the elapsed time for each operation. The offline contention fixture serializes writes and schedules Lua frames independently. Lua reports positive-token refusal at most once every two seconds, including the cause, tokens, lease ages, reservation, arming, runtime and native MENU state.
 
 X-Plane's WebSocket `dataref_set_values` operation is listed as available in API v1 by the [community AsyncAPI specification](https://github.com/lyestarzalt/X-Plane-WebAPI-OpenAPI/blob/main/asyncapi.json). Its JSON schema describes numeric dataref IDs and correlated request results. Laminar's [official documentation](https://developer.x-plane.com/article/x-plane-web-api/) was inaccessible from the development environment. Switching the OpenCMU-owned writes to WebSocket is a candidate for a separate compatibility test on the installed X-Plane API. A write result would still require an independent Lua acknowledgement before arming. This patch retains REST writes, the existing lease deadlines, native fallback and display-send gating.
+
+### v0.7.7 stabilization
+
+Physical acceptance was reported on `171446d` with X-Plane 12, FlightFactor 767 and the Winwing PFP-4. It covered enhanced MENU stability, selector routing, native FMC and native fallback. This checkpoint retains the tested lease, Lua, bridge and heartbeat code. Separate live CPDLC acceptance remains outstanding.
+
+The shared renderer replaces its header row and reserves room for the page count. The changed golden fixtures are limited to paginated ACARS headers. During review, ACARS history rewrites were identified as per-record work on the application loop. Inbound dispatch now writes once per received batch, preserving atomic replacement. ATC archive serialization remains synchronous and grows with retained history. Native display throttling and frame deduplication are retained.
+
+### v0.8.0 SimBrief flight initialization
+
+The shared runtime uses SimBrief's documented OFP fetch endpoint with a configured username or pilot ID. Only an explicit CDU fetch starts the bounded background request. An account-scoped local cache preserves the last successful OFP after fetch failures. Flight review, source-unit fuel and weights, and explicit adoption remain inside OpenCMU. The flight weather shortcuts use its existing METAR page.
+
+API reference: https://developers.navigraph.com/docs/simbrief/fetching-ofp-data
+
+### v0.8.1 airline operations
+
+The airline profile is independent of aircraft adapters. The Pagani Air Cargo preset supplies PACLD and REQ LS. Optional dispatch, maintenance and operations recipients prefill their own generic editors. The existing link serializes loadsheet requests as TELEX. The current callsign and link mode scope the pending request. Inbound TELEX from the configured station can be reviewed as a candidate and explicitly marked received. OpenCMU retains the literal message in ACARS history and derives no weights or fuel from it. Send failures, a link reset or an operator ending the wait mark the request failed. Request state is local to the current runtime session.
+
+### v0.8.1a flight-data and loadsheet scope
+
+An actual manual change to the flight identity, origin, destination or alternate retires adopted fuel and weights. FUEL DATA reports stale until explicit re-adoption. The reviewed OFP and cache remain available. Loadsheet state and pending confirmation have a local scope token. Disconnect, reconnect and changes to flight identity or airports revoke that scope, while ACARS history retains the original messages. The send confirmation displays the configured station and full literal TELEX before queuing it. SimBrief and Hoppie use the same verified system trust and optional trusted CA bundle lookup.

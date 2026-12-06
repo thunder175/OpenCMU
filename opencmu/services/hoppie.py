@@ -1,7 +1,6 @@
 """OpenCMU simulation-only datalink. No third-party source code incorporated."""
 import asyncio
 import json
-import os
 import random
 import re
 import ssl
@@ -11,7 +10,7 @@ import urllib.parse
 from pathlib import Path
 from datetime import datetime, timezone
 
-from ..core.configuration import ROOT, resolve_credential
+from ..core.configuration import ROOT, resolve_credential, trusted_https_context
 from .dispatcher import MessageDispatcher
 
 ALLOWED_REQUESTS = frozenset({'ping', 'poll', 'inforeq', 'telex'})
@@ -67,16 +66,7 @@ def parse_response(raw, kind):
 def http_exchange(code, callsign, kind, recipient='SERVER', packet=''):
     data = urllib.parse.urlencode({'logon':code,'from':callsign,'to':recipient,'type':kind,'packet':packet}).encode('ascii')
     req = urllib.request.Request(URL,data=data,headers={'User-Agent':'OpenCMU/0.6 Flight Simulation','Content-Type':'application/x-www-form-urlencoded'})
-    context = ssl.create_default_context()
-    # Optional CA bundle for embedded Python distributions without a trust store.
-    bundles = [ROOT/'cacert.pem', Path(__file__).resolve().parents[1]/'resources'/'cacert.pem', Path(__file__).resolve().parents[2]/'cacert.pem']
-    script_dir = os.environ.get('OPENCMU_MF_SCRIPT_DIR')
-    if script_dir:
-        bundles.append(Path(script_dir)/'cacert.pem')
-    for bundle in bundles:
-        if bundle.is_file():
-            context.load_verify_locations(cafile=str(bundle))
-            break
+    context = trusted_https_context(ROOT)
     opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
     with opener.open(req,timeout=15) as res:
         body = res.read(262145)
@@ -91,6 +81,7 @@ class Link:
         self.mode='demo'; self.status='STANDBY'; self.active=''; self.error=''; self.busy=False
         self.history=[]; self.actions=asyncio.Queue(); self.next_poll=None; self.last_request=0
         self.cpdlc_handler=None
+        self.loadsheet = None
         self.config = {}
         self.config_error=False
         try:
@@ -105,15 +96,22 @@ class Link:
             if isinstance(old,list):
                 self.history=[m for m in old[-200:] if isinstance(m,dict) and all(isinstance(m.get(k),str) for k in ('owner','direction','peer','kind','body','utc','mode'))]
         except (OSError,ValueError): pass
-        self.dispatcher = MessageDispatcher(self.root, self.record)
+        self.dispatcher = MessageDispatcher(self.root, lambda *args: self.record(*args, save=False))
 
     def visible(self, callsign):
         return [m for m in self.history if m['owner']==callsign and m['mode']==self.mode]
 
-    def record(self,direction,peer,kind,body):
-        self.history.append(dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),body=str(body)[:16000],utc=datetime.now(timezone.utc).strftime('%H%MZ'),mode=self.mode, unread=direction=='RX'))
+    def record(self,direction,peer,kind,body,*,save=True):
+        record = dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),
+                      body=str(body), utc=datetime.now(timezone.utc).strftime('%H%MZ'),
+                      mode=self.mode, unread=direction=='RX')
+        if self.loadsheet and self.loadsheet.matches(record):
+            self.loadsheet.candidate = record
+        else:
+            record['body'] = record['body'][:16000]
+        self.history.append(record)
         self.history=self.history[-200:]
-        self.save()
+        if save: self.save()
 
     def save(self):
         try:
@@ -137,6 +135,8 @@ class Link:
         self.status = 'STANDBY'
         if self.cpdlc_handler:
             self.cpdlc_handler.connection_reset()
+        if self.loadsheet:
+            self.loadsheet.invalidate_scope()
 
     def submit_cpdlc(self,peer,packet,done):
         if self.mode!='live' or not self.cpdlc_handler or peer!=self.cpdlc_handler.peer:
@@ -162,6 +162,8 @@ class Link:
             callsign=args[0]
             if not CALL.fullmatch(callsign): raise ProtocolError('INVALID CALLSIGN')
             if self.config_error: raise ProtocolError('CHECK CONFIG FILE')
+            if self.loadsheet:
+                self.loadsheet.reset()
             self.active=callsign; self.status='CONNECTING'; self.wake()
             await self.request('ping')
             self.status='DEMO ONLINE' if self.mode=='demo' else 'LINK READY'
@@ -171,6 +173,16 @@ class Link:
             kind,airport=args
             if kind not in ('metar','taf','vatatis') or not re.fullmatch('[A-Z]{4}',airport): raise ProtocolError('INVALID AIRPORT')
             self.receive(await self.request('inforeq','SERVER',kind+' '+airport))
+        elif action=='loadsheet':
+            service = self.loadsheet
+            if service is None or service.status != 'SENDING' or service.identity != (self.active, self.mode):
+                raise ProtocolError('LOADSHEET NOT CONFIGURED')
+            profile = service.profile
+            epoch = service.epoch
+            await self.request('telex', profile.load_control, profile.loadsheet_request)
+            self.record('TX', profile.load_control, 'TELEX', profile.loadsheet_request)
+            if service.epoch is epoch:
+                service.status = 'REQUESTED'
         elif action=='telex':
             peer,body=args
             if not CALL.fullmatch(peer) or not body.strip(): raise ProtocolError('CHECK TO / MESSAGE')
@@ -191,6 +203,7 @@ class Link:
             records=[(peer,kind,body) for peer,kind,body in records if not
                      (kind.upper()=='CPDLC' and self.cpdlc_handler.receive(self.active,peer,body))]
         counts = self.dispatcher.dispatch(records, owner=self.active, mode=self.mode)
+        if counts[0]: self.save()
         if self.dispatcher.storage_error:
             self.error = 'INBOX NOT SAVED'
         return counts
@@ -209,6 +222,7 @@ class Link:
             except Exception as exc:
                 self.error=str(exc) if isinstance(exc,ProtocolError) else ('TLS VERIFY ERROR' if isinstance(getattr(exc,'reason',exc),ssl.SSLCertVerificationError) else 'NETWORK ERROR')
                 if action=='cpdlc': args[2](False)
+                if action=='loadsheet' and self.loadsheet: self.loadsheet.fail()
                 if action=='connect' or self.error in ('CALLSIGN IN USE','SET HOPPIE CODE') or (self.error=='SERVER REJECTED' and action!='cpdlc'):
                     self.clear_connection()
                 elif action=='poll': self.status='LINK DEGRADED'

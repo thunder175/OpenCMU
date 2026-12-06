@@ -58,7 +58,7 @@ class Emulator:
         elif mock_atc:
             service = MockNetworkATC(structured_requests=True)
         self.session = Session(self.wake, link=self.link, atc_history=atc_history,
-                               atc_service=service, structured_requests=not live)
+                               atc_service=service, structured_requests=not live, profile_root=ROOT)
         self.cdu = self.session.cdu
         self.session.menu()
         if integrated_preview: self.session.select(0)
@@ -187,7 +187,10 @@ class Emulator:
         self.closed=True
         self.root.after_cancel(self.timer)
         self.task.cancel()
-        self.loop.run_until_complete(asyncio.gather(self.task,return_exceptions=True))
+        ofp_task = self.session.flight.simbrief.task
+        if ofp_task:
+            ofp_task.cancel()
+        self.loop.run_until_complete(asyncio.gather(self.task, *([ofp_task] if ofp_task else []), return_exceptions=True))
         self.root.destroy()
 
 
