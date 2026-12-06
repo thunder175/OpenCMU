@@ -50,6 +50,11 @@ class MockSocket:
         await self.closed.wait()
 
 
+def publish_menu_ack(state, token):
+    state.menu_ack = (token, asyncio.get_running_loop().time())
+    state.menu_changed.set()
+
+
 class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
     async def test_idle_subscription_verified_then_stalled_socket_fails_closed(self):
         b = lua_bridge
@@ -57,7 +62,7 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
         state = mobiflight.DisplayState()
         state.native = synthetic_menu()
         state.display_ready = True
-        ids = {ref: i for i, ref in enumerate([*b.REFS, b.PROBE_REF, b.ECHO_REF], 1)}
+        ids = {ref: i for i, ref in enumerate([*b.REFS, b.PROBE_REF, b.ECHO_REF, b.MENU_READY_REF], 1)}
         loop = asyncio.get_running_loop()
         writes = asyncio.Queue()
 
@@ -80,6 +85,7 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
             async with running(b.watch_mode(state)):
                 subscribe = json.loads(await asyncio.wait_for(socket.sent.get(), 1))
                 self.assertIn({'id': ids[b.ECHO_REF]}, subscribe['params']['datarefs'])
+                self.assertIn({'id': ids[b.MENU_READY_REF]}, subscribe['params']['datarefs'])
                 first = await asyncio.wait_for(writes.get(), 1)
                 update(dict.fromkeys(b.REFS, 0) | {b.ECHO_REF: -first})
                 second = await asyncio.wait_for(writes.get(), 1)
@@ -88,10 +94,11 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(state.menu_changed.wait(), 1)
                 self.assertTrue(state.bridge_ready)
                 third = await asyncio.wait_for(writes.get(), 1)
-                update({b.ECHO_REF: third})
+                update({b.ECHO_REF: third, b.MENU_READY_REF: -42})
                 # No key, mode, cursor or slot changes are needed for health.
                 fourth = await asyncio.wait_for(writes.get(), 1)
                 self.assertTrue(state.bridge_ready)
+                self.assertEqual(state.menu_ack[0], -42)
                 self.assertGreater(hardware_status.status_value(state, 7), 0)
                 state.overlay_sent = state.overlay_ticket = object()
                 state.app.select(2)
@@ -101,6 +108,7 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotEqual(fourth, second)
                 self.assertFalse(socket.closed.is_set())
                 self.assertFalse(state.bridge_ready)
+                self.assertEqual(state.menu_ack, (0, 0.0))
                 self.assertIsNone(state.overlay_ticket)
                 self.assertIsNone(state.overlay_sent)
                 self.assertEqual(state.app.mode, 0)
@@ -108,44 +116,41 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
-    async def test_slow_rest_matching_ack_after_retry_deadline_is_fresh(self):
-        await self.exercise_slow_rest(.8, .8, fresh=True)
-
-    async def test_matching_ack_beyond_freshness_budget_is_rejected(self):
-        await self.exercise_slow_rest(.98, .98, fresh=False)
-
-    async def exercise_slow_rest(self, patch_delay, get_delay, *, fresh):
+    async def test_slow_patch_uses_subscription_ack_without_a_rest_get(self):
         state = mobiflight.DisplayState()
         state.native = synthetic_menu()
         state.bridge_ready = state.display_ready = True
+        loop = asyncio.get_running_loop()
         token = -42
 
         def write(base, ids, requested):
             self.assertEqual(requested, token)
-            time.sleep(patch_delay)
-
-        def read(base, ids, timeout):
-            self.assertLessEqual(timeout, menu_lease.REST_TIMEOUT)
-            time.sleep(get_delay)
-            return token
+            time.sleep(.8)  # A further slow REST GET previously exhausted the budget.
+            loop.call_soon_threadsafe(publish_menu_ack, state, token)
 
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(menu_lease, 'write_lease', side_effect=write) as patch_lease,
-              patch.object(menu_lease, 'read_ack', side_effect=read) as get_ack,
               self.assertLogs(menu_lease.LOG, level='DEBUG') as logs):
             state.link.root = Path(folder)
             (state.link.root / 'enable_native_menu.flag').touch()
-            if fresh:
-                issued = await menu_lease.wait_for_ack(state, 'mock', {}, token, None)
-                self.assertGreater(asyncio.get_running_loop().time() - issued, 1.5)
-                self.assertTrue(any('accepted late matching' in line for line in logs.output))
-            else:
-                with self.assertRaisesRegex(TimeoutError, 'matching readback too old'):
-                    await menu_lease.wait_for_ack(state, 'mock', {}, token, None)
+            issued = await menu_lease.wait_for_ack(state, 'mock', {}, token, None)
+            self.assertLess(loop.time() - issued, 1.5)
             self.assertTrue(any('PATCH' in line and 'elapsed=' in line for line in logs.output))
-            self.assertTrue(any('GET=' in line and 'total=' in line for line in logs.output))
+            self.assertTrue(any('subscription ack=' in line and 'total=' in line for line in logs.output))
             patch_lease.assert_called_once()
-            get_ack.assert_called_once()
+
+    async def test_subscription_ignores_preexisting_matching_ack(self):
+        state = mobiflight.DisplayState()
+        state.native = synthetic_menu()
+        state.bridge_ready = state.display_ready = True
+        publish_menu_ack(state, -42)
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(menu_lease, 'write_lease'),
+              patch.object(menu_lease, 'ACK_TIMEOUT', .05)):
+            state.link.root = Path(folder)
+            (state.link.root / 'enable_native_menu.flag').touch()
+            with self.assertRaisesRegex(TimeoutError, 'not acknowledged'):
+                await menu_lease.wait_for_ack(state, 'mock', {}, -42, None)
 
     async def test_delayed_lua_arm_and_readback_preserve_overlay(self):
         await self.exercise_delayed_lua_arm(slow_publication=False)
@@ -160,17 +165,13 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
         loop = asyncio.get_running_loop()
         writes = asyncio.Queue()
 
-        wire_token = 0
-
         def write(base, ids, token):
-            nonlocal wire_token
-            wire_token = token
             loop.call_soon_threadsafe(writes.put_nowait, token)
+            loop.call_soon_threadsafe(publish_menu_ack, state, min(token, 0))
 
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(menu_lease, 'discover', return_value=('mock', {})),
               patch.object(menu_lease, 'write_lease', side_effect=write),
-              patch.object(menu_lease, 'read_ack', side_effect=lambda *_: min(wire_token, 0)),
               patch.object(menu_lease, 'ACK_TIMEOUT', .15)):
             state.link.root = Path(folder)
             (state.link.root / 'enable_native_menu.flag').touch()
@@ -196,7 +197,7 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
         permit_arm = asyncio.Event()
         armed = asyncio.Event()
         tokens = []
-        wire_token = ready = verified = 0
+        wire_token = verified = 0
 
         def patch_token(token):
             nonlocal wire_token
@@ -205,27 +206,22 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
             requests.put_nowait(token)
 
         def write(base, ids, token):
-            time.sleep(.012)  # PATCH and GET occur on either side of any Lua tick.
+            time.sleep(.012)  # PATCH and subscription updates run independently.
             loop.call_soon_threadsafe(patch_token, token)
 
-        def read(base, ids, timeout):
-            stale_readback = ready
-            time.sleep(.018)
-            return stale_readback
-
         async def frames():
-            nonlocal ready, verified
+            nonlocal verified
             while True:
                 await asyncio.sleep(.08)
                 if wire_token < 0:
                     verified = -wire_token
-                    ready = wire_token
                     armed.clear()
+                    publish_menu_ack(state, wire_token)
                 elif wire_token and permit_arm.is_set() and (wire_token == verified or armed.is_set()):
-                    ready = wire_token
                     armed.set()
+                    publish_menu_ack(state, wire_token)
                 else:
-                    ready = 0
+                    publish_menu_ack(state, 0)
 
         async def publish():
             await state.changed.wait()
@@ -236,8 +232,7 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
 
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(menu_lease, 'discover', return_value=('mock', {})),
-              patch.object(menu_lease, 'write_lease', side_effect=write),
-              patch.object(menu_lease, 'read_ack', side_effect=read)):
+              patch.object(menu_lease, 'write_lease', side_effect=write)):
             state.link.root = Path(folder)
             (state.link.root / 'enable_native_menu.flag').touch()
             async with running(frames(), publish(), menu_lease.watch_menu_lease(state)):
@@ -341,8 +336,6 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
         release = asyncio.Event()
         writes = asyncio.Queue()
         loop = asyncio.get_running_loop()
-        verified = False
-        wire_token = 0
 
         async def send(frame):
             if frame == enhanced:
@@ -351,23 +344,14 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
             await MockSocket.send(socket, frame)
 
         def write(base, ids, token):
-            nonlocal wire_token
-            wire_token = token
             loop.call_soon_threadsafe(writes.put_nowait, token)
-
-        def read(base, ids, timeout):
-            nonlocal verified
-            if wire_token < 0 and not verified:
-                verified = True
-                return 0
-            return wire_token
+            loop.call_soon_threadsafe(publish_menu_ack, state, token)
 
         socket.send = send
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(mobiflight.websockets, 'connect', return_value=connected(socket)),
               patch.object(menu_lease, 'discover', return_value=('mock', {})),
-              patch.object(menu_lease, 'write_lease', side_effect=write),
-              patch.object(menu_lease, 'read_ack', side_effect=read)):
+              patch.object(menu_lease, 'write_lease', side_effect=write)):
             state.link.root = Path(folder)
             (state.link.root / 'enable_native_menu.flag').touch()
             async with running(mobiflight.send_display(device, state), menu_lease.watch_menu_lease(state)):
