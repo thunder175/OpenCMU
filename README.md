@@ -20,6 +20,7 @@ OpenCMU brings simulated airline operational communications (AOC), ACARS and exp
 | Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |
 | KUSA external simulated logon and information uplink | User reported successful logon; hub reported service not in use |
 | External CPDLC responses / logoff | Experimental, independent verification outstanding |
+| Manual CPDLC station selection | Opt-in, response-disabled, sequential sessions. Physical interoperability pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | Networked CPDLC on physical captain CDU | Opt-in controlled-peer trial or response-disabled KUSA probe, mocked integration verified, physical acceptance pending |
 | SimBrief, airline profiles, OOOI, additional hardware | Planned |
