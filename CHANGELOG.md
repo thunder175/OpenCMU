@@ -1,4 +1,11 @@
 # Changelog
+## 0.8.4 alpha — experimental CPDLC response validation
+
+- Add a separate response-validation profile for explicitly allowlisted, consenting simulation test peers. Keep manual and KUSA modes response-disabled and preserve the existing controlled-peer trial.
+- Correlate multiple dialogues within each session, distinguish queued and relayed responses from uncertain delivery and reconciled closure, and keep STANDBY pending. Require review and exact-message confirmation, invalidate stale confirmations and cancel unsent responses when their context changes.
+- Cross-check the wire format against EasyCPDLC-Modernized. Send AFFIRMATIVE for the AFFIRM action and use the N attribute for live LOGOFF.
+- Add synthetic peer, mixed-traffic and GUI regressions. Preserve the shared poller, native FMC, MobiFlight mappings and Lua transport.
+
 ## 0.8.3a alpha — integrated stabilization
 
 - Restore the manual CPDLC documentation alongside structured loadsheets. Verify concurrent manual CPDLC, SimBrief, PACLD and generic ACARS in one offline runtime.

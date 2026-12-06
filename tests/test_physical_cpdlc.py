@@ -28,6 +28,17 @@ def frame_text(frame):
 
 
 class PhysicalCompositionTests(unittest.TestCase):
+    def test_validation_profile_uses_existing_captain_runtime(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            profile = {'profile': 'response-validation', 'peer_consent': True, 'peers': ['OCMUT1']}
+            (root / 'config.json').write_text(json.dumps({'mode': 'live', 'experimental_atc': profile}))
+            state = mobiflight.DisplayState(root=root, captain=True)
+            self.assertIs(state.session.link, state.link)
+            self.assertIs(state.link.cpdlc_handler, state.app.atc.service)
+            self.assertTrue(state.app.atc.service.response_validation)
+            self.assertFalse(state.app.atc.service.responses_enabled)
+
     def test_opt_in_requires_captain_live_link_and_valid_profile(self):
         cases = [
             ('live', {}, True),
