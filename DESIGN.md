@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.1a
+# OpenCMU design history through v0.8.2
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -215,3 +215,11 @@ The airline profile is independent of aircraft adapters. The Pagani Air Cargo pr
 ### v0.8.1a flight-data and loadsheet scope
 
 An actual manual change to the flight identity, origin, destination or alternate retires adopted fuel and weights. FUEL DATA reports stale until explicit re-adoption. The reviewed OFP and cache remain available. Loadsheet state and pending confirmation have a local scope token. Disconnect, reconnect and changes to flight identity or airports revoke that scope, while ACARS history retains the original messages. The send confirmation displays the configured station and full literal TELEX before queuing it. SimBrief and Hoppie use the same verified system trust and optional trusted CA bundle lookup.
+
+### v0.8.2 manual CPDLC sessions
+
+Manual is an opt-in, response-disabled LiveATC profile sharing the ACARS link and the same transport, dispatcher and pages as the fixed-peer profiles. The CDU confirms the requested four-character station and current flight identity. Display and hardware transport state is independent of the session. Relay acceptance, peer acceptance, availability evidence and uncertain delivery are distinct. Confirm remote closure independently after logoff relay or recovery. Local reset enters recovery and cannot unlock another manual logon. No automated handoff or retransmission occurs.
+
+Each accepted send uses the existing experimental data2 codec. Outgoing message IDs monotonically advance within the existing 1–63 range throughout the launch, including across stations. No IDs are recycled and one is reserved for termination. A new logon starts a new local session, archives the previous records and clears the active correlation table. The archive identifies station, flight and local session. It is read-only and in memory. The current peer and flight gate all incoming packets. When revisiting a station during the same launch, only packets explicitly referencing the current logon ID can enter that session. Uncorrelated or old packets remain in the diagnostics inbox because the existing codec carries no independent session identifier. This policy can withhold valid unsolicited uplinks when a station is revisited. Use a fresh authorized flight identity after a restart to reduce risk from queued traffic. External interoperability and station availability remain unverified.
+
+The Hoppie simulator API documents the relay transport. The 1–63 ceiling and no-reuse rule are OpenCMU compatibility safeguards for this experimental profile. They make no claim about remote ID reuse or session semantics. See https://www.hoppie.nl/acars/system/tech.html.

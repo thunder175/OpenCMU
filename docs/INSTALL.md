@@ -1,4 +1,4 @@
-# Installation — v0.8.1a repository baseline
+# Installation — v0.8.2 repository baseline
 
 ## Desktop
 
@@ -103,3 +103,13 @@ Connect ACARS with the intended flight callsign. Open OPERATIONS → PREFLIGHT �
 Changing the flight identity or any airport manually invalidates adopted OFP fuel and weights. Reopen OFP REVIEW and adopt the relevant plan to restore FUEL DATA. Disconnecting or changing flights clears the previous confirmed loadsheet from the workflow. Its raw message remains in ACARS history for the original callsign. The LOADSHEET SEND page displays the full literal request and recipient before CONFIRM.
 
 SimBrief HTTPS uses the same trusted local `cacert.pem` lookup as Hoppie, including the OpenCMU data directory and the MobiFlight script directory. Install only a trusted CA bundle. Certificate and hostname verification remain enabled.
+
+### v0.8.2 manual CPDLC profile
+
+Use only an authorized cooperating simulation endpoint. In private OpenCMU settings, use `"experimental_atc": {"profile": "manual"}`. On the captain runtime also configure `"mode": "live"`. In SoftCDU the profile requires the explicit live launcher or `python softcdu.py --live --manual-cpdlc`. The default profile remains local. The existing controlled-peer and KUSA launch modes retain their behavior.
+
+1. Complete the parked DEMO checks for native FMC, enhanced MENU and combined MSG. Connect ACARS under an authorized fresh simulation callsign. Check that generic TELEX and PACLD still work.
+2. Enter the four-character ATS UNIT at 1L. Select START, review the station and flight, and confirm at 5R. Verify LOGON RELAYED, LOGON ACCEPTED or LOGON REJECTED, and the separate SERVICE field. Confirmation cancellation should leave the link idle.
+3. Review a benign uplink and verify MSG across native FMC, AOC and ATC. Manual mode offers review without response controls, including at KUSA. Verify service-unavailable messages leave logon acceptance separately visible.
+4. Select END and confirm the logoff. At END RELAYED, independently check that the peer closed the session before selecting PEER CLOSED and confirming. Enter a second ATS UNIT and verify that ACARS stays connected, old messages appear in the archive, and delayed traffic from the former station does not enter the current session.
+5. In a controlled recovery check, verify that link reset or uncertain logoff prevents a new logon until the peer state is reconciled. Local RESET never confirms remote closure. A revisited station requires incoming packets to reference the current logon ID. Uncorrelated traffic remains in diagnostics. Physical and external interoperability have not been verified for this milestone.

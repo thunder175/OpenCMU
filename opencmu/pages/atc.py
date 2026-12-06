@@ -14,6 +14,7 @@ class ATCPages:
         self.service = service if service is not None else VirtualATC()
         self.screen = 'LOGON'
         self.station = '' if getattr(self.service, 'manual_station', False) else getattr(self.service,'peer','')
+        self.logon_confirmation = None
         self.page = 0
         self.snapshot = []
         self.selected = None
@@ -87,15 +88,18 @@ class ATCPages:
         if not 1<=code<=12: return
         if s=='LOGON':
             if external:
-                if code == 1 and svc.manual_station and not svc.session_id:
-                    self.station = c.transfer(self.station, lambda value: value == svc.peer, 8)
+                if code == 1 and svc.manual_station and svc.can_start:
+                    self.station = c.transfer(self.station, svc.valid_station, 4 if svc.manual else 8)
                 elif code==7 and svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight:
                     self.go('END VERIFY')
                 elif code==7 and not svc.locked:
                     if not self.station: c.notice='ENTER TEST PEER AT 1L'
+                    elif svc.manual and svc.can_start and svc.link_online:
+                        self.logon_confirmation = (self.station, c.fields['flight'], svc.connection_generation)
+                        self.go('VERIFY LOGON')
                     elif svc.connect(self.station,c.fields['flight']): self.selected=None; c.notice='LOGON QUEUED'
                     else: c.notice=svc.error
-                elif code==8 and svc.state=='END RELAYED': self.go('PEER CLOSE VERIFY')
+                elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
                 elif code==10 and svc.locked and not svc.inflight: self.go('TRIAL RESET')
                 elif code==6: self.go('INDEX')
                 return
@@ -177,6 +181,19 @@ class ATCPages:
                     self.clear_request()
                     self.go('REQUEST')
                     c.notice = 'REQUEST NOT SENT'
+        elif s == 'VERIFY LOGON' and external and svc.manual:
+            if code in (6, 11):
+                draft = self.logon_confirmation
+                self.logon_confirmation = None
+                self.go('LOGON')
+                if code == 11:
+                    if draft != (self.station, c.fields['flight'], svc.connection_generation):
+                        c.notice = 'REVIEW LOGON AGAIN'
+                    elif svc.connect(draft[0], draft[1]):
+                        self.selected = None
+                        c.notice = 'LOGON QUEUED'
+                    else:
+                        c.notice = svc.error
         elif s=='TRIAL RESET' and external:
             if code==6: self.go('LOGON')
             elif code==11 and svc.reset(): self.go('LOGON'); c.notice=svc.error
@@ -273,15 +290,25 @@ class ATCPages:
         external=getattr(svc,'external_trial',False)
         f.center(11,'KUSA LOGON PROBE' if getattr(svc,'kusa_trial',False) else 'LIVE SIM TRIAL' if external else 'OFFLINE PROTOCOL LAB' if lab else 'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY',1)
         if s=='LOGON' and external:
-            f.heading('ATC LOGON/STATUS'); f.pair(1,' LOGON TO' if getattr(svc,'kusa_trial',False) else ' TEST PEER','SESSION ',1)
-            f.pair(2,self.station or '[        ]','END>' if svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight else 'START>' if self.station and not svc.locked and not svc.session_id and svc.online else '')
+            f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if svc.manual else ' LOGON TO' if svc.kusa_trial else ' TEST PEER','SESSION ',1)
+            f.pair(2,self.station or ('[    ]' if svc.manual else '[        ]'),'END>' if svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight else 'START>' if self.station and svc.can_start and svc.online else '')
             f.put(3,' FLT NO',size=1)
-            f.pair(4,svc.flight or c.fields['flight'] or '[      ]','PEER CLOSED>' if svc.state=='END RELAYED' else '')
+            f.pair(4,(c.fields['flight'] if svc.manual and svc.can_start else svc.flight or c.fields['flight']) or '[      ]','PEER CLOSED>' if svc.can_confirm_closure else '')
             f.put(5,' CONNECT ACARS FIRST' if not svc.link_online else ' HOPPIE SIMULATION',size=1)
+            if svc.manual:
+                f.pair(6, 'CURRENT ATS', svc.station if svc.active else '----', 1)
             f.pair(7,' SERVICE',svc.service_availability,size=1)
             if svc.locked and not svc.inflight: f.pair(8,'','RESET>')
             f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
             f.pair(12,'<ATC INDEX')
+        elif s == 'VERIFY LOGON':
+            f.heading('VERIFY ATC LOGON')
+            station, flight, generation = self.logon_confirmation
+            f.pair(2, 'ATS UNIT', station)
+            f.pair(4, 'FLIGHT', flight or '[      ]')
+            if svc.can_start and svc.link_online and generation == svc.connection_generation:
+                f.pair(10, '', 'CONFIRM>')
+            f.pair(12, '<CANCEL')
         elif s=='TRIAL RESET':
             f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK REMOTE PEER FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
         elif s=='PEER CLOSE VERIFY':
@@ -357,7 +384,10 @@ class ATCPages:
             self.snapshot=items[self.page*5:self.page*5+5]
             for i,m in enumerate(self.snapshot):
                 f.pair(2+i*2,f'{m.utc} {m.direction} {m.ident}',('NEW' if m.unread else m.status)+'>')
-                if self.log_scope=='ARCHIVE': f.put(1+i*2,f'{m.date} {m.flight}',size=1)
+                if self.log_scope=='ARCHIVE':
+                    station = svc.session_stations.get(m.session, '') if external else ''
+                    label = f'{station} {m.flight} S{m.session}' if station else f'{m.date} {m.flight}'
+                    f.put(1+i*2, label, size=1)
             if not items: f.center(6,'NO ATC MESSAGES')
             f.pair(12,'<ATC INDEX')
         elif s=='UPLINK':
