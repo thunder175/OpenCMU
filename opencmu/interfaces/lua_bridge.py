@@ -117,50 +117,59 @@ async def read_subscription(ws, state, base, ids):
     bridge = Bridge(state)
     loop = asyncio.get_running_loop()
     token = secrets.randbelow(1_000_000_000) + 1
-    next_probe = loop.time()
-    pending = False
-    while True:
-        remaining = next_probe - loop.time()
-        if remaining <= 0:
-            if pending:
-                raise TimeoutError("No Lua probe echo on dataref subscription")
+    reply = None
+
+    async def run_probes():
+        nonlocal token, reply
+        while True:
             token = token % 1_000_000_000 + 1
+            reply = loop.create_future()
+            started = loop.time()
             await asyncio.wait_for(asyncio.to_thread(write_probe, base, ids[PROBE_REF], token), PROBE_TIMEOUT)
-            pending = True
-            next_probe = loop.time() + PROBE_TIMEOUT
-            continue
-        try:
-            msg = json.loads(await asyncio.wait_for(ws.recv(), remaining))
-        except TimeoutError:
-            continue
-        if msg.get("type") == "result" and msg.get("success") is False:
-            raise RuntimeError("Dataref subscription rejected")
-        if msg.get("type") != "dataref_update_values":
-            continue
-        values = {names[k]: v for k, v in msg.get("data", {}).items() if k in names}
-        echo = values.pop(ECHO_REF, None)
-        menu_ack = values.pop(MENU_READY_REF, None)
-        if state.bridge_ready and echo is not None and echo <= 0:
-            raise RuntimeError("Lua probe reset")
-        complete = bridge.update(values, replay=state.bridge_ready)
-        if menu_ack is not None:
-            state.menu_ack = (menu_ack, loop.time())
-            state.menu_changed.set()
-        if pending and echo == -token:
-            # A fresh Lua instance echoes its first challenge with a minus sign.
-            # Its inputs stay native until a second challenge is received.
-            pending = False
-            next_probe = loop.time()
-        elif pending and echo == token:
-            pending = False
-            next_probe = loop.time() + PROBE_INTERVAL
-            if complete and not state.bridge_ready:
-                # Adopt the current mode without applying pre-connection keys.
-                bridge.last = None
-                bridge.update({})
-                state.bridge_ready = True
+            LOG.debug("OpenCMU bridge probe PATCH token=%d elapsed=%.3fs", token, loop.time() - started)
+            try:
+                echo = await asyncio.wait_for(reply, PROBE_TIMEOUT)
+            except TimeoutError as exc:
+                raise TimeoutError("No Lua probe echo on dataref subscription") from exc
+            if echo > 0:
+                await asyncio.sleep(PROBE_INTERVAL)
+
+    async def receive_updates():
+        while True:
+            msg = json.loads(await ws.recv())
+            if msg.get("type") == "result" and msg.get("success") is False:
+                raise RuntimeError("Dataref subscription rejected")
+            if msg.get("type") != "dataref_update_values":
+                continue
+            values = {names[k]: v for k, v in msg.get("data", {}).items() if k in names}
+            echo = values.pop(ECHO_REF, None)
+            menu_ack = values.pop(MENU_READY_REF, None)
+            if state.bridge_ready and echo is not None and echo <= 0:
+                raise RuntimeError("Lua probe reset")
+            complete = bridge.update(values, replay=state.bridge_ready)
+            if menu_ack is not None:
+                state.menu_ack = (menu_ack, loop.time())
                 state.menu_changed.set()
-                LOG.warning("OpenCMU bridge verified via Lua probe")
+            if reply is not None and not reply.done() and echo in (token, -token):
+                reply.set_result(echo)
+                if echo > 0 and complete and not state.bridge_ready:
+                    # Adopt the current mode without applying pre-connection keys.
+                    bridge.last = None
+                    bridge.update({})
+                    state.bridge_ready = True
+                    state.menu_changed.set()
+                    LOG.warning("OpenCMU bridge verified via Lua probe")
+
+    # Keep receiving key, probe and MENU updates during a slow REST write.
+    tasks = (asyncio.create_task(run_probes()), asyncio.create_task(receive_updates()))
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def watch_mode(state):

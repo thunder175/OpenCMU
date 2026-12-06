@@ -37,6 +37,7 @@ def status_value(state, token):
 
 
 async def watch_hardware_status(state):
+    loop = asyncio.get_running_loop()
     url = None
     token = secrets.randbelow(1000000) + 1
     logged = False
@@ -47,7 +48,10 @@ async def watch_hardware_status(state):
                     url = await asyncio.to_thread(discover_status)
                 token = token % 1000000 + 1
                 reset = state.display_reset
-                await asyncio.to_thread(write_status, url, status_value(state, token))
+                value = status_value(state, token)
+                started = loop.time()
+                await asyncio.to_thread(write_status, url, value)
+                LOG.debug('OpenCMU runtime heartbeat PATCH value=%d elapsed=%.3fs', value, loop.time() - started)
                 # Publish zero even if the display has already reconnected.
                 # An older write must not clear a newer display failure.
                 if reset is state.display_reset:
