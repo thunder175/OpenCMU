@@ -23,6 +23,6 @@ Keep normal voice communication available; this probe is not a usable clearance-
 The v0.7.4b baseline had a user-reported successful KUSA logon followed by an information-only
 message indicating CPDLC was not in use. v0.7.4c tracks recognized unavailability notices
 separately from logon acceptance. Actual hub wording and external logoff remain unverified.
-No actual network traffic was generated in automated tests. No changes to hardware adapter,
-Lua, MobiFlight, or normal ACARS networking. No credentials are included in this package.
+No actual network traffic was generated in automated tests. This procedure applies to SoftCDU.
+For the separate v0.7.5 captain CDU opt-in, see INSTALL.md. No credentials are included.
 References: https://vatflow.io/vusalink/index.html ; https://www.hoppie.nl/acars/system/tech.html

@@ -1,4 +1,4 @@
-# Installation — v0.7.4d repository baseline
+# Installation — v0.7.5 repository baseline
 
 ## Desktop
 
@@ -27,13 +27,15 @@ Live profiles prompt for a private Hoppie credential. Do not share it. TLS verif
    ```powershell
    New-Item -ItemType File -Path "$env:LOCALAPPDATA\OpenCMU\enable_native_menu.flag" -Force
    ```
-   Remove that flag to disable. Check 2L ACARS, 3L local ATC and 4R CONFIG. CONFIG uses physical mode 2; MENU returns to the native MENU. Physical live CPDLC is not enabled.
+   Remove that flag to disable. With default settings, check 2L ACARS, 3L local ATC and 4R CONFIG. CONFIG uses physical mode 2. MENU returns to the native MENU.
 7. Run the parked CDU checks below using DEMO mode. A frozen display may require restarting its MobiFlight script.
 8. Rollback by closing both applications and restoring the corresponding runtime, Lua and project together.
 
 Hardware credential resolution supports the `OPENCMU_HOPPIE_CODE` environment variable or private `%LOCALAPPDATA%\OpenCMU\credentials.json` with `{"hoppie_code":"YOUR_PRIVATE_CODE"}`. For live hardware ACARS set private `config.json` to `{"mode":"live"}`. Never commit these files. Offline remains the default.
 
 ### Parked physical CDU acceptance
+
+Physical acceptance of the v0.7.4d bridge, display watchdog and MSG changes is still pending. Complete these DEMO checks before attempting the v0.7.5 networked profile.
 
 1. Select DEMO in the private configuration before starting. With the overlay flag absent, open native MENU and verify 1L FMC, 5R SETTINGS, MENU return and native scratchpad keys. Confirm the Python log reports a verified Lua probe even while the CDU is idle. Compare the native MSG lamp with its stock behavior.
 2. Enable the flag and return to the verified native MENU. Check 2L ACARS, 3L local ATC and 4R CONFIG, one activation per physical press. Hold and release a selector while the MENU changes. Verify the release goes to the press recipient and no native button remains stuck. Repeat 1L FMC and 5R SETTINGS with the enhanced MENU visible. Use MENU to return from each OpenCMU page.
@@ -42,6 +44,24 @@ Hardware credential resolution supports the `OPENCMU_HOPPIE_CODE` environment va
 5. In a disposable test Lua copy, initialize both `sequence` and `event_cursor` to `99998` instead of zero. After verification, enter AOC with COMM (event 99999) and press A then B. Verify `AB` appears once, the legacy sequence wraps through 100000 to 1, and the cursor reaches 100001. Reload the original Lua script and confirm its zero baseline does not replay those keys. Do not ship the seeded Lua copy.
 6. During frequent native frame updates, film or timestamp the physical key press and visible mode change. Compare v0.7.4c and v0.7.4d under the same conditions. Check transitions into and out of the enhanced MENU and record missed or double activations. WebSocket send completion does not confirm that the physical CDU has painted the frame, so press once and retry only after the display settles if a transition press is missed.
 7. With an isolated display transport mock, hold an active frame send for more than one second while the socket stays open. Check that the writer withdraws the overlay and the status publisher sends zero before reauthorizing OpenCMU routing. Restore the transport and confirm the same writer reconnects and resends the font and frame. Keep the healthy display unchanged for several seconds as a control. During MENU publication, verify 2L, 3L and 4R presses are suppressed until armed and that a native press held before verification still releases to its original recipient.
+
+### Experimental networked ATC on the captain CDU
+
+Local ATC remains the default, including with live ACARS. To enable the controlled trial, add the following to the private `%LOCALAPPDATA%\OpenCMU\config.json` and restart the MobiFlight script. Replace `TESTPEER` with the callsign of a private, consenting test endpoint. Use the profile only where the simulation network permits controlled tests.
+
+```json
+{
+  "mode": "live",
+  "experimental_atc": {"profile": "controlled-peer", "peer": "TESTPEER"}
+}
+```
+
+For the response-disabled KUSA profile, use `"experimental_atc": {"profile": "kusa-probe"}` with `"mode": "live"`. KUSA is preselected. To return to local ATC, remove `experimental_atc` or set its `profile` to `"local"`, then restart. Invalid trial settings leave local ATC available and preserve the configured ACARS mode. The Lua script, bridge datarefs and MobiFlight project are the same as in v0.7.4d.
+
+1. **Connect and log on.** From ACARS HOME select 5R LINK STATUS. Enter your fresh pilot test callsign at 1L and connect at 5R. Open ATC with the existing ATC binding or native MENU 3L. In the controlled trial, enter the configured station at 1L. Confirm a different station is rejected, then select 1R START for the configured station. Verify `LOGON RELAYED` precedes `LOGON ACCEPTED` and that SERVICE remains `UNKNOWN` until there is service evidence. Keep the network's normal simulation communications available.
+2. **Verify mixed traffic and MSG.** Have the cooperating peer send a benign uplink while you display native FMC. Verify MSG lights without changing the FMC page. Send or receive a benign ACARS TELEX through the same link. Enter ATC, review every uplink page, and confirm MSG clears only after all OpenCMU unread messages are reviewed, unless the native MSG lamp remains active. In the controlled trial only, choose and explicitly confirm one test response. Verify `RELAYED` locally and check receipt independently at the peer.
+3. **Verify hardware and network recovery separately.** Interrupt the local bridge using the parked checks and verify native routing returns. Restore the bridge and confirm the session and unread log remain available when Hoppie stayed connected. In a controlled fault test, clear the Hoppie connection while reviewing an uplink, then reconnect ACARS. Verify `RECOVERY REQUIRED`, that the old response is unavailable, and that no message is resent. Use a fresh identity and relaunch for another trial after reconciling peer state.
+4. **Verify termination and the KUSA guard.** In the controlled trial, close pending messages and select END, then CONFIRM. Verify `END RELAYED` and record `PEER CLOSED` only after independent verification. Local RESET records local closure and sends no logoff. In a separate approved KUSA trial, verify the logon and SERVICE indications are independent, including if the hub reports service unavailable. Verify that received messages can be reviewed and that no response controls are offered.
 
 ## Shared home SoftCDU runtime
 

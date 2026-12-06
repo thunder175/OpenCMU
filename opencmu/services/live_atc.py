@@ -15,22 +15,45 @@ UNAVAILABLE_NOTICES = frozenset({
 
 class LiveATC(VirtualATC):
     external_trial=True
-    def __init__(self,link,peer,*,kusa_trial=False):
+    def __init__(self,link,peer,*,kusa_trial=False,manual_station=False):
         super().__init__()
         if not CALL.fullmatch(peer) or peer in ('SERVER','DEMO') or (peer=='KUSA') != bool(kusa_trial):
             raise ValueError('Choose a private cooperating test peer')
         self.link=link; self.peer=peer; self.station=peer; self.kusa_trial=kusa_trial
+        self.manual_station = manual_station and not kusa_trial
         self.state='OFF'; self.error=''; self.uncertain=False
         self.service_availability = 'UNKNOWN'
         self.refs={}; self.seen={}; self.next_min=1; self.logon_id=None
         self.duplicates=0; self.rejected=0; self.inflight=False
         link.cpdlc_handler=self
 
+    @classmethod
+    def from_config(cls, link):
+        """Compose an explicitly enabled, single-peer trial from private settings."""
+        config = link.config.get('experimental_atc', {})
+        if not isinstance(config, dict):
+            raise ValueError('experimental_atc must be an object')
+        profile = config.get('profile', 'local')
+        if profile == 'local':
+            return None
+        if link.mode != 'live':
+            raise ValueError('experimental ATC requires live ACARS mode')
+        if profile == 'kusa-probe' and 'peer' not in config:
+            return cls(link, 'KUSA', kusa_trial=True)
+        peer = config.get('peer')
+        if profile == 'controlled-peer' and isinstance(peer, str):
+            return cls(link, peer.strip().upper(), manual_station=True)
+        raise ValueError('choose a controlled-peer or kusa-probe profile with valid settings')
+
     @property
     def locked(self): return self.state not in ('OFF','REJECTED','PEER CLOSED','LOCAL CLOSED')
     @property
+    def link_online(self):
+        return self.link.mode == 'live' and bool(self.link.active) and self.link.status in ('LINK READY', 'CONNECTED')
+
+    @property
     def online(self):
-        return self.link.mode=='live' and bool(self.link.active) and self.link.status in ('LINK READY','CONNECTED') and (not self.locked or self.link.active==self.flight)
+        return self.link_online and (not self.locked or self.link.active == self.flight)
 
     @property
     def responses_enabled(self):

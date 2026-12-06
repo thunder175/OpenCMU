@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.5 alpha — experimental networked ATC on the captain CDU
+
+- Add an explicit private configuration for a single controlled peer or the response-disabled KUSA probe. The controlled trial requires entering the configured station at the CDU. Local ATC remains the default.
+- Reuse the captain's ACARS link, dispatcher and polling loop with the shared SoftCDU ATC service and pages. The existing MSG output now includes unread experimental uplinks in these profiles, including while showing native FMC.
+- Preserve stale-response protection, uncertain sends and explicit peer or local closure. A hardware-only outage leaves the Hoppie session running while physical routing returns to native.
+- Retain the v0.7.4d hardware reliability changes and project mappings. The parked physical CDU checks for v0.7.4d and the v0.7.5 trial procedures still need physical acceptance.
+
 ## 0.7.4d alpha — physical CDU bridge reliability
 
 - Verify the captain bridge with a bounded Lua challenge echoed on the subscribed X-Plane dataref stream. Loss of verification withdraws the overlay and returns routing to native FMC.

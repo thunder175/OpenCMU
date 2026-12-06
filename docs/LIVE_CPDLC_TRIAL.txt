@@ -8,7 +8,7 @@ Extract to a separate standalone directory for the first trial. Run Start_Live_C
 For shared runtime installations, back up the v0.7.4 package, replace runtime/opencmu,
 and copy Start_Live_CPDLC_Trial.bat alongside the corrected softcdu.py launcher.
 Do not place the package or desktop launchers under MobiFlight Scripts.
-No change to Lua, .mfproj, or the hardware launcher. The hardware client still uses local ATC.
+This procedure applies to SoftCDU. For the separate v0.7.5 captain CDU opt-in, see INSTALL.md.
 
 Test with a second, cooperating Hoppie-compatible simulation ground endpoint (not an active
 VATSIM controller or KUSA). Use distinct, unused test callsigns and the appropriate private
@@ -42,7 +42,7 @@ RESET sends no logoff. Use a fresh, unused test identity for each launch. The se
 queued messages; old messages or peers that reuse IDs can be incompatible. There is one trial
 session per launch and a finite message-ID budget. No automatic handoffs, structured requests,
 free-text ATC sends, synthetic test injection, automatic retry, or aircraft/FMC uplinks.
-No KUSA logon yet. Normal hardware and normal Start_Live.bat retain local-only ATC.
+This controlled-peer profile excludes KUSA. Start_Live.bat and the default hardware profile use local ATC.
 If the peer does not accept the logon or the message remains pending, use independent peer
 logs and the Hoppie message log to diagnose; don't send repeated requests. Redact secrets
 and identifying information before sharing logs. Do not send real credentials in screenshots.

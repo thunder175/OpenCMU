@@ -20,6 +20,8 @@ from .menu_lease import watch_menu_lease
 from .hardware_status import watch_hardware_status
 from ..core.session import Session
 from ..core.configuration import ROOT
+from ..services.hoppie import Link
+from ..services.live_atc import LiveATC
 from .. import __version__
 from .lua_bridge import watch_mode, MODE_REF, MODE_NAMES
 
@@ -40,7 +42,7 @@ def waiting_page():
 WAITING = waiting_page()
 
 class DisplayState:
-    def __init__(self):
+    def __init__(self, *, captain=False, root=ROOT, **link_options):
         self.native = None
         self.bridge_ready = False
         self.display_ready = False
@@ -50,8 +52,17 @@ class DisplayState:
         self.menu_capture = None
         self.changed = asyncio.Event()
         self.menu_changed = asyncio.Event()
-        self.session = Session(self.changed.set,atc_history=ROOT / 'atc_history.json')
-        self.link = self.session.link
+        self.link = Link(self.changed.set, root=root, **link_options)
+        atc_service = None
+        if captain:
+            try:
+                atc_service = LiveATC.from_config(self.link)
+            except ValueError as exc:
+                LOG.warning("Experimental ATC disabled: %s", exc)
+        self.session = Session(
+            self.changed.set, link=self.link, atc_service=atc_service,
+            atc_history=self.link.root / 'atc_history.json',
+        )
         self.app = self.session.cdu
 
     def capture_native_menu(self, native, *, manual=False):
@@ -237,12 +248,13 @@ async def main():
         return
     tasks = []
     for device in devices:
-        state = DisplayState()
+        captain = device == ff.CduDevice.Captain
+        state = DisplayState(captain=captain)
         queue = asyncio.Queue()
         tasks.extend([asyncio.create_task(subscribe_native(queue, device, state)),
                       asyncio.create_task(collect_native(queue, device, state)),
                       asyncio.create_task(send_display(device, state))])
-        if device == ff.CduDevice.Captain:
+        if captain:
             tasks.append(asyncio.create_task(watch_mode(state)))
             tasks.append(asyncio.create_task(watch_capture_request(state)))
             tasks.append(asyncio.create_task(watch_menu_lease(state)))
