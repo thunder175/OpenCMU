@@ -2,12 +2,21 @@
 import asyncio
 import json
 import logging
+import secrets
 import urllib.request
 from ..aircraft.flightfactor import ff
 from ..aircraft.flightfactor_menu import enhance
 LOG = logging.getLogger('OpenCMU')
 LEASE = 'opencmu/cdu/menu_lease'
 READY = 'opencmu/cdu/menu_ready'
+REST_TIMEOUT = 1.0
+ACK_TIMEOUT = 1.5
+# Lua expires a lease at 3 ticks of its second-resolution clock, so the
+# earliest expiry is just over 2 seconds after observation.
+ACK_FRESHNESS = 1.9
+ACK_RETRY = 0.05
+RENEW_INTERVAL = 0.25
+RECOVERY_INTERVAL = 0.75
 
 
 def discover():
@@ -19,19 +28,17 @@ def discover():
     return base, ids
 
 
-def exchange(base, ids, token):
+def write_lease(base, ids, token):
     url = f'{base}/{ids[LEASE]}/value'
     req = urllib.request.Request(url, data=json.dumps({'data':token}).encode(),
                                  headers={'Content-Type':'application/json'}, method='PATCH')
-    with urllib.request.urlopen(req, timeout=1): pass
-    with urllib.request.urlopen(f'{base}/{ids[READY]}/value', timeout=1) as response:
+    with urllib.request.urlopen(req, timeout=REST_TIMEOUT):
+        pass
+
+def read_ack(base, ids, timeout):
+    req = urllib.request.Request(f'{base}/{ids[READY]}/value', headers={'Cache-Control': 'no-cache, no-store'})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
         return int(json.load(response)['data'])
-
-
-ACK_TIMEOUT = 1.5
-ACK_RETRY = 0.05
-RENEW_INTERVAL = 0.25
-RECOVERY_INTERVAL = 0.75
 
 
 def ineligible_reason(state):
@@ -66,20 +73,34 @@ async def wait_menu_change(state, interval):
 
 async def wait_for_ack(state, base, ids, token, ticket):
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + ACK_TIMEOUT
+    check_ticket(state, ticket)
+    started = loop.time()
+    LOG.debug('Native MENU lease request token=%d', token)
+    await asyncio.to_thread(write_lease, base, ids, token)
+    LOG.debug('Native MENU lease PATCH token=%d elapsed=%.3fs', token, loop.time() - started)
     while True:
         check_ticket(state, ticket)
-        LOG.debug('Native MENU lease request token=%d', token)
-        ack = await asyncio.to_thread(exchange, base, ids, token)
-        LOG.debug('Native MENU lease readback requested=%d ack=%d', token, ack)
+        read_started = loop.time()
+        budget = started + ACK_FRESHNESS - read_started
+        if budget <= 0:
+            raise TimeoutError(f'lease {token} freshness budget elapsed before readback')
+        ack = await asyncio.to_thread(read_ack, base, ids, min(REST_TIMEOUT, budget))
+        now = loop.time()
+        latency = now - started
+        LOG.debug('Native MENU lease readback requested=%d ack=%d GET=%.3fs total=%.3fs',
+                  token, ack, now - read_started, latency)
         check_ticket(state, ticket)
-        remaining = deadline - loop.time()
-        if remaining <= 0:
-            raise TimeoutError(f'lease {token} not acknowledged in time (last readback {ack})')
         if ack == token:
-            return
+            if latency >= ACK_FRESHNESS:
+                raise TimeoutError(f'lease {token} matching readback too old ({latency:.3f}s)')
+            if latency >= ACK_TIMEOUT:
+                LOG.info('Native MENU lease accepted late matching ack=%d total=%.3fs', ack, latency)
+            return started
+        remaining = ACK_TIMEOUT - latency
+        if remaining <= 0:
+            raise TimeoutError(f'lease {token} not acknowledged after {latency:.3f}s (last readback {ack})')
         # REST can return a previous token (or zero) before Lua runs its frame.
-        # Keep the same token on the wire until Lua confirms it.
+        # Poll readback without rewriting or advancing the lease.
         await wait_menu_change(state, min(ACK_RETRY, remaining))
 
 
@@ -93,7 +114,8 @@ def check_ticket(state, ticket):
 
 async def watch_menu_lease(state):
     base = ids = None
-    token = 0
+    token = secrets.randbelow(1_000_000)
+    loop = asyncio.get_running_loop()
     while True:
         if not eligible(state):
             await wait_menu_change(state, RENEW_INTERVAL)
@@ -108,27 +130,27 @@ async def watch_menu_lease(state):
             while True:
                 token = token % 1_000_000 + 1
                 requested = -token
-                await wait_for_ack(state, base, ids, requested, ticket)
+                issued = await wait_for_ack(state, base, ids, requested, ticket)
                 if ticket is None:
                     ticket = state.overlay_ticket = object()
                     state.changed.set()
                     LOG.info('Native MENU verified token=%d; publishing overlay', token)
                 if state.overlay_sent is ticket:
                     break
-                await wait_menu_change(state, RENEW_INTERVAL)
+                await wait_menu_change(state, max(0, issued + RENEW_INTERVAL - loop.time()))
                 check_ticket(state, ticket)
                 if state.overlay_sent is ticket:
                     break
 
             requested = token
-            await wait_for_ack(state, base, ids, requested, ticket)
+            issued = await wait_for_ack(state, base, ids, requested, ticket)
             LOG.info('Native MENU selectors armed token=%d after display send', token)
             while True:
-                await wait_menu_change(state, RENEW_INTERVAL)
+                await wait_menu_change(state, max(0, issued + RENEW_INTERVAL - loop.time()))
                 check_ticket(state, ticket)
                 token = token % 1_000_000 + 1
                 requested = token
-                await wait_for_ack(state, base, ids, requested, ticket)
+                issued = await wait_for_ack(state, base, ids, requested, ticket)
         except LeaseWithdrawn as exc:
             LOG.info('Native MENU lease withdrawn: %s (token=%d)', exc, requested)
         except Exception as exc:
@@ -138,8 +160,9 @@ async def watch_menu_lease(state):
             state.withdraw_overlay()
             if ids is not None and requested:
                 try:
-                    ack = await asyncio.to_thread(exchange, base, ids, 0)
-                    LOG.debug('Native MENU lease revoke token=0 ack=%d', ack)
+                    revoke_started = loop.time()
+                    await asyncio.to_thread(write_lease, base, ids, 0)
+                    LOG.debug('Native MENU lease revoke token=0 PATCH=%.3fs', loop.time() - revoke_started)
                 except Exception as exc:
                     LOG.warning('Native MENU lease revoke failed: %s', exc)
                     backoff = True

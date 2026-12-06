@@ -108,6 +108,45 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_rest_matching_ack_after_retry_deadline_is_fresh(self):
+        await self.exercise_slow_rest(.8, .8, fresh=True)
+
+    async def test_matching_ack_beyond_freshness_budget_is_rejected(self):
+        await self.exercise_slow_rest(.98, .98, fresh=False)
+
+    async def exercise_slow_rest(self, patch_delay, get_delay, *, fresh):
+        state = mobiflight.DisplayState()
+        state.native = synthetic_menu()
+        state.bridge_ready = state.display_ready = True
+        token = -42
+
+        def write(base, ids, requested):
+            self.assertEqual(requested, token)
+            time.sleep(patch_delay)
+
+        def read(base, ids, timeout):
+            self.assertLessEqual(timeout, menu_lease.REST_TIMEOUT)
+            time.sleep(get_delay)
+            return token
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(menu_lease, 'write_lease', side_effect=write) as patch_lease,
+              patch.object(menu_lease, 'read_ack', side_effect=read) as get_ack,
+              self.assertLogs(menu_lease.LOG, level='DEBUG') as logs):
+            state.link.root = Path(folder)
+            (state.link.root / 'enable_native_menu.flag').touch()
+            if fresh:
+                issued = await menu_lease.wait_for_ack(state, 'mock', {}, token, None)
+                self.assertGreater(asyncio.get_running_loop().time() - issued, 1.5)
+                self.assertTrue(any('accepted late matching' in line for line in logs.output))
+            else:
+                with self.assertRaisesRegex(TimeoutError, 'matching readback too old'):
+                    await menu_lease.wait_for_ack(state, 'mock', {}, token, None)
+            self.assertTrue(any('PATCH' in line and 'elapsed=' in line for line in logs.output))
+            self.assertTrue(any('GET=' in line and 'total=' in line for line in logs.output))
+            patch_lease.assert_called_once()
+            get_ack.assert_called_once()
+
     async def test_delayed_lua_arm_and_readback_preserve_overlay(self):
         await self.exercise_delayed_lua_arm(slow_publication=False)
 
@@ -121,13 +160,17 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
         loop = asyncio.get_running_loop()
         writes = asyncio.Queue()
 
-        def exchange(base, ids, token):
+        wire_token = 0
+
+        def write(base, ids, token):
+            nonlocal wire_token
+            wire_token = token
             loop.call_soon_threadsafe(writes.put_nowait, token)
-            return min(token, 0)
 
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(menu_lease, 'discover', return_value=('mock', {})),
-              patch.object(menu_lease, 'exchange', side_effect=exchange),
+              patch.object(menu_lease, 'write_lease', side_effect=write),
+              patch.object(menu_lease, 'read_ack', side_effect=lambda *_: min(wire_token, 0)),
               patch.object(menu_lease, 'ACK_TIMEOUT', .15)):
             state.link.root = Path(folder)
             (state.link.root / 'enable_native_menu.flag').touch()
@@ -161,10 +204,12 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
             tokens.append(token)
             requests.put_nowait(token)
 
-        def exchange(base, ids, token):
+        def write(base, ids, token):
             time.sleep(.012)  # PATCH and GET occur on either side of any Lua tick.
-            stale_readback = ready
             loop.call_soon_threadsafe(patch_token, token)
+
+        def read(base, ids, timeout):
+            stale_readback = ready
             time.sleep(.018)
             return stale_readback
 
@@ -191,7 +236,8 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
 
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(menu_lease, 'discover', return_value=('mock', {})),
-              patch.object(menu_lease, 'exchange', side_effect=exchange)):
+              patch.object(menu_lease, 'write_lease', side_effect=write),
+              patch.object(menu_lease, 'read_ack', side_effect=read)):
             state.link.root = Path(folder)
             (state.link.root / 'enable_native_menu.flag').touch()
             async with running(frames(), publish(), menu_lease.watch_menu_lease(state)):
@@ -219,7 +265,7 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
                     await armed.wait()
                     while (renewal := await requests.get()) == initial_arm:
                         pass
-                    self.assertEqual(renewal, initial_arm + 1)
+                    self.assertEqual(renewal, initial_arm % 1_000_000 + 1)
                     self.assertIs(state.overlay_ticket, ticket)
 
     async def test_blocked_send_withdraws_heartbeat_and_reconnects(self):
@@ -296,6 +342,7 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
         writes = asyncio.Queue()
         loop = asyncio.get_running_loop()
         verified = False
+        wire_token = 0
 
         async def send(frame):
             if frame == enhanced:
@@ -303,19 +350,24 @@ class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
                 await release.wait()
             await MockSocket.send(socket, frame)
 
-        def exchange(base, ids, token):
-            nonlocal verified
+        def write(base, ids, token):
+            nonlocal wire_token
+            wire_token = token
             loop.call_soon_threadsafe(writes.put_nowait, token)
-            if token < 0 and not verified:
+
+        def read(base, ids, timeout):
+            nonlocal verified
+            if wire_token < 0 and not verified:
                 verified = True
                 return 0
-            return token
+            return wire_token
 
         socket.send = send
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(mobiflight.websockets, 'connect', return_value=connected(socket)),
               patch.object(menu_lease, 'discover', return_value=('mock', {})),
-              patch.object(menu_lease, 'exchange', side_effect=exchange)):
+              patch.object(menu_lease, 'write_lease', side_effect=write),
+              patch.object(menu_lease, 'read_ack', side_effect=read)):
             state.link.root = Path(folder)
             (state.link.root / 'enable_native_menu.flag').touch()
             async with running(mobiflight.send_display(device, state), menu_lease.watch_menu_lease(state)):
