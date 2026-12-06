@@ -1,7 +1,6 @@
 """OpenCMU simulation-only datalink. No third-party source code incorporated."""
 import asyncio
 import json
-import os
 import random
 import re
 import ssl
@@ -11,7 +10,7 @@ import urllib.parse
 from pathlib import Path
 from datetime import datetime, timezone
 
-from ..core.configuration import ROOT, resolve_credential
+from ..core.configuration import ROOT, resolve_credential, trusted_https_context
 from .dispatcher import MessageDispatcher
 
 ALLOWED_REQUESTS = frozenset({'ping', 'poll', 'inforeq', 'telex'})
@@ -67,16 +66,7 @@ def parse_response(raw, kind):
 def http_exchange(code, callsign, kind, recipient='SERVER', packet=''):
     data = urllib.parse.urlencode({'logon':code,'from':callsign,'to':recipient,'type':kind,'packet':packet}).encode('ascii')
     req = urllib.request.Request(URL,data=data,headers={'User-Agent':'OpenCMU/0.6 Flight Simulation','Content-Type':'application/x-www-form-urlencoded'})
-    context = ssl.create_default_context()
-    # Optional CA bundle for embedded Python distributions without a trust store.
-    bundles = [ROOT/'cacert.pem', Path(__file__).resolve().parents[1]/'resources'/'cacert.pem', Path(__file__).resolve().parents[2]/'cacert.pem']
-    script_dir = os.environ.get('OPENCMU_MF_SCRIPT_DIR')
-    if script_dir:
-        bundles.append(Path(script_dir)/'cacert.pem')
-    for bundle in bundles:
-        if bundle.is_file():
-            context.load_verify_locations(cafile=str(bundle))
-            break
+    context = trusted_https_context(ROOT)
     opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
     with opener.open(req,timeout=15) as res:
         body = res.read(262145)
@@ -146,7 +136,7 @@ class Link:
         if self.cpdlc_handler:
             self.cpdlc_handler.connection_reset()
         if self.loadsheet:
-            self.loadsheet.fail()
+            self.loadsheet.invalidate_scope()
 
     def submit_cpdlc(self,peer,packet,done):
         if self.mode!='live' or not self.cpdlc_handler or peer!=self.cpdlc_handler.peer:
@@ -172,6 +162,8 @@ class Link:
             callsign=args[0]
             if not CALL.fullmatch(callsign): raise ProtocolError('INVALID CALLSIGN')
             if self.config_error: raise ProtocolError('CHECK CONFIG FILE')
+            if self.loadsheet:
+                self.loadsheet.reset()
             self.active=callsign; self.status='CONNECTING'; self.wake()
             await self.request('ping')
             self.status='DEMO ONLINE' if self.mode=='demo' else 'LINK READY'
@@ -186,9 +178,11 @@ class Link:
             if service is None or service.status != 'SENDING' or service.identity != (self.active, self.mode):
                 raise ProtocolError('LOADSHEET NOT CONFIGURED')
             profile = service.profile
+            epoch = service.epoch
             await self.request('telex', profile.load_control, profile.loadsheet_request)
             self.record('TX', profile.load_control, 'TELEX', profile.loadsheet_request)
-            service.status = 'REQUESTED'
+            if service.epoch is epoch:
+                service.status = 'REQUESTED'
         elif action=='telex':
             peer,body=args
             if not CALL.fullmatch(peer) or not body.strip(): raise ProtocolError('CHECK TO / MESSAGE')

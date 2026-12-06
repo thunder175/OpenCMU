@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import textwrap
 
 SCREENS = frozenset({'INIT', 'SIMBRIEF', 'OFP REVIEW', 'FUEL DATA', 'FLT WEATHER'})
+IDENTITY_FIELDS = ('flight', 'origin', 'destination', 'alternate')
 
 
 def display_time(value):
@@ -19,6 +20,12 @@ class FlightPages:
         self.simbrief = simbrief
         self.review = None
         self.adopted = None
+        self.stale = False
+
+    def invalidate(self):
+        if self.adopted is not None:
+            self.adopted = None
+            self.stale = True
 
     def review_pages(self):
         if not self.review:
@@ -50,9 +57,10 @@ class FlightPages:
             elif c.atc.service.active or getattr(c.atc.service, 'locked', False):
                 c.notice = 'END ATC SESSION FIRST'
             else:
+                for key in IDENTITY_FIELDS:
+                    c.set_field(key, self.review.get(key))
                 self.adopted = self.review
-                for key in ('flight', 'origin', 'destination', 'alternate'):
-                    c.fields[key] = self.review.get(key)
+                self.stale = False
                 c.go('INIT')
                 c.notice = 'OFP ADOPTED'
         elif screen == 'FLT WEATHER':
@@ -99,7 +107,7 @@ class FlightPages:
                     f.pair(row*2, labels.get(names[0], names[0].upper()), labels.get(names[1], names[1].upper()), 1)
                     f.pair(row*2+1, plan.get(names[0], '--'), plan.get(names[1], '--'))
             else:
-                f.center(6, 'NO ADOPTED OFP', 1)
+                f.center(6, 'OFP STALE - READOPT' if self.stale else 'NO ADOPTED OFP', 1)
         else:
             f.heading('ACARS FLT WEATHER')
             for row, key in ((2, 'origin'), (4, 'destination'), (6, 'alternate')):

@@ -14,7 +14,7 @@ CALL = lambda s: bool(re.fullmatch(r'[A-Z0-9]{1,8}',s))
 from ..pages.catalog import MENUS, TITLES
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.atc import ATCPages
-from ..pages.flight import SCREENS as FLIGHT_SCREENS
+from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
 
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None):
@@ -104,7 +104,17 @@ class CDU:
     def field(self,name,validator=None,limit=24):
         if name=='flight' and (self.link.active or self.link.busy or self.atc.service.active or getattr(self.atc.service,'locked',False)) and self.scratch:
             self.notice='DISCONNECT FIRST'; return
-        self.fields[name]=self.transfer(self.fields[name],validator,limit)
+        value = self.transfer(self.fields[name], validator, limit)
+        if value != self.fields[name]:
+            self.set_field(name, value)
+            if self.flight_pages and name in IDENTITY_FIELDS:
+                self.flight_pages.invalidate()
+
+    def set_field(self, name, value):
+        if value != self.fields[name]:
+            self.fields[name] = value
+            if name in IDENTITY_FIELDS and getattr(self.link, 'loadsheet', None):
+                self.link.loadsheet.reset()
 
     def act(self,action,*args):
         self.notice=self.link.submit(action,*args)
@@ -178,7 +188,7 @@ class CDU:
         if s == 'COMMS' and code == 7 and self.airline:
             self.go('DISPATCH')
             return
-        if s in ('LOADSHEET', 'LOADSHEET REVIEW'):
+        if s in ('LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW'):
             self.loadsheet_key(code)
             return
         if s in MENUS:
@@ -228,7 +238,11 @@ class CDU:
         else: self.notice='FUNCTION NOT AVAILABLE'
 
     def loadsheet_pages(self):
-        body = self.loadsheet_review['body'].replace('@', '\n') if self.loadsheet_review else ''
+        review = self.loadsheet_review
+        service = self.link.loadsheet
+        if review is None or (review is not service.received and review is not service.candidate):
+            return [['REVIEW FROM ACARS INBOX']]
+        body = review['body'].replace('@', '\n')
         lines = [line for part in body.splitlines() for line in (textwrap.wrap(part, COLS) or [''])]
         return [lines[i:i+7] for i in range(0, len(lines), 7)] or [['NO MESSAGE']]
 
@@ -236,17 +250,21 @@ class CDU:
         service = self.link.loadsheet
         if self.screen == 'LOADSHEET':
             if code == 7 and service.status not in ('SENDING', 'REQUESTED'):
-                if not self.loadsheet_confirm:
-                    self.loadsheet_confirm = True
-                    self.notice = 'PRESS REQ LS AGAIN'
+                if not self.link.active:
+                    self.notice = 'CONNECT FIRST'
                 else:
-                    self.loadsheet_confirm = False
-                    self.notice = service.submit(self.link)
+                    self.go('LOADSHEET SEND')
+                    self.loadsheet_confirm = service.epoch
             elif code == 8 and (service.received or service.candidate):
                 self.loadsheet_review = service.received or service.candidate
                 self.go('LOADSHEET REVIEW')
             elif code == 10 and service.status == 'REQUESTED':
                 service.fail()
+        elif self.screen == 'LOADSHEET SEND':
+            if code == 7:
+                confirmed = self.loadsheet_confirm is service.epoch
+                self.back()
+                self.notice = service.submit(self.link) if confirmed else 'REVIEW REQUEST AGAIN'
         elif code == 11 and self.page == len(self.loadsheet_pages())-1:
             if service.confirm(self.loadsheet_review):
                 if self.loadsheet_review.get('unread'):
@@ -277,7 +295,7 @@ class CDU:
             service = self.link.loadsheet
             heading('ACARS LOADSHEET')
             label(1, ' LOAD CONTROL')
-            request = '' if service.status in ('SENDING', 'REQUESTED') else 'CONFIRM>' if self.loadsheet_confirm else 'REQUEST>'
+            request = '' if service.status in ('SENDING', 'REQUESTED') else 'REQUEST>'
             pair(2, service.profile.load_control, request)
             label(3, ' STATE')
             pair(4, service.status, 'REVIEW>' if service.received or service.candidate else '')
@@ -285,8 +303,18 @@ class CDU:
                 put(6, 'RAW REPLY AVAILABLE', size=1)
             if service.status == 'REQUESTED':
                 pair(8, '', 'END WAIT>')
+        elif s == 'LOADSHEET SEND':
+            service = self.link.loadsheet
+            heading('ACARS LOADSHEET SEND')
+            label(1, ' RECIPIENT')
+            pair(2, service.profile.load_control, 'CONFIRM>' if self.loadsheet_confirm is service.epoch else '')
+            label(3, ' REQUEST TEXT')
+            request = service.profile.loadsheet_request
+            for row, start in enumerate(range(0, len(request), COLS), 4):
+                put(row, request[start:start + COLS])
         elif s == 'LOADSHEET REVIEW':
             pages = self.loadsheet_pages()
+            self.page = min(self.page, len(pages)-1)
             heading('ACARS LOADSHEET', f'{self.page+1}/{len(pages)}')
             for row,line in enumerate(pages[self.page], 2): put(row,line)
             service = self.link.loadsheet

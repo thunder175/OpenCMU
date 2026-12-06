@@ -1,6 +1,7 @@
 """Private local configuration; credentials never distributed or logged."""
 import os
 import json
+import ssl
 from pathlib import Path
 ROOT = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'OpenCMU'
 
@@ -23,3 +24,19 @@ def read_settings(root):
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def trusted_https_context(root=ROOT):
+    """Use system trust plus the first available OpenCMU CA bundle."""
+    context = ssl.create_default_context()
+    package = Path(__file__).resolve().parents[1]
+    bundles = [Path(root) / 'cacert.pem', package / 'resources' / 'cacert.pem',
+               package.parent / 'cacert.pem']
+    script_dir = os.environ.get('OPENCMU_MF_SCRIPT_DIR')
+    if script_dir:
+        bundles.append(Path(script_dir) / 'cacert.pem')
+    for bundle in bundles:
+        if bundle.is_file():
+            context.load_verify_locations(cafile=str(bundle))
+            break
+    return context

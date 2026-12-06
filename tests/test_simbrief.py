@@ -1,12 +1,13 @@
 import json
+import ssl
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from opencmu.core.cdu import CDU
 from opencmu.pages.flight import FlightPages
-from opencmu.services.simbrief import SimBrief, normalize_ofp
+from opencmu.services.simbrief import SimBrief, fetch_ofp, normalize_ofp
 from tests.test_core import Fake
 
 
@@ -75,6 +76,44 @@ class SimBriefTests(unittest.IsolatedAsyncioTestCase):
             c.key(9)
             chars = ''.join(cell[0] if cell else ' ' for cell in json.loads(c.render())['Data'])
             self.assertIn('18500', chars)
+            c.back()
+            c.scratch = 'KSEA'
+            c.key(2)
+            c.key(9)
+            chars = ''.join(cell[0] if cell else ' ' for cell in json.loads(c.render())['Data'])
+            self.assertIn('OFP STALE - READOPT', chars)
+            self.assertNotIn('18500', chars)
+
+    def test_simbrief_uses_local_bundle_with_normal_tls_verification(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            bundle = root / 'cacert.pem'
+            bundle.touch()
+            verified = ssl.create_default_context()
+            context = Mock(wraps=verified)
+            context.load_verify_locations = Mock()
+            response = Mock()
+            response.__enter__ = Mock(return_value=response)
+            response.__exit__ = Mock(return_value=False)
+            response.read.return_value = json.dumps(OFP).encode()
+            with (patch('opencmu.core.configuration.ssl.create_default_context', return_value=context),
+                  patch('opencmu.services.simbrief.urllib.request.urlopen', return_value=response) as open_url):
+                self.assertEqual(fetch_ofp({'userid': '123'}, root=root), OFP)
+            context.load_verify_locations.assert_called_once_with(cafile=str(bundle))
+            self.assertIs(open_url.call_args.kwargs['context'], context)
+            self.assertTrue(verified.check_hostname)
+            self.assertEqual(verified.verify_mode, ssl.CERT_REQUIRED)
+            bundle.unlink()
+            script = root / 'Winwing'
+            script.mkdir()
+            bundle = script / 'cacert.pem'
+            bundle.touch()
+            context.load_verify_locations.reset_mock()
+            with (patch.dict('os.environ', {'OPENCMU_MF_SCRIPT_DIR': str(script)}),
+                  patch('opencmu.core.configuration.ssl.create_default_context', return_value=context),
+                  patch('opencmu.services.simbrief.urllib.request.urlopen', return_value=response)):
+                fetch_ofp({'userid': '123'}, root=root)
+            context.load_verify_locations.assert_called_once_with(cafile=str(bundle))
 
     def test_official_flight_identity_fallback_and_invalid_payload(self):
         raw = dict(OFP, atc={}, general={'icao_airline': 'PAC', 'flight_number': '123'})

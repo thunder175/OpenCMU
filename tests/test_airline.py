@@ -92,3 +92,50 @@ class AirlineTests(unittest.IsolatedAsyncioTestCase):
         self.link.clear_connection()
         self.assertEqual(self.link.loadsheet.status, 'FAILED')
         self.assertEqual([call[3] for call in self.commands], ['REQ LS', 'REQ LS'])
+
+    async def test_confirmed_loadsheet_is_historical_after_reconnect(self):
+        self.cdu.key(7)
+        self.cdu.key(7)
+        await self.wait()
+        self.link.receive([('PACLD', 'TELEX', 'old loadsheet')])
+        self.cdu.key(8)
+        self.cdu.key(11)
+        self.assertEqual(self.link.loadsheet.status, 'RECEIVED')
+        self.assertEqual(self.link.submit('disconnect'), '')
+        self.assertIsNone(self.link.loadsheet.received)
+        self.assertEqual(self.link.submit('connect', 'PAC43'), '')
+        await self.wait()
+        self.assertEqual(self.link.loadsheet.status, 'IDLE')
+        self.assertEqual(self.cdu.loadsheet_pages(), [['REVIEW FROM ACARS INBOX']])
+        self.assertEqual(self.link.visible('PAC43'), [])
+        self.assertEqual(self.link.visible('PAC42')[-1]['body'], 'old loadsheet')
+
+    async def test_custom_request_full_preview_and_connection_change_cancels_confirm(self):
+        from dataclasses import replace
+        profile = self.link.loadsheet.profile
+        packet = 'CUSTOM REQUEST FOR FREIGHT WITH A LONG QUALIFIER'
+        self.link.loadsheet.profile = replace(profile, load_control='EXAMPLE', loadsheet_request=packet)
+        self.cdu.key(7)
+        self.assertEqual(self.cdu.screen, 'LOADSHEET SEND')
+        cells = json.loads(self.cdu.render())['Data']
+        chars = ''.join(cell[0] if cell else ' ' for cell in cells)
+        self.assertIn('EXAMPLE', chars)
+        self.assertEqual(chars[4*24:7*24].rstrip(), packet)
+        self.assertEqual(self.commands, [])
+        self.link.clear_connection()
+        self.cdu.key(7)
+        self.assertEqual(self.cdu.notice, 'REVIEW REQUEST AGAIN')
+        self.assertEqual(self.commands, [])
+
+    async def test_airport_edit_retires_pending_loadsheet_for_same_callsign(self):
+        self.cdu.key(7)
+        self.cdu.key(7)
+        await self.wait()
+        self.link.receive([('PACLD', 'TELEX', 'prior airport load')])
+        self.cdu.go('INIT')
+        self.cdu.scratch = 'KSFO'
+        self.cdu.key(2)
+        self.assertEqual(self.link.active, 'PAC42')
+        self.assertEqual(self.link.loadsheet.status, 'IDLE')
+        self.assertIsNone(self.link.loadsheet.candidate)
+        self.assertEqual(self.link.visible('PAC42')[-1]['body'], 'prior airport load')

@@ -7,6 +7,9 @@ import re
 import tempfile
 import urllib.parse
 import urllib.request
+from functools import partial
+
+from ..core.configuration import ROOT, trusted_https_context
 
 URL = 'https://www.simbrief.com/api/xml.fetcher.php'
 
@@ -53,9 +56,9 @@ def normalize_ofp(data):
     return FlightPlan(fields)
 
 
-def fetch_ofp(params):
+def fetch_ofp(params, *, root=ROOT):
     query = urllib.parse.urlencode({**params, 'json': 1})
-    with urllib.request.urlopen(f'{URL}?{query}', timeout=12) as response:
+    with urllib.request.urlopen(f'{URL}?{query}', timeout=12, context=trusted_https_context(root)) as response:
         raw = response.read(2_000_001)
     if len(raw) > 2_000_000:
         raise ValueError('OFP response too large')
@@ -63,7 +66,7 @@ def fetch_ofp(params):
 
 
 class SimBrief:
-    def __init__(self, root, config, wake, *, fetch=fetch_ofp):
+    def __init__(self, root, config, wake, *, fetch=None):
         self.params = {}
         if isinstance(config, dict):
             pilot = str(config.get('pilot_id') or '').strip()
@@ -73,7 +76,7 @@ class SimBrief:
             elif isinstance(user, str) and user.strip():
                 self.params = {'username': user.strip()}
         self.path = root / 'simbrief_ofp.json'
-        self.fetch = fetch
+        self.fetch = fetch if fetch is not None else partial(fetch_ofp, root=root)
         self.wake = wake
         self.task = None
         self.plan = None

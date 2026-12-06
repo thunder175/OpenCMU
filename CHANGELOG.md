@@ -1,4 +1,7 @@
 # Changelog
+## 0.8.1a alpha — flight data and loadsheet corrections
+
+- Mark adopted OFP fuel and weights stale after manual flight or airport changes. Scope loadsheet state to the current flight and connection, preview its full request and recipient, and use the existing trusted local CA bundle for SimBrief HTTPS.
 ## 0.8.1 alpha — airline operations
 
 - Add configurable load control, dispatch, maintenance and operations addressing. The Pagani Air Cargo preset sends REQ LS to PACLD. Review and identify the raw incoming TELEX before marking a loadsheet received.

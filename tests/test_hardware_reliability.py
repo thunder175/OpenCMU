@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
-from threading import Lock
+from threading import Event, Lock
 import time
 from types import ModuleType, SimpleNamespace
 import unittest
@@ -68,18 +68,20 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
         rest_lock = Lock()
         values = {'probe': 0, 'heartbeat': 0, 'lease': 0}
         probe_pending = asyncio.Event()
+        hold_next_probe = Event()
+        release_probe = Event()
         positive_ack = asyncio.Event()
-        continued_read = asyncio.Event()
 
         def write(name, value):
-            if name == 'probe':
+            held_probe = name == 'probe' and hold_next_probe.is_set() and not release_probe.is_set()
+            if held_probe:
                 loop.call_soon_threadsafe(probe_pending.set)
             with rest_lock:
                 time.sleep(.06)
                 loop.call_soon_threadsafe(values.__setitem__, name, value)
-            if name == 'probe':
+            if held_probe:
                 # Response completion can lag server application and Lua's tick.
-                time.sleep(.2)
+                release_probe.wait(.8)
                 loop.call_soon_threadsafe(probe_pending.clear)
 
         async def frames():
@@ -108,6 +110,7 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
             while state.overlay_ticket is None:
                 await asyncio.sleep(.005)
             ticket = state.overlay_ticket
+            hold_next_probe.set()
             await probe_pending.wait()
             self.assertLess(values['lease'], 0)
             state.overlay_sent = ticket
@@ -115,8 +118,7 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
             await positive_ack.wait()
             while state.menu_ack[0] <= 0:
                 await asyncio.sleep(.005)
-            if probe_pending.is_set():
-                continued_read.set()
+            self.assertTrue(probe_pending.is_set())
 
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(b, 'ff', stub.ff),
@@ -132,8 +134,10 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
             (state.link.root / 'enable_native_menu.flag').touch()
             async with running(b.watch_mode(state), hardware_status.watch_hardware_status(state),
                                menu_lease.watch_menu_lease(state), frames()):
-                await asyncio.wait_for(display_and_observe(), 3)
-                self.assertTrue(continued_read.is_set())
+                try:
+                    await asyncio.wait_for(display_and_observe(), 3)
+                finally:
+                    release_probe.set()
                 self.assertTrue(state.bridge_ready)
                 self.assertGreater(values['heartbeat'], 0)
                 self.assertGreater(state.menu_ack[0], 0)

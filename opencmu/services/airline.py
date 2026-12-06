@@ -37,10 +37,20 @@ class AirlineProfile:
 class Loadsheet:
     def __init__(self, profile):
         self.profile = profile
+        self.reset()
+
+    def reset(self):
+        self.epoch = object()
         self.status = 'IDLE'
         self.identity = None
         self.candidate = None
         self.received = None
+
+    def invalidate_scope(self):
+        pending = self.status in ('SENDING', 'REQUESTED')
+        self.reset()
+        if pending:
+            self.status = 'FAILED'
 
     def submit(self, link):
         if self.status in ('SENDING', 'REQUESTED'):

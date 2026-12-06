@@ -1,4 +1,4 @@
-# Installation — v0.8.1 repository baseline
+# Installation — v0.8.1a repository baseline
 
 ## Desktop
 
@@ -97,3 +97,9 @@ Connect ACARS with the intended flight callsign. Open OPERATIONS → PREFLIGHT �
 2. Open FLT INIT. Test manual entry, then fetch an approved SimBrief OFP. Review all route pages and confirm the fields change only after ADOPT OFP. Check source-unit fuel and estimated times against the OFP, and try origin, destination and alternate METAR shortcuts. With SimBrief unavailable, verify manual entry and any cached plan remain usable.
 3. On an approved simulation account, connect with the intended test callsign. Verify the configured recipient and request before confirming one loadsheet request. Compare the raw reply with the sender's record and mark it received. Verify wrong-sender replies remain in the inbox, a failed send stays failed, and ordinary TELEX still works.
 4. Keep the v0.7.5 controlled-peer physical CPDLC procedure separate. No live SimBrief, Hoppie or cargo loadsheet exchange was exercised by the automated tests.
+
+### v0.8.1a flight-data checks
+
+Changing the flight identity or any airport manually invalidates adopted OFP fuel and weights. Reopen OFP REVIEW and adopt the relevant plan to restore FUEL DATA. Disconnecting or changing flights clears the previous confirmed loadsheet from the workflow. Its raw message remains in ACARS history for the original callsign. The LOADSHEET SEND page displays the full literal request and recipient before CONFIRM.
+
+SimBrief HTTPS uses the same trusted local `cacert.pem` lookup as Hoppie, including the OpenCMU data directory and the MobiFlight script directory. Install only a trusted CA bundle. Certificate and hostname verification remain enabled.

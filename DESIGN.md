@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.1
+# OpenCMU design history through v0.8.1a
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -211,3 +211,7 @@ API reference: https://developers.navigraph.com/docs/simbrief/fetching-ofp-data
 ### v0.8.1 airline operations
 
 The airline profile is independent of aircraft adapters. The Pagani Air Cargo preset supplies PACLD and REQ LS. Optional dispatch, maintenance and operations recipients prefill their own generic editors. The existing link serializes loadsheet requests as TELEX. The current callsign and link mode scope the pending request. Inbound TELEX from the configured station can be reviewed as a candidate and explicitly marked received. OpenCMU retains the literal message in ACARS history and derives no weights or fuel from it. Send failures, a link reset or an operator ending the wait mark the request failed. Request state is local to the current runtime session.
+
+### v0.8.1a flight-data and loadsheet scope
+
+An actual manual change to the flight identity, origin, destination or alternate retires adopted fuel and weights. FUEL DATA reports stale until explicit re-adoption. The reviewed OFP and cache remain available. Loadsheet state and pending confirmation have a local scope token. Disconnect, reconnect and changes to flight identity or airports revoke that scope, while ACARS history retains the original messages. The send confirmation displays the configured station and full literal TELEX before queuing it. SimBrief and Hoppie use the same verified system trust and optional trusted CA bundle lookup.

@@ -4,7 +4,7 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.8.1.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline: v0.8.1a.** Source is MIT-licensed. The project remains a private alpha during release review.
 
 ## Capabilities and status
 
