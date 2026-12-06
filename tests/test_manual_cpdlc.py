@@ -4,11 +4,14 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 from opencmu.core.session import Session
 from opencmu.services.cpdlc_codec import decode
 from opencmu.services.hoppie import Link
 from opencmu.services.live_atc import LiveATC
+from tests.test_pagani_loadsheet import RAW
+from tests.test_simbrief import OFP
 
 
 class ManualTests(unittest.IsolatedAsyncioTestCase):
@@ -19,16 +22,18 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         (root / 'config.json').write_text(json.dumps({
             'mode': 'live', 'experimental_atc': {'profile': 'manual'},
             'airline': {'preset': 'pagani-air-cargo'},
+            'simbrief': {'pilot_id': '42'},
         }))
         self.calls = []
         self.fail = False
+        self.incoming = []
 
         def exchange(code, owner, kind, peer, body):
             self.assertEqual(code, 'FAKE')
             self.calls.append((kind, owner, peer, body))
             if self.fail and kind == 'cpdlc':
                 raise TimeoutError()
-            return []
+            return self.incoming if kind == 'poll' else []
 
         self.link = Link(lambda: None, root=root, exchange=exchange, credential='FAKE')
         self.link.active, self.link.status = 'TEST1', 'CONNECTED'
@@ -62,7 +67,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.atc.disconnect())
         await self.drain()
         self.assertEqual(self.atc.state, 'END RELAYED')
-        self.assertFalse(self.atc.connect('NATX', 'TEST1'))
+        self.assertFalse(self.atc.connect('NATX', self.link.active))
         self.assertTrue(self.atc.confirm_peer_closed())
 
     def text(self):
@@ -166,6 +171,81 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.link.visible('TEST1')[-1]['body'], 'ACARS TEXT')
         self.assertTrue(self.link.loadsheet.confirm(self.link.loadsheet.candidate))
         self.assertEqual(self.atc.peer, 'EGGX')
+
+    async def test_station_change_preserves_adopted_ofp_and_accepted_structured_edition(self):
+        self.link.active = self.cdu.fields['flight'] = 'PAC42'
+        self.session.select(2)
+        self.cdu.go('INIT')
+        self.session.flight.simbrief.fetch = Mock(return_value=OFP)
+        self.session.key(11)
+        self.session.key(7)
+        await self.session.flight.simbrief.task
+        self.session.key(11)
+        self.session.key(11)
+        adopted = self.session.flight.adopted
+        self.assertEqual(adopted.get('destination'), 'KORD')
+
+        self.session.select(1)
+        self.cdu.scratch = 'NATX'
+        self.session.key(1)
+        self.session.key(7)
+        self.session.key(11)
+        await self.drain()
+        self.packet('NATX', 'LOGON ACCEPTED', mrn=self.atc.logon_id)
+        self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
+
+        self.session.select(2)
+        self.cdu.go('PREFLIGHT')
+        self.session.key(4)
+        self.session.key(7)
+        self.session.key(7)
+        await self.drain()
+        self.incoming = [('PACLD', 'telex', RAW),
+                         ('NATX', 'cpdlc', '/data2/12//WU/TEST UPLINK'),
+                         ('DISPATCH', 'telex', 'DISPATCH REPLY')]
+        self.assertEqual(self.link.submit('poll'), '')
+        await self.drain()
+        self.assertTrue(self.session.msg)
+        message = self.atc.messages[-1]
+        self.assertEqual(message.body, 'TEST UPLINK')
+        self.assertEqual(self.atc.response_choices(message), ())
+        self.assertFalse(self.atc.respond(message, 'WILCO'))
+        self.session.key(8)
+        self.assertIn('LOADSHEET SUMMARY', self.text())
+        for _ in range(self.cdu.pac_pages.pages(self.cdu) - 1):
+            self.session.key(29)
+            self.text()
+        self.session.key(11)
+        self.assertIn('ACCEPT>', self.text())
+        self.session.key(11)
+        accepted = self.link.loadsheet.accepted
+        self.assertEqual(accepted.source.raw, RAW)
+        self.session.key(5)
+        self.session.key(5)
+        self.assertIn('OFP CONV', self.text())
+
+        self.session.select(1)
+        await self.end()
+        self.assertTrue(self.atc.connect('EGGX', 'PAC42'))
+        await self.drain()
+        self.packet('EGGX', 'LOGON ACCEPTED', mrn=self.atc.logon_id)
+        self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
+        self.assertIn(message, self.atc.archive)
+        self.assertIs(self.session.flight.adopted, adopted)
+        self.assertFalse(self.session.flight.stale)
+        self.assertIs(self.link.loadsheet.accepted, accepted)
+        self.assertEqual(self.link.active, 'PAC42')
+
+        self.session.select(2)
+        self.cdu.go('TELEX')
+        self.cdu.recipients['TELEX'] = 'DISPATCH'
+        self.cdu.drafts['TELEX'][0] = 'TEST DISPATCH'
+        self.session.key(11)
+        self.session.key(11)
+        await self.drain()
+        self.assertIn(('telex', 'PAC42', 'PACLD', 'REQ LS'), self.calls)
+        self.assertIn(('telex', 'PAC42', 'DISPATCH', 'TEST DISPATCH'), self.calls)
+        self.assertTrue(any(row['body'] == 'DISPATCH REPLY' for row in self.link.visible('PAC42')))
 
     async def test_id_limit_reserves_logoff_and_does_not_reuse_ids(self):
         self.atc.next_min = 62

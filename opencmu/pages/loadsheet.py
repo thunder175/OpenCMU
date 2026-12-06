@@ -10,9 +10,16 @@ SCREEN_NAMES = frozenset('PAC ' + name for name in SECTIONS) | {'PAC EDITIONS', 
 class LoadsheetPages:
     def __init__(self):
         self.entry = None
+        self.summary_pages_seen = set()
+        self.clear_rendered()
+
+    def clear_rendered(self):
+        self.edition_snapshot = None
+        self.summary_action = None
 
     def select(self, c, entry):
         self.entry = entry
+        self.summary_pages_seen.clear()
         c.go('PAC LOADSHEET SUMMARY')
 
     def current(self, service):
@@ -31,10 +38,10 @@ class LoadsheetPages:
         screen = c.screen
         if screen == 'PAC LOADSHEET SUMMARY':
             return [f'{sheet.origin}-{sheet.destination} {sheet.date} {sheet.issue}',
-                    f'{sheet.aircraft or "--"} {sheet.registration or "--"}',
+                    sheet.aircraft_id or "--",
                     f'CREW {sheet.reported.get("CREW", "--")}',
                     *[data(key) for key in ('ZFW', 'MAX ZFW', 'TOW', 'MAX TOW', 'LAW', 'MAX LAW', 'UNDERLOAD')],
-                    *entry.result.issues]
+                    *entry.result.issues, *entry.result.warnings]
         if screen == 'PAC FUEL DATA':
             return [data('TOF'), data('TIF'), 'TOF IS TAKEOFF FUEL', 'NO BLOCK COMPARISON']
         if screen == 'PAC PAYLOAD DATA':
@@ -75,26 +82,34 @@ class LoadsheetPages:
                 c.go('PAC RAW MESSAGE')
             return
         if c.screen == 'PAC EDITIONS':
-            index = c.page * 5 + code - 7
-            editions = self.editions(c)
-            if 7 <= code <= 11 and index < len(editions):
-                self.select(c, editions[index])
+            snapshot = self.edition_snapshot
+            if not 7 <= code <= 11 or not snapshot or snapshot[:2] != (service.epoch, c.page):
+                return
+            entries = snapshot[2]
+            if code - 7 < len(entries):
+                entry = entries[code - 7]
+                if entry in service.editions.values():
+                    self.select(c, entry)
+                else:
+                    c.notice = 'EDITION NO LONGER LISTED'
             return
         entry = self.current(service)
         if code == 5 and entry:
             c.go('PAC SECTIONS')
         elif code == 11 and c.screen == 'PAC LOADSHEET SUMMARY' and entry:
-            if not service.is_latest(entry):
+            action = self.summary_action
+            self.summary_action = None
+            if not service.can_review_edition(entry, c.fields, self.ofp(c)):
                 c.notice = 'EDITION IS READ ONLY'
-            elif not entry.reviewed:
+            elif action == (entry, c.page, 'REVIEWED>'):
                 entry.reviewed = True
                 c.notice = 'LOADSHEET REVIEWED'
-            elif service.accept_edition(entry, c.fields, self.ofp(c)):
+            elif action == (entry, c.page, 'ACCEPT>') and service.accept_edition(entry, c.fields, self.ofp(c)):
                 entry.record['unread'] = False
                 c.link.save()
                 c.notice = 'EDITION ACCEPTED'
-            else:
-                c.notice = 'EDITION CANNOT BE USED'
+            elif not entry.reviewed:
+                c.notice = 'REVIEW ALL SUMMARY PAGES'
 
     def render(self, c, f):
         service = c.link.loadsheet
@@ -104,14 +119,19 @@ class LoadsheetPages:
             for i, section in enumerate(SECTIONS[:-1], 1):
                 f.pair(i*2, '<' + section, 'RAW MESSAGE>' if i == 1 else '')
             return
-        count = self.pages(c)
+        lines = [] if c.screen == 'PAC EDITIONS' else self.lines(c)
+        editions = self.editions(c) if c.screen == 'PAC EDITIONS' else []
+        count = max(1, (len(editions if c.screen == 'PAC EDITIONS' else lines) + 4)//5)
         c.page = min(c.page, count-1)
         f.heading(name, f'{c.page+1}/{count}')
         if c.screen == 'PAC EDITIONS':
-            for i, entry in enumerate(self.editions(c)[c.page*5:c.page*5+5], 1):
+            visible = tuple(editions[c.page*5:c.page*5+5])
+            self.edition_snapshot = (service.epoch, c.page, visible)
+            for i, entry in enumerate(visible, 1):
                 sheet = entry.result.sheet
-                state = 'CONFLICT' if entry in service.conflicts else 'ACCEPTED' if entry.accepted else entry.result.status
-                f.pair(i*2, f'{sheet.callsign} E{sheet.edition}', state + '>')
+                state = 'CONFLICT' if entry in service.conflicts else 'ACCEPTED' if entry is service.accepted else entry.result.status
+                f.put(i*2-1, state, size=1)
+                f.pair(i*2, f'{sheet.callsign} E{sheet.edition}', '>')
             return
         entry = self.current(service)
         if not entry:
@@ -120,19 +140,27 @@ class LoadsheetPages:
         sheet = entry.result.sheet
         f.pair(2, entry.source.station, f'EDNO {sheet.edition}')
         f.pair(3, sheet.callsign, sheet.units or 'UNITS --', 1)
-        for row, line in enumerate(self.lines(c)[c.page*5:c.page*5+5], 5):
+        for row, line in enumerate(lines[c.page*5:c.page*5+5], 5):
             f.put(row, line, size=1)
-        status = (associate(sheet, c.fields, self.ofp(c)) or
-                  ('EDITION CONFLICT' if entry in service.conflicts else
-                   'OLDER EDITION' if not service.is_latest(entry) else
-                   'ACCEPTED' if entry.accepted else 'REVIEWED' if entry.reviewed and entry.result.status == 'RECOGNIZED'
-                   else entry.result.status))
-        if c.screen == 'PAC LOADSHEET SUMMARY':
-            f.put(4, status, size=1)
         action = ''
-        if c.screen == 'PAC LOADSHEET SUMMARY' and service.is_latest(entry):
-            if service.can_accept_edition(entry, c.fields, self.ofp(c)):
+        if c.screen == 'PAC LOADSHEET SUMMARY':
+            self.summary_pages_seen.add(c.page)
+            ofp = self.ofp(c)
+            eligible = service.can_review_edition(entry, c.fields, ofp)
+            if entry is service.accepted:
+                status = 'ACCEPTED'
+            elif entry in service.conflicts:
+                status = 'EDITION CONFLICT'
+            else:
+                status = (associate(sheet, c.fields, ofp)
+                          or (entry.result.status if entry.result.status != 'RECOGNIZED' else
+                              'OLDER EDITION' if not eligible else
+                              'REVIEWED' if entry.reviewed else entry.result.status))
+            f.put(4, 'CHECK ISSUE AGE' if eligible and entry.result.warnings and not entry.reviewed
+                  else status, size=1)
+            if eligible and entry.reviewed:
                 action = 'ACCEPT>'
-            elif not entry.reviewed:
+            elif eligible and len(self.summary_pages_seen) == count:
                 action = 'REVIEWED>'
+            self.summary_action = (entry, c.page, action)
         f.pair(10, '<SECTIONS', action)

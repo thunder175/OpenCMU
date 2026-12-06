@@ -1,7 +1,16 @@
 # Changelog
+## 0.8.3a alpha — integrated stabilization
+
+- Restore the manual CPDLC documentation alongside structured loadsheets. Verify concurrent manual CPDLC, SimBrief, PACLD and generic ACARS in one offline runtime.
+- Bind edition selection to the rendered list and require all summary pages to be displayed before review and acceptance. Separate accepted and latest valid editions from the latest reply. Validate issue stamps, warn about possible stale replies, display ambiguous aircraft identifiers as reported, and bound structured retention.
+
 ## 0.8.3 alpha — structured PAC loadsheets
 
 - Parse PAC final loadsheet TELEX, retain the raw message, distinguish no-flight and unsupported replies, and require explicit flight and edition review before acceptance. Add paginated weight, fuel, balance and SimBrief comparisons.
+## 0.8.2 alpha — manual CPDLC sessions
+
+- Add opt-in four-character ATS station entry and explicit logon confirmation in a response-disabled profile. Support sequential sessions after verified closure, with separate logon and service states and read-only prior history. Retain controlled-peer, KUSA and offline request behavior.
+
 ## 0.8.1a alpha — flight data and loadsheet corrections
 
 - Mark adopted OFP fuel and weights stale after manual flight or airport changes. Scope loadsheet state to the current flight and connection, preview its full request and recipient, and use the existing trusted local CA bundle for SimBrief HTTPS.

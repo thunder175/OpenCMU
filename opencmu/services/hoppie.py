@@ -102,11 +102,12 @@ class Link:
         return [m for m in self.history if m['owner']==callsign and m['mode']==self.mode]
 
     def record(self,direction,peer,kind,body,*,save=True):
+        received_at = datetime.now(timezone.utc)
         record = dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),
-                      body=str(body), utc=datetime.now(timezone.utc).strftime('%H%MZ'),
+                      body=str(body), utc=received_at.strftime('%H%MZ'),
                       mode=self.mode, unread=direction=='RX')
         if self.loadsheet and self.loadsheet.matches(record):
-            self.loadsheet.observe(record)
+            self.loadsheet.observe(record, received_at=received_at)
         else:
             record['body'] = record['body'][:16000]
         self.history.append(record)

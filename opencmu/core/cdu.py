@@ -39,6 +39,7 @@ class CDU:
         self.list_snapshot=[]
 
     def select(self, mode):
+        self.pac_pages.clear_rendered()
         self.loadsheet_confirm = False
         if mode==1 and self.mode==1:
             self.scratch=self.notice=''
@@ -51,10 +52,12 @@ class CDU:
             if mode==1: self.atc.enter()
 
     def go(self, target):
+        self.pac_pages.clear_rendered()
         self.loadsheet_confirm = False
         self.stack.append((self.screen,self.page)); self.screen=target; self.page=0; self.confirm=None
 
     def back(self):
+        self.pac_pages.clear_rendered()
         self.screen,self.page=self.stack.pop() if self.stack else ('ATC HOME' if self.mode==1 else 'HOME',0)
         self.confirm=None
         self.loadsheet_confirm = False
@@ -165,6 +168,7 @@ class CDU:
                 self.detail=max(0,min(self.detail+d,len(self.message_pages())-1))
                 if self.detail==len(self.message_pages())-1: self.reviewed=True
             elif self.screen in PAC_SCREENS:
+                self.pac_pages.clear_rendered()
                 self.page = max(0, min(self.page + d, self.pac_pages.pages(self) - 1))
             elif self.screen == 'LOADSHEET REVIEW':
                 self.page = max(0, min(self.page + d, len(self.loadsheet_pages()) - 1))
@@ -247,7 +251,7 @@ class CDU:
     def loadsheet_pages(self):
         review = self.loadsheet_review
         service = self.link.loadsheet
-        if review is None or (review is not service.received and review is not service.candidate):
+        if review is None or (review is not service.received and review is not service.latest_received):
             return [['REVIEW FROM ACARS INBOX']]
         body = review['body'].replace('@', '\n')
         lines = [line for part in body.splitlines() for line in (textwrap.wrap(part, COLS) or [''])]
@@ -262,11 +266,11 @@ class CDU:
                 else:
                     self.go('LOADSHEET SEND')
                     self.loadsheet_confirm = service.epoch
-            elif code == 8 and (service.received or service.candidate):
-                if service.latest and service.latest.record is service.candidate:
-                    self.pac_pages.select(self, service.latest)
+            elif code == 8 and (service.latest_received or service.received):
+                if service.latest_reply_edition:
+                    self.pac_pages.select(self, service.latest_reply_edition)
                 else:
-                    self.loadsheet_review = service.candidate or service.received
+                    self.loadsheet_review = service.latest_received or service.received
                     self.go('LOADSHEET REVIEW')
             elif code == 9 and service.editions:
                 self.go('PAC EDITIONS')
@@ -312,10 +316,17 @@ class CDU:
             request = '' if service.status in ('SENDING', 'REQUESTED') else 'REQUEST>'
             pair(2, service.profile.load_control, request)
             label(3, ' STATE')
-            pair(4, service.status, 'REVIEW>' if service.received or service.candidate else '')
+            if service.structured:
+                state = 'REPLY RECEIVED' if service.status == 'NO PAC FLIGHT FOUND' else service.status
+                pair(4, state, 'REPLY>' if service.latest_received else '')
+            else:
+                pair(4, service.status, 'REVIEW>' if service.latest_received or service.received else '')
             if service.structured:
                 pair(6, '', 'EDITIONS>' if service.editions else '')
                 put(7, service.reply_status, size=1)
+                valid = service.latest_valid(self.fields, self.pac_pages.ofp(self))
+                if valid:
+                    put(10, f'LATEST VALID E{valid.result.sheet.edition}', size=1)
                 if service.accepted:
                     put(9, f'ACCEPTED EDNO {service.accepted.result.sheet.edition}', size=1)
             elif service.candidate and not service.received:
