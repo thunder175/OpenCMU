@@ -3,6 +3,7 @@ from .cdu import CDU
 from .configuration import read_settings
 from ..pages.flight import FlightPages
 from ..services.simbrief import SimBrief
+from ..services.airline import AirlineProfile, Loadsheet
 from ..pages.system import SYSTEM_MENU
 from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
@@ -13,7 +14,10 @@ class Session:
         root = profile_root or getattr(self.link, "root", None)
         self.settings = read_settings(root) if root is not None else {}
         self.flight = FlightPages(SimBrief(root, self.settings.get("simbrief"), wake)) if root is not None else None
-        self.cdu = CDU(self.link, flight_pages=self.flight, atc_service=atc_service if atc_service is not None else
+        airline = AirlineProfile.from_settings(self.settings)
+        if airline and airline.load_control and airline.loadsheet_request:
+            self.link.loadsheet = Loadsheet(airline)
+        self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 
     def key(self,code):

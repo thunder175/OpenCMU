@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.0
+# OpenCMU design history through v0.8.1
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -207,3 +207,7 @@ The shared renderer replaces its header row and reserves room for the page count
 The shared runtime uses SimBrief's documented OFP fetch endpoint with a configured username or pilot ID. Only an explicit CDU fetch starts the bounded background request. An account-scoped local cache preserves the last successful OFP after fetch failures. Flight review, source-unit fuel and weights, and explicit adoption remain inside OpenCMU. The flight weather shortcuts use its existing METAR page.
 
 API reference: https://developers.navigraph.com/docs/simbrief/fetching-ofp-data
+
+### v0.8.1 airline operations
+
+The airline profile is independent of aircraft adapters. The Pagani Air Cargo preset supplies PACLD and REQ LS. Optional dispatch, maintenance and operations recipients prefill their own generic editors. The existing link serializes loadsheet requests as TELEX. The current callsign and link mode scope the pending request. Inbound TELEX from the configured station can be reviewed as a candidate and explicitly marked received. OpenCMU retains the literal message in ACARS history and derives no weights or fuel from it. Send failures, a link reset or an operator ending the wait mark the request failed. Request state is local to the current runtime session.

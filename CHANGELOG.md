@@ -1,4 +1,7 @@
 # Changelog
+## 0.8.1 alpha — airline operations
+
+- Add configurable load control, dispatch, maintenance and operations addressing. The Pagani Air Cargo preset sends REQ LS to PACLD. Review and identify the raw incoming TELEX before marking a loadsheet received.
 ## 0.8.0 alpha — SimBrief
 
 - Add asynchronous OFP fetch and local cache, FLT INIT, SIMBRIEF, review and fuel pages with explicit adoption and existing weather shortcuts.

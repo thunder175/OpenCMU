@@ -1,4 +1,4 @@
-# Installation — v0.8.0 repository baseline
+# Installation — v0.8.1 repository baseline
 
 ## Desktop
 
@@ -84,3 +84,16 @@ For a zero readback on a positive token, capture the FlyWithLua line beginning `
 ### SimBrief flight initialization
 
 Add `"simbrief": {"username": "YOUR_SIMBRIEF_NAME"}` or `"simbrief": {"pilot_id": "123456"}` to the private OpenCMU `config.json`. This is an account identifier, not a password. The same settings root applies to desktop and captain hardware. Restart the application. Open ACARS OPERATIONS → PREFLIGHT → INIT FLT, then SIMBRIEF → FETCH OFP. The fetch uses the SimBrief service even if ACARS is in DEMO. Review the route and estimates, then select ADOPT OFP to update OpenCMU flight fields. Manual entry on FLT INIT remains available. FUEL DATA shows the adopted plan's estimates in source units. FLT WEATHER opens the existing METAR page for each entered airport. The local account-scoped cache can contain flight details.
+
+### Airline profile and loadsheets
+
+For Pagani Air Cargo add `"airline": {"preset": "pagani-air-cargo"}` to private `config.json`. Add optional `dispatch`, `maintenance` and `operations` callsigns supplied by the airline. A custom profile can specify `name`, `load_control` and `loadsheet_request` instead. Preserve your existing Hoppie and SimBrief settings in the same JSON object. Restart OpenCMU after editing.
+
+Connect ACARS with the intended flight callsign. Open OPERATIONS → PREFLIGHT → LOADSHEET. Select REQUEST and CONFIRM. The Pagani preset sends a single TELEX with literal body `REQ LS` to `PACLD`. REQUESTED indicates a sent request awaiting review. REVIEW opens raw TELEX from the configured station received during that wait. Read it and select MARK RECEIVED only if it is the intended loadsheet. A different TELEX from the same sender can appear as a candidate. The inbox retains the original message. END WAIT marks the local request failed so you can deliberately start another. There is no automatic retransmission. Generic AIR-TO-AIR TELEX still accepts manual recipients.
+
+### Cargo-sprint physical acceptance checklist
+
+1. Deploy the versioned archive and matching runtime using the existing MobiFlight and Lua layout. Keep the last working archive for rollback. With ACARS in DEMO, verify native FMC, enhanced MENU stability, 2L/3L/4R, held-key release, MSG and native fallback. Verify structured ATC requests are offered in captain DEMO and absent from live CPDLC.
+2. Open FLT INIT. Test manual entry, then fetch an approved SimBrief OFP. Review all route pages and confirm the fields change only after ADOPT OFP. Check source-unit fuel and estimated times against the OFP, and try origin, destination and alternate METAR shortcuts. With SimBrief unavailable, verify manual entry and any cached plan remain usable.
+3. On an approved simulation account, connect with the intended test callsign. Verify the configured recipient and request before confirming one loadsheet request. Compare the raw reply with the sender's record and mark it received. Verify wrong-sender replies remain in the inbox, a failed send stays failed, and ordinary TELEX still works.
+4. Keep the v0.7.5 controlled-peer physical CPDLC procedure separate. No live SimBrief, Hoppie or cargo loadsheet exchange was exercised by the automated tests.

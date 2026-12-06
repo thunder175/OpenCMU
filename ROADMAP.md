@@ -9,6 +9,7 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.7.6 | Offline Pegasus-inspired pilot request pages and ATC heading correction |
 | v0.7.7 | Refine page layouts against the guide and measure physical MENU latency |
 | v0.8 | SimBrief OFP fetch, review and flight initialization |
+| v0.8.1 | Configurable airline profiles and raw loadsheet workflow |
 | v0.9 | Telemetry, automated OOOI, dedicated CDU profile and additional hardware |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 
