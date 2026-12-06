@@ -70,3 +70,9 @@ Copy root `softcdu.py` to `%LOCALAPPDATA%\OpenCMU` and launch it there; it autom
 ## Diagnostics
 
 Native MENU capture is local at `%LOCALAPPDATA%\OpenCMU\native_menu_capture.json`. Scratchpad removed; inspect and redact before sharing. For an explicit manual capture create `capture_native_menu.request` in that directory while the native MENU is visible. Do not share credentials, private history or full cockpit projects.
+
+### Native MENU acknowledgement regression check
+
+Deploy the Python runtime and matching `OpenCMU.lua` from the same checkout. In DEMO, hold the native MENU visible for at least 30 seconds. Check for stable entries, then try 2L, 3L and 4R one at a time, returning with MENU between checks. Verify native 1L FMC, 5R SETTINGS, and dedicated ATC/COMM. Repeat after withdrawing and restoring bridge health. With the overlay disabled, verify native selector fallback and that held keys release to their original recipient.
+
+For a reproduction, launch MobiFlight with `LOGLEVEL=DEBUG` in its environment and collect the OpenCMU and X-Plane/FlyWithLua log lines around the transition. Expect negative verification, a positive request with the same absolute token after the overlay send, and exact Lua acknowledgement before the next positive token. If it fails, include the request, readback and withdrawal reason with the Lua reservation and arming lines. Redact any identifying simulator data.

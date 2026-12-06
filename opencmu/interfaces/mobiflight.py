@@ -97,8 +97,9 @@ class DisplayState:
             return enhance(self.native).display
         return self.native or WAITING
 
-    def withdraw_overlay(self):
+    def withdraw_overlay(self, reason="publication invalidated"):
         if self.overlay_ticket is not None:
+            LOG.info("Native MENU overlay withdrawn: %s", reason)
             self.overlay_ticket = self.overlay_sent = None
             self.menu_changed.set()
             self.changed.set()
@@ -118,7 +119,7 @@ async def collect_native(queue, device, state):
             if native != state.native:
                 state.native = native
                 if state.overlay_ticket is not None and not enhance(native).enabled:
-                    state.withdraw_overlay()
+                    state.withdraw_overlay("native MENU frame changed")
                 state.menu_changed.set()
                 if device == ff.CduDevice.Captain:
                     state.capture_native_menu(native)
@@ -158,7 +159,7 @@ async def subscribe_native(queue, device, state):
         except Exception as exc:
             LOG.warning("Native data task failed; retrying: %s", exc)
         state.native = None
-        state.withdraw_overlay()
+        state.withdraw_overlay("native display subscription ended")
         state.menu_changed.set()
         state.changed.set()
         await asyncio.sleep(2)
@@ -216,7 +217,7 @@ async def send_display(device, state):
                 finally:
                     state.display_ready = False
                     state.display_reset = object()
-                    state.withdraw_overlay()
+                    state.withdraw_overlay("physical display disconnected")
                     state.menu_changed.set()
                     closed.cancel()
                     await asyncio.gather(closed, return_exceptions=True)

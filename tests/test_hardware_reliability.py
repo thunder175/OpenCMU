@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -107,6 +108,120 @@ class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DisplayLeaseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_delayed_lua_arm_and_readback_preserve_overlay(self):
+        await self.exercise_delayed_lua_arm(slow_publication=False)
+
+    async def test_slow_publication_renews_negative_verification(self):
+        await self.exercise_delayed_lua_arm(slow_publication=True)
+
+    async def test_arm_ack_timeout_revokes_before_retry(self):
+        state = mobiflight.DisplayState()
+        state.native = synthetic_menu()
+        state.bridge_ready = state.display_ready = True
+        loop = asyncio.get_running_loop()
+        writes = asyncio.Queue()
+
+        def exchange(base, ids, token):
+            loop.call_soon_threadsafe(writes.put_nowait, token)
+            return min(token, 0)
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(menu_lease, 'discover', return_value=('mock', {})),
+              patch.object(menu_lease, 'exchange', side_effect=exchange),
+              patch.object(menu_lease, 'ACK_TIMEOUT', .15)):
+            state.link.root = Path(folder)
+            (state.link.root / 'enable_native_menu.flag').touch()
+            async with running(menu_lease.watch_menu_lease(state)):
+                async with asyncio.timeout(2):
+                    verification = await writes.get()
+                    await state.changed.wait()
+                    state.overlay_sent = state.overlay_ticket
+                    state.menu_changed.set()
+                    while (token := await writes.get()) != 0:
+                        self.assertEqual(token, -verification)
+                    self.assertIsNone(state.overlay_ticket)
+                    with self.assertRaises(TimeoutError):
+                        await asyncio.wait_for(writes.get(), .1)
+
+    async def exercise_delayed_lua_arm(self, *, slow_publication):
+        state = mobiflight.DisplayState()
+        state.native = synthetic_menu()
+        state.bridge_ready = state.display_ready = True
+        loop = asyncio.get_running_loop()
+        requests = asyncio.Queue()
+        publication = asyncio.Event()
+        permit_arm = asyncio.Event()
+        armed = asyncio.Event()
+        tokens = []
+        wire_token = ready = verified = 0
+
+        def patch_token(token):
+            nonlocal wire_token
+            wire_token = token
+            tokens.append(token)
+            requests.put_nowait(token)
+
+        def exchange(base, ids, token):
+            time.sleep(.012)  # PATCH and GET occur on either side of any Lua tick.
+            stale_readback = ready
+            loop.call_soon_threadsafe(patch_token, token)
+            time.sleep(.018)
+            return stale_readback
+
+        async def frames():
+            nonlocal ready, verified
+            while True:
+                await asyncio.sleep(.08)
+                if wire_token < 0:
+                    verified = -wire_token
+                    ready = wire_token
+                    armed.clear()
+                elif wire_token and permit_arm.is_set() and (wire_token == verified or armed.is_set()):
+                    ready = wire_token
+                    armed.set()
+                else:
+                    ready = 0
+
+        async def publish():
+            await state.changed.wait()
+            ticket = state.overlay_ticket
+            await publication.wait()
+            state.overlay_sent = ticket
+            state.menu_changed.set()
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(menu_lease, 'discover', return_value=('mock', {})),
+              patch.object(menu_lease, 'exchange', side_effect=exchange)):
+            state.link.root = Path(folder)
+            (state.link.root / 'enable_native_menu.flag').touch()
+            async with running(frames(), publish(), menu_lease.watch_menu_lease(state)):
+                async with asyncio.timeout(3):
+                    verified_request = await requests.get()
+                    if slow_publication:
+                        while (refreshed := await requests.get()) == verified_request:
+                            pass
+                        self.assertLess(refreshed, 0)
+                        verified_request = refreshed
+                    else:
+                        await state.changed.wait()
+                    ticket = state.overlay_ticket
+                    self.assertIsNotNone(ticket)
+                    self.assertIsNone(state.overlay_sent)
+                    publication.set()
+                    while (initial_arm := await requests.get()) < 0:
+                        pass
+                    self.assertEqual(initial_arm, -verified_request)
+                    await asyncio.sleep(.38)  # Longer than the normal renewal interval.
+                    self.assertIs(state.overlay_ticket, ticket)
+                    self.assertEqual({token for token in tokens if token > 0}, {initial_arm})
+                    self.assertNotIn(0, tokens)
+                    permit_arm.set()
+                    await armed.wait()
+                    while (renewal := await requests.get()) == initial_arm:
+                        pass
+                    self.assertEqual(renewal, initial_arm + 1)
+                    self.assertIs(state.overlay_ticket, ticket)
+
     async def test_blocked_send_withdraws_heartbeat_and_reconnects(self):
         state = mobiflight.DisplayState()
         state.native = synthetic_menu()

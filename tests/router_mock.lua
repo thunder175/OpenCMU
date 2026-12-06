@@ -59,6 +59,19 @@ press(26);release(26)
 ref('menu_lease')[0]=-4;opencmu_menu_tick();ref('menu_lease')[0]=4;opencmu_menu_tick();symbols[0]='not menu';opencmu_menu_tick();press(2);release(2);assert(ref('mode')[0]==0 and native('LLSK2')==0)
 -- expiry restores native
  t=103;opencmu_menu_tick();press(2);assert(native('LLSK2')==1);release(2);assert(native('LLSK2')==0)
+-- Renew verification during a slow frame publication, then arm only the
+-- verified token. A late positive renewal cannot bypass lease expiry even
+-- when the probe and runtime heartbeat remain fresh.
+symbols[0]=expected..string.rep(' ',24)
+ref('bridge_probe')[0]=201;ref('runtime_status')[0]=18
+ref('menu_lease')[0]=-5;opencmu_menu_tick();assert(ref('menu_ready')[0]==-5)
+t=105;ref('bridge_probe')[0]=202;ref('runtime_status')[0]=20
+ref('menu_lease')[0]=-6;opencmu_menu_tick();assert(ref('menu_ready')[0]==-6)
+press(2);assert(native('LLSK2')==0);release(2)
+t=106;ref('menu_lease')[0]=6;opencmu_menu_tick();assert(ref('menu_ready')[0]==6)
+t=109;ref('bridge_probe')[0]=203;ref('runtime_status')[0]=22
+ref('menu_lease')[0]=7;opencmu_menu_tick();assert(ref('menu_ready')[0]==0)
+press(2);assert(native('LLSK2')==1 and ref('mode')[0]==0);release(2)
 -- Heartbeat and MSG truth table: native OR OpenCMU, not dependent on menu or mode.
 ref('bridge_probe')[0]=102;ref('runtime_status')[0]=4;opencmu_menu_tick();assert(lamp[0]==0)
 ref('runtime_status')[0]=7;opencmu_menu_tick();assert(lamp[0]==1)
