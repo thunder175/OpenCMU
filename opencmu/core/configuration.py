@@ -15,3 +15,11 @@ def resolve_credential(explicit, root):
         return value.strip() if isinstance(value,str) else ''
     except (OSError,ValueError,AttributeError):
         return ''
+
+
+def read_settings(root):
+    try:
+        data = json.loads((Path(root) / 'config.json').read_text(encoding='utf-8-sig'))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}

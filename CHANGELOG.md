@@ -1,4 +1,7 @@
 # Changelog
+## 0.8.0 alpha — SimBrief
+
+- Add asynchronous OFP fetch and local cache, FLT INIT, SIMBRIEF, review and fuel pages with explicit adoption and existing weather shortcuts.
 
 ## 0.7.7 alpha — stabilization
 

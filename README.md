@@ -4,7 +4,7 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.7.7.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline: v0.8.0.** Source is MIT-licensed. The project remains a private alpha during release review.
 
 ## Capabilities and status
 
@@ -12,6 +12,7 @@ OpenCMU brings simulated airline operational communications (AOC), ACARS and exp
 |---|---|
 | Standalone SoftCDU, offline demo | User tested |
 | Live Hoppie ACARS, TELEX, weather | User tested |
+| SimBrief flight initialization | Explicit fetch, cached review and pilot adoption. Verified offline with fixtures |
 | FlightFactor 757/767 captain PFP-4 integration via MobiFlight and FlyWithLua | 767 native display, keys and enhanced MENU user tested |
 | Local ATC and mock transport / protocol lab | User tested |
 | Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |

@@ -1,4 +1,4 @@
-# Installation — v0.7.7 repository baseline
+# Installation — v0.8.0 repository baseline
 
 ## Desktop
 
@@ -80,3 +80,7 @@ For a reproduction, launch MobiFlight with `LOGLEVEL=DEBUG` in its environment a
 The trace shows PATCH duration, delivery time for the WebSocket acknowledgement and total time from PATCH start. The MENU lease uses no separate REST GET. An exact match arriving after 1.5 seconds may be logged as accepted if it arrives before the 1.9-second freshness cutoff and the current MENU remains eligible. A missing, mismatched or expired readback still leads to withdrawal. The Lua watchdog limits are unchanged.
 
 For a zero readback on a positive token, capture the FlyWithLua line beginning `OpenCMU MENU positive not acknowledged` along with Python's lease, bridge probe and runtime heartbeat PATCH timings. The Lua diagnostic is rate-limited and includes the previous lease age, observed and verified tokens, heartbeat and probe ages, and native MENU validity. Use the Python and Lua from the same checkout to get both traces.
+
+### SimBrief flight initialization
+
+Add `"simbrief": {"username": "YOUR_SIMBRIEF_NAME"}` or `"simbrief": {"pilot_id": "123456"}` to the private OpenCMU `config.json`. This is an account identifier, not a password. The same settings root applies to desktop and captain hardware. Restart the application. Open ACARS OPERATIONS → PREFLIGHT → INIT FLT, then SIMBRIEF → FETCH OFP. The fetch uses the SimBrief service even if ACARS is in DEMO. Review the route and estimates, then select ADOPT OFP to update OpenCMU flight fields. Manual entry on FLT INIT remains available. FUEL DATA shows the adopted plan's estimates in source units. FLT WEATHER opens the existing METAR page for each entered airport. The local account-scoped cache can contain flight details.

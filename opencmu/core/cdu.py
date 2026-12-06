@@ -14,14 +14,16 @@ CALL = lambda s: bool(re.fullmatch(r'[A-Z0-9]{1,8}',s))
 from ..pages.catalog import MENUS, TITLES
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.atc import ATCPages
+from ..pages.flight import SCREENS as FLIGHT_SCREENS
 
 class CDU:
-    def __init__(self, link, *, atc_service=None):
+    def __init__(self, link, *, atc_service=None, flight_pages=None):
+        self.flight_pages = flight_pages
         self.atc=ATCPages(service=atc_service)
         self.link=link; self.mode=0; self.screen='HOME'; self.stack=[]
         self.scratch=''; self.notice=''; self.confirm=None; self.page=0; self.detail=0
         self.selected=None; self.reviewed=False
-        self.fields=dict(flight='',origin='',destination='',station='',metar='',taf='',atis='',recipient='')
+        self.fields=dict(flight='',origin='',destination='',alternate='',station='',metar='',taf='',atis='',recipient='')
         self.drafts={k:['']*5 for k in ('TELEX','OPS COMMS','MX COMMS')}
         self.recipients={k:'' for k in self.drafts}
         self.editor_parent='TELEX'; self.edit_lines=['']*5
@@ -138,6 +140,8 @@ class CDU:
             elif self.screen=='DETAIL':
                 self.detail=max(0,min(self.detail+d,len(self.message_pages())-1))
                 if self.detail==len(self.message_pages())-1: self.reviewed=True
+            elif self.screen=='OFP REVIEW' and self.flight_pages:
+                self.page=max(0,min(self.page+d,len(self.flight_pages.review_pages())-1))
             elif self.screen in ('INIT','EDITOR'): self.page=max(0,min(self.page+d,1))
         elif code==25: self.notice='USE LINE SELECT KEY'
         elif 1<=code<=12: self.lsk(code)
@@ -150,6 +154,9 @@ class CDU:
         if code==12 and s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS'):
             items=self.unread()
             if items: self.open_message(items[-1])
+            return
+        if self.flight_pages and s in FLIGHT_SCREENS:
+            self.flight_pages.key(self,code)
             return
         if s in MENUS:
             if code in MENUS[s]: self.go(MENUS[s][code][1])
@@ -214,7 +221,9 @@ class CDU:
         heading(TITLES.get(s,'ACARS '+s))
         pending='MSG*' if self.unread() else ''
         footer('' if s in ('HOME','ATC HOME') else '<RETURN',pending if s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS') else '')
-        if s in MENUS:
+        if self.flight_pages and s in FLIGHT_SCREENS:
+            self.flight_pages.render(self,frame)
+        elif s in MENUS:
             for i in range(1,6):
                 l=MENUS[s].get(i); r=MENUS[s].get(i+6)
                 pair(2*i,'<'+l[0] if l else '',r[0]+'>' if r else '')

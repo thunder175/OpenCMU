@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.7.6
+# OpenCMU design history through v0.8.0
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -201,3 +201,9 @@ X-Plane's WebSocket `dataref_set_values` operation is listed as available in API
 Physical acceptance was reported on `171446d` with X-Plane 12, FlightFactor 767 and the Winwing PFP-4. It covered enhanced MENU stability, selector routing, native FMC and native fallback. This checkpoint retains the tested lease, Lua, bridge and heartbeat code. Separate live CPDLC acceptance remains outstanding.
 
 The shared renderer replaces its header row and reserves room for the page count. The changed golden fixtures are limited to paginated ACARS headers. During review, ACARS history rewrites were identified as per-record work on the application loop. Inbound dispatch now writes once per received batch, preserving atomic replacement. ATC archive serialization remains synchronous and grows with retained history. Native display throttling and frame deduplication are retained.
+
+### v0.8.0 SimBrief flight initialization
+
+The shared runtime uses SimBrief's documented OFP fetch endpoint with a configured username or pilot ID. Only an explicit CDU fetch starts the bounded background request. An account-scoped local cache preserves the last successful OFP after fetch failures. Flight review, source-unit fuel and weights, and explicit adoption remain inside OpenCMU. The flight weather shortcuts use its existing METAR page.
+
+API reference: https://developers.navigraph.com/docs/simbrief/fetching-ofp-data

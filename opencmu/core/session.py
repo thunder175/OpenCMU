@@ -1,13 +1,19 @@
 """Terminal-independent application composition."""
 from .cdu import CDU
+from .configuration import read_settings
+from ..pages.flight import FlightPages
+from ..services.simbrief import SimBrief
 from ..pages.system import SYSTEM_MENU
 from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
 
 class Session:
-    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,**options):
+    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,**options):
         self.link = link if link is not None else Link(wake,**options)
-        self.cdu = CDU(self.link, atc_service=atc_service if atc_service is not None else
+        root = profile_root or getattr(self.link, "root", None)
+        self.settings = read_settings(root) if root is not None else {}
+        self.flight = FlightPages(SimBrief(root, self.settings.get("simbrief"), wake)) if root is not None else None
+        self.cdu = CDU(self.link, flight_pages=self.flight, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 
     def key(self,code):
