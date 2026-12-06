@@ -28,12 +28,12 @@ class DemoLink(Link):
 
 
 class Emulator:
-    def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, trial_peer=None, kusa_trial=False, manual_cpdlc=False):
+    def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, trial_peer=None, kusa_trial=False, manual_cpdlc=False, response_config=None):
         if (mock_atc or protocol_lab) and (live or atc_history) or (mock_atc and protocol_lab): raise ValueError('Mock ATC is offline and temporary only')
         if trial_peer and (not live or mock_atc or protocol_lab or atc_history or integrated_preview): raise ValueError('Live trial requires separate live SoftCDU session')
         if kusa_trial and trial_peer!='KUSA': raise ValueError('KUSA trial requires KUSA peer')
-        if manual_cpdlc and (not live or trial_peer or mock_atc or protocol_lab or atc_history or integrated_preview):
-            raise ValueError('Manual CPDLC requires a separate live SoftCDU session')
+        if (manual_cpdlc or response_config is not None) and (not live or trial_peer or mock_atc or protocol_lab or atc_history or integrated_preview):
+            raise ValueError('Experimental CPDLC requires a separate live SoftCDU session')
         self.root, self.loop = root, loop
         self.dirty = True
         self.closed = False
@@ -53,7 +53,9 @@ class Emulator:
         from ..services.cpdlc_lab import ProtocolLabATC
         from ..services.live_atc import LiveATC
         service = None
-        if manual_cpdlc:
+        if response_config is not None:
+            service = LiveATC.from_config(self.link, response_config)
+        elif manual_cpdlc:
             service = LiveATC(self.link, manual=True)
         elif trial_peer:
             service = LiveATC(self.link, trial_peer, kusa_trial=kusa_trial)
@@ -67,7 +69,7 @@ class Emulator:
         self.session.menu()
         if integrated_preview: self.session.select(0)
         self.task = loop.create_task(self.link.run())
-        root.title(f'OpenCMU SoftCDU {__version__} | ' + ('KUSA LOGON PROBE' if kusa_trial else 'MANUAL CPDLC REVIEW' if manual_cpdlc else 'LIVE CPDLC TRIAL' if trial_peer else 'LIVE HOPPIE' if live else 'CPDLC LAB' if protocol_lab else 'MOCK ATC' if mock_atc else 'OFFLINE DEMO') + (' | SYNTHETIC FF PREVIEW' if integrated_preview else ''))
+        root.title(f'OpenCMU SoftCDU {__version__} | ' + ('KUSA LOGON PROBE' if kusa_trial else 'CPDLC RESPONSE VALIDATION' if response_config is not None else 'MANUAL CPDLC REVIEW' if manual_cpdlc else 'LIVE CPDLC TRIAL' if trial_peer else 'LIVE HOPPIE' if live else 'CPDLC LAB' if protocol_lab else 'MOCK ATC' if mock_atc else 'OFFLINE DEMO') + (' | SYNTHETIC FF PREVIEW' if integrated_preview else ''))
         root.configure(bg='#59574e')
         root.resizable(False, False)
         self.large = font.Font(family='Consolas', size=16)
@@ -233,11 +235,17 @@ def main():
     parser.add_argument('--live-cpdlc',action='store_true',help='Explicit controlled-peer live CPDLC trial')
     parser.add_argument('--kusa-trial',action='store_true',help='Experimental KUSA simulation logon probe')
     parser.add_argument('--manual-cpdlc', action='store_true', help='Explicit response-disabled station selection')
+    parser.add_argument('--response-validation', action='store_true',
+                        help='Enable the configured consenting-peer response-validation profile')
     args=parser.parse_args()
     config = read_settings(ROOT).get('experimental_atc')
     if (args.live and not (args.kusa_trial or args.live_cpdlc)
             and isinstance(config, dict) and config.get('profile') == 'manual' and 'peer' not in config):
         args.manual_cpdlc = True
+    if args.response_validation and (not args.live or args.manual_cpdlc or args.live_cpdlc or args.kusa_trial
+                                     or args.persist_atc or args.preview_integrated
+                                     or not isinstance(config, dict) or config.get('profile') != 'response-validation'):
+        parser.error('Response validation requires --live, private response-validation settings, and a separate temporary session')
     if args.manual_cpdlc and (not args.live or args.live_cpdlc or args.kusa_trial or args.persist_atc or args.preview_integrated):
         parser.error('Manual CPDLC requires --live and a separate temporary session')
     if args.kusa_trial and (not args.live or args.live_cpdlc or args.persist_atc or args.preview_integrated): parser.error('KUSA probe requires --live and a separate temporary session')
@@ -265,7 +273,7 @@ def main():
     loop=asyncio.new_event_loop(); asyncio.set_event_loop(loop)
     try:
         with tempfile.TemporaryDirectory(prefix='opencmu_session_') as path:
-            Emulator(root,loop,Path(path),live=args.live,credential=credential,integrated_preview=args.preview_integrated,atc_history=ROOT / 'softcdu_atc_history.json' if args.persist_atc else None,mock_atc=args.mock_atc,protocol_lab=args.protocol_lab,trial_peer=trial_peer,kusa_trial=args.kusa_trial,manual_cpdlc=args.manual_cpdlc)
+            Emulator(root,loop,Path(path),live=args.live,credential=credential,integrated_preview=args.preview_integrated,atc_history=ROOT / 'softcdu_atc_history.json' if args.persist_atc else None,mock_atc=args.mock_atc,protocol_lab=args.protocol_lab,trial_peer=trial_peer,kusa_trial=args.kusa_trial,manual_cpdlc=args.manual_cpdlc,response_config=config if args.response_validation else None)
             root.deiconify(); root.mainloop()
     finally:
         # A request already in progress may complete before process shutdown.

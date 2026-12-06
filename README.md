@@ -4,7 +4,7 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.8.3a.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline: v0.8.4.** Source is MIT-licensed. The project remains a private alpha during release review.
 
 ## Capabilities and status
 
@@ -19,15 +19,17 @@ OpenCMU brings simulated airline operational communications (AOC), ACARS and exp
 | Local ATC and mock transport / protocol lab | User tested |
 | Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |
 | KUSA external simulated logon and information uplink | User reported successful logon; hub reported service not in use |
-| External CPDLC responses / logoff | Experimental, independent verification outstanding |
+| External CPDLC responses / logoff | Experimental response validation with explicitly consenting test peers. Verified offline. Independent peer verification pending |
 | Manual CPDLC station selection | Opt-in, response-disabled, sequential sessions. Physical interoperability pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
-| Networked CPDLC on physical captain CDU | Opt-in controlled-peer trial or response-disabled KUSA probe, mocked integration verified, physical acceptance pending |
+| Networked CPDLC on physical captain CDU | Opt-in experimental profiles use the shared runtime. Physical acceptance pending |
 | SimBrief, airline profiles, OOOI, additional hardware | Planned |
 
 ## Quick start
 
 Use Python 3 with Tkinter (the local regression environment uses Python 3.13). From the repository root, `python softcdu.py` launches offline. On Windows, double-click `launchers/Start_SoftCDU.bat`. For other profiles, installation, certificate verification and hardware deployment, see [installation](docs/INSTALL.md). Hardware and regression tests require `websockets` (see `requirements.txt`). Do not put the application package inside the MobiFlight Scripts directory.
+
+See the [interoperability capability matrix and coordinated peer procedure](docs/INSTALL.md#v084-experimental-cpdlc-response-validation).
 
 ## Architecture
 

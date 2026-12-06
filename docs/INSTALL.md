@@ -1,4 +1,4 @@
-# Installation — v0.8.3a repository baseline
+# Installation — v0.8.4 repository baseline
 
 ## Desktop
 
@@ -130,3 +130,51 @@ The structured edition list is in memory for the current flight and connection. 
 1. Adopt a matching SimBrief OFP and accept a complete PAC edition. Open EDITIONS and introduce a new reply between display and selection. Verify the selected row still identifies the edition shown, or is rejected if evicted. Check that PREV/NEXT must display every summary page before REVIEWED is available.
 2. With an accepted edition, review an incomplete higher edition, a conflicting reply, and a no-flight reply. Verify that the latest reply, latest valid edition and accepted edition remain distinguishable. An out-of-window issue stamp should show CHECK ISSUE AGE. An impossible issue stamp must prevent acceptance.
 3. With the accepted loadsheet and adopted OFP still active, perform the manual CPDLC station transition above with an authorized cooperating simulator endpoint. Verify both AOC records remain intact, generic TELEX still works, and manual CPDLC remains response-disabled. An ACARS reconnect should still clear the structured scope and preserve the historical TELEX. Combined physical acceptance remains pending.
+
+### v0.8.4 experimental CPDLC response validation
+
+| Profile | Where | Response capability | Session changes |
+|---|---|---|---|
+| Local | Default SoftCDU and captain CDU | Local simulation only | Local DEMO |
+| Mock ATC or protocol lab | Offline SoftCDU | Synthetic responses. The lab also exercises ROGER, AFFIRM and NEGATIVE | Local fixture |
+| Controlled-peer | Explicit existing live trial | Existing experimental responses to one cooperating endpoint | One trial session per launch |
+| KUSA probe | Explicit existing live probe | Response-disabled | One trial session per launch |
+| Manual | Explicit live profile | Response-disabled | Four-character stations, with independent closure reconciliation |
+| Response validation | Explicit live profile | WILCO, UNABLE, STANDBY, ROGER, AFFIRM and NEGATIVE for eligible dialogues with consenting allowlisted test peers | Sequential sessions with independent closure reconciliation |
+
+Run the offline checks from a source checkout. The same validation service can be tested without credentials or a network endpoint.
+
+```sh
+python -m unittest tests.test_response_validation -v
+xvfb-run -a python -m tests.test_softcdu
+```
+
+Deploy the v0.8.4 runtime as described above. Keep the existing MobiFlight project and FlyWithLua script. Leave default operations on local ATC. For a separately coordinated test, merge the following keys into private OpenCMU settings. Replace the examples with actual test identifiers controlled by the cooperating parties. Each peer identifier must start with OCMUT followed by one to three uppercase letters or digits. Confirm consent and network authorization before setting `peer_consent`.
+
+```json
+{
+  "mode": "live",
+  "experimental_atc": {
+    "profile": "response-validation",
+    "peer_consent": true,
+    "peers": ["OCMUT1", "OCMUT2"]
+  }
+}
+```
+
+SoftCDU requires `python softcdu.py --live --response-validation`. The captain CDU reads the configured profile on runtime startup. Credentials follow the existing private workflow. Remove `experimental_atc` or select `local` and restart to return to local ATC.
+
+#### Coordinated simulation peer procedure
+
+1. Agree on private test identifiers, benign synthetic text, an independent contact channel and a stop condition. Use a fresh pilot callsign for each launch. Never direct these exchanges to public ATC stations. Confirm the peer can reference the current logon MIN on its acceptance and subsequent uplinks.
+2. Connect ACARS and enter the allowlisted peer in ATC LOGON/STATUS. Select START, verify peer and flight, and confirm. At the peer, capture the outbound logon MIN. Return a synthetic N or NE logon acceptance referencing it. Verify LOGON RELAYED, LOGON ACCEPTED and the separate SERVICE field. Repeat as a separate trial with a rejection and verify that no response is offered.
+3. Send distinct WU, R and AN uplinks with positive unique MINs and the current logon MIN as MRN. Review all CDU pages and confirm a permitted response. Exercise STANDBY followed by a final response on one dialogue and another confirmation on a second pending dialogue. Verify each received downlink's body, N attribute and MRN against the originating uplink in the peer logs. Note the CDU's relay status separately from receipt at the peer.
+4. Replay an identical uplink and then a conflicting pending MIN using benign text. Check that no duplicate response is possible. On a dedicated test session, send the exact informational unavailability notice, verify SERVICE UNAVAILABLE, and check that pending actions are withdrawn. Use offline mocks for lost acknowledgements and network failures.
+5. Resolve pending dialogues, send END and verify closure at the peer before selecting PEER CLOSED. Start the next allowlisted session and verify archived details are read-only. Try a previous reference only between the cooperating test endpoints and confirm that it cannot alter the current dialogue. Stop and reconcile through the independent contact channel if delivery is uncertain. Do not retry.
+
+#### Physical CDU acceptance checklist
+
+- Recheck parked native MENU stability, enhanced selectors, native FMC and SETTINGS routing, key latching, bridge watchdog and native fallback with the current simulator setup.
+- Verify MSG annunciation from the mock or coordinated peer while displaying native FMC, AOC and ATC. Verify review and confirmation on the hardware, including PREV/NEXT, LSK selection after list updates, displayed peer and uplink MIN, STANDBY and final relay indications, and the read-only archive.
+- Verify SimBrief OFP adoption and a structured PAC loadsheet remain available through peer closure and the next CPDLC logon. Verify generic TELEX and weather remain available and native FMC data stays untouched.
+- Record simulator, aircraft, hardware and runtime revisions. Physical display acknowledgement is unavailable. A rendered list snapshot tracks the runtime frame, while hardware delivery can lag. Independent physical and external interoperability acceptance remain pending.

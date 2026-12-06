@@ -21,6 +21,10 @@ CALL = re.compile(r'[A-Z0-9]{1,8}\Z')
 class ProtocolError(Exception):
     pass
 
+class TransmissionCancelled(Exception):
+    pass
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise ProtocolError('REDIRECT BLOCKED')
@@ -139,22 +143,26 @@ class Link:
         if self.loadsheet:
             self.loadsheet.invalidate_scope()
 
-    def submit_cpdlc(self,peer,packet,done):
+    def submit_cpdlc(self,peer,packet,done,guard=None):
         if self.mode!='live' or not self.cpdlc_handler or peer!=self.cpdlc_handler.peer:
             return 'CPDLC TRIAL DISABLED'
-        return self.submit('cpdlc',peer,packet,done)
+        return self.submit('cpdlc',peer,packet,done,guard)
 
-    async def request(self,kind,peer='SERVER',packet=''):
+    async def request(self,kind,peer='SERVER',packet='', *, guard=None):
         if kind not in ALLOWED_REQUESTS and not (kind=='cpdlc' and self.mode=='live' and self.cpdlc_handler and peer==self.cpdlc_handler.peer):
             raise ProtocolError('REQUEST NOT SUPPORTED')
         if self.mode=='demo':
             await asyncio.sleep(.12)
             if kind=='inforeq': return [('DEMO','INFO','SIMULATION SAMPLE ONLY - '+packet.upper()+' - NO LIVE WEATHER')]
             return []
+        if guard is not None and not guard():
+            raise TransmissionCancelled
         code=resolve_credential(self._credential, self.root)
         if not code: raise ProtocolError('SET HOPPIE CODE')
         # Serialize requests and keep deliberate actions separated.
         await asyncio.sleep(max(0,3-(time.monotonic()-self.last_request)))
+        if guard is not None and not guard():
+            raise TransmissionCancelled
         self.last_request=time.monotonic()
         return await asyncio.to_thread(self.exchange,code,self.active,kind,peer,packet)
 
@@ -191,9 +199,13 @@ class Link:
             self.record('TX',peer,'TELEX',body)
             if self.mode=='demo': self.record('RX','DEMO','TELEX','LOCAL ECHO: '+body)
         elif action=='cpdlc':
-            peer,packet,done=args
-            await self.request('cpdlc',peer,packet)
-            done(True)
+            peer,packet,done,guard=args
+            try:
+                await self.request('cpdlc',peer,packet,guard=guard)
+            except TransmissionCancelled:
+                done(None)
+            else:
+                done(True)
         elif action=='poll':
             records = await self.request('poll')
             self.status='CONNECTED'; self.error=''
@@ -226,7 +238,10 @@ class Link:
                 if action=='loadsheet' and self.loadsheet: self.loadsheet.fail()
                 if action=='connect' or self.error in ('CALLSIGN IN USE','SET HOPPIE CODE') or (self.error=='SERVER REJECTED' and action!='cpdlc'):
                     self.clear_connection()
-                elif action=='poll': self.status='LINK DEGRADED'
+                elif action=='poll':
+                    self.status='LINK DEGRADED'
+                    if self.cpdlc_handler and getattr(self.cpdlc_handler, 'response_validation', False):
+                        self.cpdlc_handler.connection_reset()
                 elif action=='telex': self.error='SEND NOT CONFIRMED'
             finally:
                 if action=='poll' and self.active: self.next_poll=time.monotonic()+random.uniform(45,75)

@@ -125,3 +125,56 @@ class ProtocolLabATC(VirtualATC):
     def reset(self):
         # Explicit local abandonment, never implies remote logoff.
         super().disconnect(); self.state='CLOSED'; self.uncertain=False; self.error=''; self.online=True; self.lose_next_ack=False
+
+
+class ResponseValidationPeer:
+    """In-process peer for the real Link/LiveATC path. It has no HTTP fallback.
+
+    The logon-MRN convention is a fixture contract, not an assertion about
+    arbitrary CPDLC peers. Poll fixtures use the actual Hoppie envelope parser.
+    """
+
+    def __init__(self, *peers):
+        self.peers = frozenset(peers)
+        self.outgoing = []
+        self.incoming = []
+        self.logons = {}
+        self.peer_id = 100
+        self.lose_next_poll = False
+        self.lose_next_response_ack = False
+
+    def queue(self, peer, packet):
+        self.incoming.append((peer, 'cpdlc', encode(packet)))
+        return packet
+
+    def uplink(self, peer, attribute, body):
+        packet = self.queue(peer, Packet(self.peer_id, self.logons[peer], attribute, body))
+        self.peer_id += 1
+        return packet
+
+    def exchange(self, code, owner, kind, peer, body):
+        if code != 'FAKE':
+            raise AssertionError('Validation fixture requires a synthetic credential')
+        if kind == 'cpdlc':
+            if peer not in self.peers:
+                raise AssertionError('Unexpected validation peer')
+            packet = decode(body)
+            self.outgoing.append((owner, peer, packet))
+            if packet.body == 'REQUEST LOGON':
+                self.logons[peer] = packet.min
+            elif packet.body != 'LOGOFF' and self.lose_next_response_ack:
+                self.lose_next_response_ack = False
+                raise TimeoutError('Mock relay reply withheld')
+        elif kind == 'poll':
+            if self.lose_next_poll:
+                self.lose_next_poll = False
+                raise TimeoutError('Mock poll reply withheld')
+            records, self.incoming = self.incoming, []
+            return parse_response('ok ' + ' '.join(
+                f'{{{station} {protocol} {{{payload}}}}}' for station, protocol, payload in records
+            ), 'poll')
+        elif kind == 'telex':
+            self.outgoing.append((owner, peer, body))
+        elif kind != 'ping':
+            raise AssertionError(f'Unexpected fixture action {kind}')
+        return []

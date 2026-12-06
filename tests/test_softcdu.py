@@ -207,5 +207,66 @@ def exercise_live_trial():
             app.close(); loop.run_until_complete(loop.shutdown_default_executor()); loop.close()
     print('LIVE CPDLC CONTROLLED PEER GUI MOCK PASS')
 
+def exercise_response_validation():
+    from opencmu.services.cpdlc_lab import ResponseValidationPeer
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    station = 'OCMUT1'
+    config = {'profile': 'response-validation', 'peers': [station], 'peer_consent': True}
+    peer = ResponseValidationPeer(station)
+    with tempfile.TemporaryDirectory() as path:
+        root = tk.Tk()
+        app = Emulator(root, loop, Path(path), live=True, credential='FAKE',
+                       exchange=peer.exchange, response_config=config)
+
+        def drain():
+            app.link.last_request = 0
+            deadline = time.monotonic() + 2
+            while app.link.busy and time.monotonic() < deadline:
+                root.update()
+                time.sleep(.01)
+            assert not app.link.busy
+            root.update()
+
+        try:
+            assert 'CPDLC RESPONSE VALIDATION' in root.title()
+            app.cdu.fields['flight'] = 'TEST1'
+            app.link.active, app.link.status = 'TEST1', 'LINK READY'
+            app.key(3)
+            app.cdu.scratch = station
+            app.key(1)
+            app.key(7)
+            assert app.cdu.atc.screen == 'VERIFY LOGON' and not peer.outgoing
+            app.key(11)
+            drain()
+            peer.uplink(station, 'NE', 'LOGON ACCEPTED')
+            packet = peer.uplink(station, 'WU', 'SIMULATED RESPONSE CHECK')
+            assert not app.link.submit('poll')
+            drain()
+            app.key(6)
+            app.key(4)
+            root.update()
+            app.key(7)
+            root.update()
+            app.key(4)
+            root.update()
+            app.key(11)
+            drain()
+            assert app.cdu.atc.selected.status == 'STANDBY'
+            app.key(5)
+            root.update()
+            app.key(11)
+            drain()
+            assert app.cdu.atc.selected.status == 'RELAYED'
+            assert [(p.body, p.mrn) for _, _, p in peer.outgoing[-2:]] == [
+                ('STANDBY', packet.min), ('WILCO', packet.min)]
+        finally:
+            app.close()
+            loop.run_until_complete(loop.shutdown_default_executor())
+            loop.close()
+    print('CPDLC RESPONSE VALIDATION GUI MOCK PASS')
+
+
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_trial()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_trial(); exercise_response_validation()
