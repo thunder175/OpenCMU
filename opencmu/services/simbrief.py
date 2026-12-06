@@ -17,6 +17,7 @@ URL = 'https://www.simbrief.com/api/xml.fetcher.php'
 FIELDS = {
     'flight': ('atc', 'callsign'), 'airline': ('general', 'icao_airline'),
     'flight_number': ('general', 'flight_number'), 'aircraft': ('aircraft', 'icaocode'),
+    'registration': ('aircraft', 'reg'),
     'origin': ('origin', 'icao_code'), 'destination': ('destination', 'icao_code'),
     'alternate': ('alternate', 'icao_code'), 'route': ('general', 'route'),
     'units': ('params', 'units'), 'block_fuel': ('fuel', 'plan_ramp'),

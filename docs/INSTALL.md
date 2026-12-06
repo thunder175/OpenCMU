@@ -1,4 +1,4 @@
-# Installation — v0.8.2 repository baseline
+# Installation — v0.8.3 repository baseline
 
 ## Desktop
 
@@ -104,12 +104,13 @@ Changing the flight identity or any airport manually invalidates adopted OFP fue
 
 SimBrief HTTPS uses the same trusted local `cacert.pem` lookup as Hoppie, including the OpenCMU data directory and the MobiFlight script directory. Install only a trusted CA bundle. Certificate and hostname verification remain enabled.
 
-### v0.8.2 manual CPDLC profile
+### v0.8.3 PAC loadsheet acceptance
 
-Use only an authorized cooperating simulation endpoint. In private OpenCMU settings, use `"experimental_atc": {"profile": "manual"}`. On the captain runtime also configure `"mode": "live"`. In SoftCDU the profile requires the explicit live launcher or `python softcdu.py --live --manual-cpdlc`. The default profile remains local. The existing controlled-peer and KUSA launch modes retain their behavior.
+The `pagani-air-cargo` airline preset selects the structured parser. A custom PAC profile can set `"loadsheet_format": "pagani"`. Other profiles keep the raw TELEX workflow.
 
-1. Complete the parked DEMO checks for native FMC, enhanced MENU and combined MSG. Connect ACARS under an authorized fresh simulation callsign. Check that generic TELEX and PACLD still work.
-2. Enter the four-character ATS UNIT at 1L. Select START, review the station and flight, and confirm at 5R. Verify LOGON RELAYED, LOGON ACCEPTED or LOGON REJECTED, and the separate SERVICE field. Confirmation cancellation should leave the link idle.
-3. Review a benign uplink and verify MSG across native FMC, AOC and ATC. Manual mode offers review without response controls, including at KUSA. Verify service-unavailable messages leave logon acceptance separately visible.
-4. Select END and confirm the logoff. At END RELAYED, independently check that the peer closed the session before selecting PEER CLOSED and confirming. Enter a second ATS UNIT and verify that ACARS stays connected, old messages appear in the archive, and delayed traffic from the former station does not enter the current session.
-5. In a controlled recovery check, verify that link reset or uncertain logoff prevents a new logon until the peer state is reconciled. Local RESET never confirms remote closure. A revisited station requires incoming packets to reference the current logon ID. Uncorrelated traffic remains in diagnostics. Physical and external interoperability have not been verified for this milestone.
+1. Run the parked DEMO checks for native MENU, FMC, MSG and the existing ACARS screens. In an authorized simulation test, connect with the intended callsign and enter origin and destination. Review the existing LOADSHEET SEND preview before sending one request.
+2. Open LOADSHEET STATUS and REVIEW. Confirm source station, flight, airports, issue and edition against the publisher's copy. Check pagination using PREV/NEXT. Use SECTIONS to inspect fuel, payload, balance, OFP comparison and the unmodified raw message. Missing values display as dashes or review issues.
+3. Mark the edition REVIEWED, then explicitly select ACCEPT for a matching complete edition. Verify an airport or flight mismatch cannot be accepted. Verify that an identical repeat, conflicting edition or newer edition leaves the last acceptance in place until a valid new edition is reviewed and accepted. Check prior editions through EDITIONS. A NO PAC FLIGHT FOUND reply remains a separate status.
+4. Adopt the matching SimBrief OFP and check source and converted units in OFP COMPARISON. Edit a flight airport to confirm the old scope clears. Reconnect on another callsign and verify old messages remain under the original callsign in ACARS history. Confirm ordinary TELEX still works and the aircraft FMC and loading are unaffected.
+
+The structured edition list is in memory for the current flight and connection. The raw ACARS history persists under existing retention rules. This release was tested offline only.

@@ -14,6 +14,7 @@ CALL = lambda s: bool(re.fullmatch(r'[A-Z0-9]{1,8}',s))
 from ..pages.catalog import MENUS, TITLES
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.atc import ATCPages
+from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
 
 class CDU:
@@ -21,6 +22,7 @@ class CDU:
         self.flight_pages = flight_pages
         self.airline = airline
         self.loadsheet_review = None
+        self.pac_pages = LoadsheetPages()
         self.loadsheet_confirm = False
         self.atc=ATCPages(service=atc_service)
         self.link=link; self.mode=0; self.screen='HOME'; self.stack=[]
@@ -162,6 +164,8 @@ class CDU:
             elif self.screen=='DETAIL':
                 self.detail=max(0,min(self.detail+d,len(self.message_pages())-1))
                 if self.detail==len(self.message_pages())-1: self.reviewed=True
+            elif self.screen in PAC_SCREENS:
+                self.page = max(0, min(self.page + d, self.pac_pages.pages(self) - 1))
             elif self.screen == 'LOADSHEET REVIEW':
                 self.page = max(0, min(self.page + d, len(self.loadsheet_pages()) - 1))
             elif self.screen=='OFP REVIEW' and self.flight_pages:
@@ -187,6 +191,9 @@ class CDU:
             return
         if s == 'COMMS' and code == 7 and self.airline:
             self.go('DISPATCH')
+            return
+        if s in PAC_SCREENS:
+            self.pac_pages.key(self, code)
             return
         if s in ('LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW'):
             self.loadsheet_key(code)
@@ -256,8 +263,13 @@ class CDU:
                     self.go('LOADSHEET SEND')
                     self.loadsheet_confirm = service.epoch
             elif code == 8 and (service.received or service.candidate):
-                self.loadsheet_review = service.received or service.candidate
-                self.go('LOADSHEET REVIEW')
+                if service.latest and service.latest.record is service.candidate:
+                    self.pac_pages.select(self, service.latest)
+                else:
+                    self.loadsheet_review = service.candidate or service.received
+                    self.go('LOADSHEET REVIEW')
+            elif code == 9 and service.editions:
+                self.go('PAC EDITIONS')
             elif code == 10 and service.status == 'REQUESTED':
                 service.fail()
         elif self.screen == 'LOADSHEET SEND':
@@ -291,15 +303,22 @@ class CDU:
         heading(TITLES.get(s,'ACARS '+s))
         pending='MSG*' if self.unread() else ''
         footer('' if s in ('HOME','ATC HOME') else '<RETURN',pending if s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS') else '')
-        if s == 'LOADSHEET':
+        if s in PAC_SCREENS:
+            self.pac_pages.render(self, frame)
+        elif s == 'LOADSHEET':
             service = self.link.loadsheet
-            heading('ACARS LOADSHEET')
+            heading('LOADSHEET STATUS' if service.structured else 'ACARS LOADSHEET')
             label(1, ' LOAD CONTROL')
             request = '' if service.status in ('SENDING', 'REQUESTED') else 'REQUEST>'
             pair(2, service.profile.load_control, request)
             label(3, ' STATE')
             pair(4, service.status, 'REVIEW>' if service.received or service.candidate else '')
-            if service.candidate and not service.received:
+            if service.structured:
+                pair(6, '', 'EDITIONS>' if service.editions else '')
+                put(7, service.reply_status, size=1)
+                if service.accepted:
+                    put(9, f'ACCEPTED EDNO {service.accepted.result.sheet.edition}', size=1)
+            elif service.candidate and not service.received:
                 put(6, 'RAW REPLY AVAILABLE', size=1)
             if service.status == 'REQUESTED':
                 pair(8, '', 'END WAIT>')
@@ -318,8 +337,7 @@ class CDU:
             heading('ACARS LOADSHEET', f'{self.page+1}/{len(pages)}')
             for row,line in enumerate(pages[self.page], 2): put(row,line)
             service = self.link.loadsheet
-            if (self.page == len(pages)-1 and service.status == 'REQUESTED'
-                    and self.loadsheet_review is service.candidate):
+            if (self.page == len(pages)-1 and service.can_confirm_raw(self.loadsheet_review)):
                 pair(10, '', 'MARK RECEIVED>')
         elif self.flight_pages and s in FLIGHT_SCREENS:
             self.flight_pages.render(self,frame)
