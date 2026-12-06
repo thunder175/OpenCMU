@@ -64,7 +64,7 @@ class AirlineTests(unittest.IsolatedAsyncioTestCase):
         self.incoming = [('OTHER', 'telex', 'unrelated'), ('PACLD', 'telex', 'raw\ntext @ as received')]
         self.assertEqual(self.link.submit('poll'), '')
         await self.wait()
-        self.assertEqual(self.link.loadsheet.status, 'REQUESTED')
+        self.assertEqual(self.link.loadsheet.status, 'REPLY RECEIVED')
         self.cdu.key(8)
         self.assertEqual(self.cdu.screen, 'LOADSHEET REVIEW')
         self.assertEqual(self.cdu.loadsheet_review['body'], self.incoming[-1][2])
@@ -88,7 +88,7 @@ class AirlineTests(unittest.IsolatedAsyncioTestCase):
         self.cdu.key(8)
         self.link.receive([('PACLD', 'TELEX', 'later')])
         self.cdu.key(11)
-        self.assertEqual(self.link.loadsheet.status, 'REQUESTED')
+        self.assertEqual(self.link.loadsheet.status, 'REPLY RECEIVED')
         self.link.clear_connection()
         self.assertEqual(self.link.loadsheet.status, 'FAILED')
         self.assertEqual([call[3] for call in self.commands], ['REQ LS', 'REQ LS'])

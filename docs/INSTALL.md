@@ -1,4 +1,4 @@
-# Installation — v0.8.1a repository baseline
+# Installation — v0.8.3 repository baseline
 
 ## Desktop
 
@@ -103,3 +103,14 @@ Connect ACARS with the intended flight callsign. Open OPERATIONS → PREFLIGHT �
 Changing the flight identity or any airport manually invalidates adopted OFP fuel and weights. Reopen OFP REVIEW and adopt the relevant plan to restore FUEL DATA. Disconnecting or changing flights clears the previous confirmed loadsheet from the workflow. Its raw message remains in ACARS history for the original callsign. The LOADSHEET SEND page displays the full literal request and recipient before CONFIRM.
 
 SimBrief HTTPS uses the same trusted local `cacert.pem` lookup as Hoppie, including the OpenCMU data directory and the MobiFlight script directory. Install only a trusted CA bundle. Certificate and hostname verification remain enabled.
+
+### v0.8.3 PAC loadsheet acceptance
+
+The `pagani-air-cargo` airline preset selects the structured parser. A custom PAC profile can set `"loadsheet_format": "pagani"`. Other profiles keep the raw TELEX workflow.
+
+1. Run the parked DEMO checks for native MENU, FMC, MSG and the existing ACARS screens. In an authorized simulation test, connect with the intended callsign and enter origin and destination. Review the existing LOADSHEET SEND preview before sending one request.
+2. Open LOADSHEET STATUS and REVIEW. Confirm source station, flight, airports, issue and edition against the publisher's copy. Check pagination using PREV/NEXT. Use SECTIONS to inspect fuel, payload, balance, OFP comparison and the unmodified raw message. Missing values display as dashes or review issues.
+3. Mark the edition REVIEWED, then explicitly select ACCEPT for a matching complete edition. Verify an airport or flight mismatch cannot be accepted. Verify that an identical repeat, conflicting edition or newer edition leaves the last acceptance in place until a valid new edition is reviewed and accepted. Check prior editions through EDITIONS. A NO PAC FLIGHT FOUND reply remains a separate status.
+4. Adopt the matching SimBrief OFP and check source and converted units in OFP COMPARISON. Edit a flight airport to confirm the old scope clears. Reconnect on another callsign and verify old messages remain under the original callsign in ACARS history. Confirm ordinary TELEX still works and the aircraft FMC and loading are unaffected.
+
+The structured edition list is in memory for the current flight and connection. The raw ACARS history persists under existing retention rules. This release was tested offline only.

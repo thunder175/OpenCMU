@@ -1,4 +1,7 @@
 # Changelog
+## 0.8.3 alpha — structured PAC loadsheets
+
+- Parse PAC final loadsheet TELEX, retain the raw message, distinguish no-flight and unsupported replies, and require explicit flight and edition review before acceptance. Add paginated weight, fuel, balance and SimBrief comparisons.
 ## 0.8.1a alpha — flight data and loadsheet corrections
 
 - Mark adopted OFP fuel and weights stale after manual flight or airport changes. Scope loadsheet state to the current flight and connection, preview its full request and recipient, and use the existing trusted local CA bundle for SimBrief HTTPS.

@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.1a
+# OpenCMU design history through v0.8.3
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -215,3 +215,11 @@ The airline profile is independent of aircraft adapters. The Pagani Air Cargo pr
 ### v0.8.1a flight-data and loadsheet scope
 
 An actual manual change to the flight identity, origin, destination or alternate retires adopted fuel and weights. FUEL DATA reports stale until explicit re-adoption. The reviewed OFP and cache remain available. Loadsheet state and pending confirmation have a local scope token. Disconnect, reconnect and changes to flight identity or airports revoke that scope, while ACARS history retains the original messages. The send confirmation displays the configured station and full literal TELEX before queuing it. SimBrief and Hoppie use the same verified system trust and optional trusted CA bundle lookup.
+
+### v0.8.3 structured airline loadsheets
+
+Format reference: Pagani Air Cargo's public source at [274575771a8d4c348ca4216dbf85fc0e026f12c7](https://github.com/joemcf09/pac-acars/tree/274575771a8d4c348ca4216dbf85fc0e026f12c7). Reviewed `hoppie.telex()` and `is_request()`, `app.uplink_loadsheet()` and `hoppie_watcher()`, and the meaning of `trip` from `dispatch.paperwork()`. The parser is independent and has no PAC runtime dependency. Fixtures are synthetic.
+
+The airline profile selects the parser. The Link retains the literal TELEX in ACARS history, and the parser reads a separate normalized representation. Missing fields stay missing. Requests, replies, no-flight responses and unsupported formats are distinct. Only the latest recognized, associated, conflict-free and explicitly reviewed edition can be accepted. Receipt of a newer edition or an EDNO conflict never changes the previously accepted edition. Edition IDs are local to the current flight context. Structured edition state clears at flight or connection reset. Prior raw messages remain in ACARS history.
+
+The CDU compares equivalent PAC and adopted OFP fields in source units, with explicit LB/KG conversion and PAC-minus-OFP differences. TIF is compared to SimBrief enroute burn because PAC's formatter sources it from trip fuel. PAC TOF and OFP block fuel have different definitions. Stale, absent or mismatched OFPs disable comparison. PAC-reported balance, trim and limits are displayed as text or source values. OpenCMU does not compute loading, trim or aircraft performance, and review and acceptance are local actions.

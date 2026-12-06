@@ -106,7 +106,7 @@ class Link:
                       body=str(body), utc=datetime.now(timezone.utc).strftime('%H%MZ'),
                       mode=self.mode, unread=direction=='RX')
         if self.loadsheet and self.loadsheet.matches(record):
-            self.loadsheet.candidate = record
+            self.loadsheet.observe(record)
         else:
             record['body'] = record['body'][:16000]
         self.history.append(record)
