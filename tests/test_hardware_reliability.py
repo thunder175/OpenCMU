@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from threading import Lock
 import time
 from types import ModuleType, SimpleNamespace
 import unittest
@@ -56,6 +57,87 @@ def publish_menu_ack(state, token):
 
 
 class BridgeHealthTests(unittest.IsolatedAsyncioTestCase):
+    async def test_menu_ack_flows_during_contending_probe_and_heartbeat_writes(self):
+        b = lua_bridge
+        socket = MockSocket()
+        state = mobiflight.DisplayState()
+        state.native = synthetic_menu()
+        state.display_ready = True
+        ids = {ref: i for i, ref in enumerate([*b.REFS, b.PROBE_REF, b.ECHO_REF, b.MENU_READY_REF], 1)}
+        loop = asyncio.get_running_loop()
+        rest_lock = Lock()
+        values = {'probe': 0, 'heartbeat': 0, 'lease': 0}
+        probe_pending = asyncio.Event()
+        positive_ack = asyncio.Event()
+        continued_read = asyncio.Event()
+
+        def write(name, value):
+            if name == 'probe':
+                loop.call_soon_threadsafe(probe_pending.set)
+            with rest_lock:
+                time.sleep(.06)
+                loop.call_soon_threadsafe(values.__setitem__, name, value)
+            if name == 'probe':
+                # Response completion can lag server application and Lua's tick.
+                time.sleep(.2)
+                loop.call_soon_threadsafe(probe_pending.clear)
+
+        async def frames():
+            verified = 0
+            snapshot = dict.fromkeys(b.REFS, 0)
+            previous = {}
+            while True:
+                await asyncio.sleep(.035)
+                lease = values['lease']
+                live = values['heartbeat'] > 0 and values['probe'] > 0
+                if live and lease < 0:
+                    verified = -lease
+                ack = lease if live and (lease < 0 or lease == verified) else 0
+                data = {**snapshot, b.ECHO_REF: values['probe'], b.MENU_READY_REF: ack}
+                snapshot = {}
+                changes = {str(ids[ref]): value for ref, value in data.items() if previous.get(ref) != value}
+                previous.update(data)
+                if changes:
+                    socket.inbound.put_nowait(json.dumps({
+                        'type': 'dataref_update_values', 'data': changes,
+                    }))
+                if ack > 0:
+                    positive_ack.set()
+
+        async def display_and_observe():
+            while state.overlay_ticket is None:
+                await asyncio.sleep(.005)
+            ticket = state.overlay_ticket
+            await probe_pending.wait()
+            self.assertLess(values['lease'], 0)
+            state.overlay_sent = ticket
+            state.menu_changed.set()
+            await positive_ack.wait()
+            while state.menu_ack[0] <= 0:
+                await asyncio.sleep(.005)
+            if probe_pending.is_set():
+                continued_read.set()
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(b, 'ff', stub.ff),
+              patch.object(b, 'find_refs', return_value=('mock', ids)),
+              patch.object(b, 'write_probe', side_effect=lambda _, __, value: write('probe', value)),
+              patch.object(b.websockets, 'connect', return_value=connected(socket)),
+              patch.object(b, 'PROBE_INTERVAL', .075),
+              patch.object(hardware_status, 'discover_status', return_value='mock'),
+              patch.object(hardware_status, 'write_status', side_effect=lambda _, value: write('heartbeat', value)),
+              patch.object(menu_lease, 'discover', return_value=('mock', {})),
+              patch.object(menu_lease, 'write_lease', side_effect=lambda _, __, value: write('lease', value))):
+            state.link.root = Path(folder)
+            (state.link.root / 'enable_native_menu.flag').touch()
+            async with running(b.watch_mode(state), hardware_status.watch_hardware_status(state),
+                               menu_lease.watch_menu_lease(state), frames()):
+                await asyncio.wait_for(display_and_observe(), 3)
+                self.assertTrue(continued_read.is_set())
+                self.assertTrue(state.bridge_ready)
+                self.assertGreater(values['heartbeat'], 0)
+                self.assertGreater(state.menu_ack[0], 0)
+
     async def test_idle_subscription_verified_then_stalled_socket_fails_closed(self):
         b = lua_bridge
         socket = MockSocket()

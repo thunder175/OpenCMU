@@ -6,7 +6,8 @@ function dataref_table(name) return assert(refs[name], name) end
 function create_command(name, desc, begin, cont, finish) commands[name]=begin end
 function do_every_frame(_) end
 function do_on_exit(_) end
-function logMsg(_) end
+local logs = {}
+function logMsg(msg) logs[#logs+1] = msg end
 local expected = '        MCDU MENU       '..string.rep(' ',24)..'<FMC  <ACT>             '..string.rep(' ',24*7)..'               SETTINGS>'..string.rep(' ',24*2)
 assert(#expected==312)
 local symbols={reference='symbols',[0]=expected..string.rep(' ',24)}
@@ -71,7 +72,24 @@ press(2);assert(native('LLSK2')==0);release(2)
 t=106;ref('menu_lease')[0]=6;opencmu_menu_tick();assert(ref('menu_ready')[0]==6)
 t=109;ref('bridge_probe')[0]=203;ref('runtime_status')[0]=22
 ref('menu_lease')[0]=7;opencmu_menu_tick();assert(ref('menu_ready')[0]==0)
+assert(string.find(logs[#logs], "reason=lease expired observed=7 verified=0", 1, true))
+assert(string.find(logs[#logs], "armed=false reserved=false runtime=true", 1, true))
+assert(string.find(logs[#logs], "native_menu=true", 1, true))
+local count_before = #logs
+opencmu_menu_tick();opencmu_menu_tick();assert(#logs==count_before)
 press(2);assert(native('LLSK2')==1 and ref('mode')[0]==0);release(2)
+-- Losing the native signature after verification requires a fresh negative
+-- handshake even if the signature returns before the positive write.
+t=111;ref('bridge_probe')[0]=204;ref('runtime_status')[0]=24
+ref('menu_lease')[0]=-8;opencmu_menu_tick();assert(ref('menu_ready')[0]==-8)
+symbols[0]='transient page';opencmu_menu_tick()
+symbols[0]=expected..string.rep(' ',24)
+ref('menu_lease')[0]=8;opencmu_menu_tick();assert(ref('menu_ready')[0]==0)
+assert(string.find(logs[#logs], "reason=native MENU signature or mode changed", 1, true))
+-- A fresh subscription probe alone cannot replace a stale runtime heartbeat.
+t=114;ref('bridge_probe')[0]=205;ref('menu_lease')[0]=9
+opencmu_menu_tick();assert(ref('bridge_echo')[0]==205 and ref('menu_ready')[0]==0)
+assert(string.find(logs[#logs], "reason=runtime unhealthy", 1, true))
 -- Heartbeat and MSG truth table: native OR OpenCMU, not dependent on menu or mode.
 ref('bridge_probe')[0]=102;ref('runtime_status')[0]=4;opencmu_menu_tick();assert(lamp[0]==0)
 ref('runtime_status')[0]=7;opencmu_menu_tick();assert(lamp[0]==1)

@@ -132,6 +132,9 @@ local observed_at = 0
 local verified_token = 0
 local armed_lease = false
 local reserved_lease = false
+local verification_loss = "missing negative verification"
+local previous_lease_age = 0
+local last_positive_rejection = -2
 local logged_probe = false
 local native_refs = {}
 local held = {}
@@ -159,6 +162,7 @@ local function native_menu()
 end
 local function clear_menu_lease(reason)
     if reserved_lease or armed_lease then
+        verification_loss = reason
         logMsg("OpenCMU MENU reservation cleared: "..reason.." token="..observed)
     end
     verified_token = 0; armed_lease = false; reserved_lease = false
@@ -172,7 +176,10 @@ local function lease_live()
     if observed ~= 0 and now - observed_at >= 3 then
         clear_menu_lease("lease expired")
     end
-    if n ~= observed then observed = n; observed_at = now end
+    if n ~= observed then
+        previous_lease_age = now - observed_at
+        observed = n; observed_at = now
+    end
     if n == 0 then clear_menu_lease("lease revoked") end
     return n ~= 0 and now - observed_at < 3
 end
@@ -199,9 +206,12 @@ function opencmu_menu_tick()
     local fresh_lease = lease_live()
     if not runtime_ok then clear_menu_lease("runtime heartbeat or bridge probe unavailable") end
     local live = runtime_ok and fresh_lease
-    local valid = live and mode[0] == 0 and native_menu()
+    local native_valid = (live or observed > 0) and native_menu()
+    local valid = live and mode[0] == 0 and native_valid
     if live and observed < 0 then
         armed_lease = false
+        if not valid then verification_loss = "native MENU signature or mode changed" end
+        if valid then verification_loss = nil end
         verified_token = valid and -observed or 0
         if valid and not reserved_lease then
             reserved_lease = true
@@ -209,6 +219,7 @@ function opencmu_menu_tick()
         end
     elseif not valid then
         if verified_token > 0 then
+            verification_loss = "native MENU signature or mode changed"
             logMsg("OpenCMU MENU verification lost: native page or mode changed token="..observed)
         end
         verified_token = 0
@@ -218,6 +229,20 @@ function opencmu_menu_tick()
     end
     local value = valid and (observed < 0 or (armed_lease and verified_token > 0)) and observed or 0
     if ready[0] ~= value then ready[0] = value end
+    local now = os.time()
+    if observed > 0 and value == 0 and now - last_positive_rejection >= 2 then
+        last_positive_rejection = now
+        local reason = not runtime_ok and "runtime unhealthy"
+            or not fresh_lease and "lease expired"
+            or mode[0] ~= 0 and "CDU left native mode"
+            or not native_valid and "native MENU signature invalid"
+            or verification_loss or "positive token does not match verification"
+        logMsg(string.format(
+            "OpenCMU MENU positive not acknowledged: reason=%s observed=%d verified=%d lease_age=%ds previous_age=%ds armed=%s reserved=%s runtime=%s heartbeat_age=%ds probe_age=%ds native_menu=%s mode=%d",
+            reason, observed, verified_token, now - observed_at, previous_lease_age,
+            tostring(armed_lease), tostring(reserved_lease), tostring(runtime_ok),
+            now - runtime_at, now - probe_at, tostring(native_valid), mode[0]))
+    end
 end
 local paths = {[2]="757Avionics/CDU/LLSK2",[3]="757Avionics/CDU/LLSK3",
     [10]="757Avionics/CDU/RLSK4",[26]="757Avionics/CDU/mcdu_menu"}
