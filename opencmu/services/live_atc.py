@@ -2,7 +2,7 @@
 No real aviation use; no automatic messages, handoffs or flight control.
 """
 from .virtual_atc import VirtualATC
-from .cpdlc_codec import Packet, encode, decode, CodecError, RESPONSES
+from .cpdlc_codec import Packet, encode, decode, CodecError, NO_RESPONSE, RESPONSES, response_wire_text
 from .hoppie import CALL
 import re
 
@@ -292,6 +292,7 @@ class LiveATC(VirtualATC):
             self.error = 'RESPONSE NOT AVAILABLE'
             return False
 
+        wire_text = response_wire_text(response)
         original_status = msg.status
         outgoing = None
 
@@ -310,18 +311,18 @@ class LiveATC(VirtualATC):
                         msg.status = status
             else:
                 msg.status = 'STANDBY' if ok and response == 'STANDBY' else status
-                self.record('TX', f'{response} / MSG {msg.ident}', status=status, unread=False,
+                self.record('TX', f'{wire_text} / MSG {msg.ident}', status=status, unread=False,
                             response_required=False)
 
         def still_queued():
             return (self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
                     and msg.session == self.session_id and msg.status == 'QUEUED')
 
-        if not self._send('N', response, self.refs[msg.ident].min, complete, guard=still_queued):
+        if not self._send(NO_RESPONSE, wire_text, self.refs[msg.ident].min, complete, guard=still_queued):
             return False
         if self.response_validation:
             msg.status = 'QUEUED'
-            outgoing = self.record('TX', f'{response} / MSG {msg.ident}', status='QUEUED',
+            outgoing = self.record('TX', f'{wire_text} / MSG {msg.ident}', status='QUEUED',
                                    unread=False, response_required=False)
         else:
             msg.status = 'SENDING'
@@ -341,7 +342,7 @@ class LiveATC(VirtualATC):
                 self.service_availability = 'UNKNOWN'
                 self.state = 'END RELAYED'
                 self.error = 'CHECK REMOTE PEER'
-        if not self._send('Y','LOGOFF',None,complete): return False
+        if not self._send(NO_RESPONSE, 'LOGOFF', None, complete): return False
         self.state='END SENDING'; return True
 
     def confirm_peer_closed(self):

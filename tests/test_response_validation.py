@@ -64,6 +64,8 @@ class ResponseValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.atc.disconnect())
         await self.drain()
         self.assertEqual(self.atc.state, 'END RELAYED')
+        logoff = self.peer.outgoing[-1][2]
+        self.assertEqual((logoff.mrn, logoff.ra, logoff.body), (None, 'N', 'LOGOFF'))
         self.assertFalse(self.atc.connect(SECOND, self.link.active))
         self.assertTrue(self.atc.confirm_peer_closed())
 
@@ -126,7 +128,8 @@ class ResponseValidationTests(unittest.IsolatedAsyncioTestCase):
             await self.drain()
             self.assertEqual(message.status, 'RELAYED')
             sent = self.peer.outgoing[-1][2]
-            self.assertEqual((sent.ra, sent.mrn, sent.body), ('N', packet.min, response))
+            wire_text = 'AFFIRMATIVE' if response == 'AFFIRM' else response
+            self.assertEqual((sent.ra, sent.mrn, sent.body), ('N', packet.min, wire_text))
             self.assertFalse(self.atc.respond(message, response))
         await self.close()
         self.assertTrue(all(message.status == 'CLOSED' for message in messages))
@@ -138,6 +141,22 @@ class ResponseValidationTests(unittest.IsolatedAsyncioTestCase):
         self.peer.queue(FIRST, packets[0])
         await self.poll()
         self.assertEqual(self.atc.pending, [])
+
+    async def test_affirm_button_previews_and_sends_affirmative(self):
+        await self.logon()
+        packet = self.peer.uplink(FIRST, 'AN', 'SIM YES OR NO CHECK')
+        await self.poll()
+        self.session.select(1)
+        page = self.cdu.atc
+        page.open(self.atc.pending[0])
+        self.assertIn('<AFFIRM', self.text())
+        self.session.key(5)
+        self.assertIn('AFFIRMATIVE', self.text())
+        self.assertTrue(self.atc.pending)
+        self.session.key(11)
+        await self.drain()
+        reply = self.peer.outgoing[-1][2]
+        self.assertEqual((reply.mrn, reply.ra, reply.body), (packet.min, 'N', 'AFFIRMATIVE'))
 
     async def test_snapshot_conflict_and_confirmation_invalidated_by_reset(self):
         await self.logon()

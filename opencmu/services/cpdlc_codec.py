@@ -7,9 +7,16 @@ import re
 
 class CodecError(ValueError): pass
 
+NO_RESPONSE = 'N'
 ATTRIBUTES = frozenset(('WU','R','AN','NE','N','Y'))
 RESPONSES = {'WU': ('WILCO','UNABLE','STANDBY'), 'R': ('ROGER','STANDBY'),
              'AN': ('AFFIRM','NEGATIVE','STANDBY'), 'NE': (), 'Y': ()}
+
+
+def response_wire_text(response):
+    """Expand the CDU label to the literal CPDLC reply text."""
+    return 'AFFIRMATIVE' if response == 'AFFIRM' else response
+
 
 @dataclass(frozen=True)
 class Packet:

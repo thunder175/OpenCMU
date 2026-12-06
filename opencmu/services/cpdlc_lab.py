@@ -5,7 +5,7 @@ fixture until the external protocol is verified.
 """
 import re
 from .virtual_atc import VirtualATC, SCENARIOS
-from .cpdlc_codec import Packet, encode, decode, CodecError, RESPONSES
+from .cpdlc_codec import Packet, encode, decode, CodecError, NO_RESPONSE, RESPONSES, response_wire_text
 from .hoppie import parse_response, ProtocolError
 
 class ProtocolLabATC(VirtualATC):
@@ -102,8 +102,9 @@ class ProtocolLabATC(VirtualATC):
     def respond(self,msg,response):
         if (not self.active or self.state!='ACTIVE' or not any(m is msg for m in self.messages) or msg.unread or
             msg.status not in ('OPEN','STANDBY') or response not in self.response_choices(msg)): return False
-        if self.send('NE',response,self.refs[msg.ident].min) is None: return False
-        msg.status=response; self.record('TX',response+f' / MSG {msg.ident}',status='SENT',unread=False,response_required=False)
+        wire_text = response_wire_text(response)
+        if self.send(NO_RESPONSE, wire_text, self.refs[msg.ident].min) is None: return False
+        msg.status=response; self.record('TX',wire_text+f' / MSG {msg.ident}',status='SENT',unread=False,response_required=False)
         return True
 
     def request(self,text):

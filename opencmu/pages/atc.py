@@ -4,6 +4,7 @@ import textwrap
 from ..display.renderer import Frame
 from ..services.virtual_atc import VirtualATC
 from ..services.atc_interface import ATCService
+from ..services.cpdlc_codec import response_wire_text
 from ..services.structured_atc import RequestReply, normalize_request
 
 REQUEST_KEYS = {1: 'ALTITUDE', 2: 'SPEED', 3: 'ROUTE', 7: 'VOICE'}
@@ -440,7 +441,7 @@ class ATCPages:
             elif not self.reviewed: f.center(9,'REVIEW ALL PAGES',1)
             f.pair(12,'','LOG>')
         elif s=='VERIFY RESPONSE':
-            f.heading('VERIFY RESPONSE'); f.put(2,self.response); f.put(4,f'MSG {self.selected.ident}')
+            f.heading('VERIFY RESPONSE'); f.put(2, response_wire_text(self.response) if external or lab else self.response); f.put(4,f'MSG {self.selected.ident}')
             if validation:
                 packet = svc.refs[self.selected.ident]
                 f.pair(6, 'PEER', svc.peer)

@@ -35,6 +35,16 @@ class LabTests(unittest.TestCase):
             self.assertTrue(s.respond(m,response)); self.assertEqual(decode(s.wire[-1][2]).mrn,s.refs[m.ident].min); self.assertEqual(m.status,response); self.assertFalse(s.respond(m,response))
         for scenario in ('info','unknown'):
             s.inject(scenario); m=s.messages[-1]; s.mark_read(m); self.assertEqual(s.response_choices(m),()); self.assertFalse(s.respond(m,'WILCO'))
+    def test_affirm_lab_uses_external_wire_text(self):
+        svc = self.start()
+        svc.inject('affirm')
+        message = svc.messages[-1]
+        svc.mark_read(message)
+        self.assertTrue(svc.respond(message, 'AFFIRM'))
+        packet = decode(svc.wire[-1][2])
+        self.assertEqual((packet.mrn, packet.ra, packet.body),
+                         (svc.refs[message.ident].min, 'N', 'AFFIRMATIVE'))
+
     def test_duplicates_conflicts_and_bad(self):
         s=self.start(); s.inject(); n=len(s.messages); s.replay(); self.assertEqual(s.duplicates,1); self.assertEqual(len(s.messages),n)
         peer,body=s.last_record; s.ingest_poll(f'ok {{{peer} cpdlc {{{body} CHANGED}}}} {{KUSA cpdlc {{INVALID}}}}'); self.assertEqual(s.rejected,2)
