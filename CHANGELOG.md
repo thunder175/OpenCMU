@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.6 alpha — offline structured ATC requests
+
+- Add shared altitude, speed, route and voice contact request pages, with validated scratchpad entry, verification and pre-send cancellation.
+- Record outgoing requests and correlated mock acceptance or rejection in the ATC log. Bind verification to the current session, prevent repeated confirmation, and close pending requests on local session end.
+- Keep structured requests in the offline DEMO, mock and protocol-lab fixtures. Live Hoppie, KUSA and physical terminal behavior retain their existing scope.
+- Fix overlapping headings in shared ATC pages without changing the existing golden display fixtures. The v0.7.4d and v0.7.5 physical acceptance requirements remain pending.
+
 ## 0.7.5 alpha — experimental networked ATC on the captain CDU
 
 - Add an explicit private configuration for a single controlled peer or the response-disabled KUSA probe. The controlled trial requires entering the configured station at the CDU. Local ATC remains the default.

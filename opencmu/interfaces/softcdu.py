@@ -50,7 +50,15 @@ class Emulator:
         from ..services.mock_atc import MockNetworkATC
         from ..services.cpdlc_lab import ProtocolLabATC
         from ..services.live_atc import LiveATC
-        self.session = Session(self.wake,link=self.link,atc_history=atc_history,atc_service=LiveATC(self.link,trial_peer,kusa_trial=kusa_trial) if trial_peer else ProtocolLabATC(other_records=self.link.receive) if protocol_lab else MockNetworkATC() if mock_atc else None)
+        service = None
+        if trial_peer:
+            service = LiveATC(self.link, trial_peer, kusa_trial=kusa_trial)
+        elif protocol_lab:
+            service = ProtocolLabATC(other_records=self.link.receive, structured_requests=True)
+        elif mock_atc:
+            service = MockNetworkATC(structured_requests=True)
+        self.session = Session(self.wake, link=self.link, atc_history=atc_history,
+                               atc_service=service, structured_requests=not live)
         self.cdu = self.session.cdu
         self.session.menu()
         if integrated_preview: self.session.select(0)

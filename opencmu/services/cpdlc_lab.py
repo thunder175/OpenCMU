@@ -10,8 +10,8 @@ from .hoppie import parse_response, ProtocolError
 
 class ProtocolLabATC(VirtualATC):
     protocol_lab=True
-    def __init__(self, other_records=None):
-        super().__init__()
+    def __init__(self, other_records=None, *, structured_requests=False):
+        super().__init__(structured_requests=structured_requests)
         self.other_records=other_records
         self.state='OFF'; self.error=''; self.online=True
         self.wire=[]; self.seen={}; self.refs={}; self.out_id=1; self.peer_id=100

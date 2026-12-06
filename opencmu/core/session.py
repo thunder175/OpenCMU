@@ -5,9 +5,10 @@ from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
 
 class Session:
-    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,**options):
+    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,**options):
         self.link = link if link is not None else Link(wake,**options)
-        self.cdu = CDU(self.link, atc_service=atc_service if atc_service is not None else VirtualATC(atc_history))
+        self.cdu = CDU(self.link, atc_service=atc_service if atc_service is not None else
+                       VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 
     def key(self,code):
         self.cdu.key(code)

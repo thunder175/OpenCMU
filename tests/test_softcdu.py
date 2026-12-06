@@ -111,6 +111,17 @@ def exercise_atc():
             assert app.msg.cget('fg')!='#ffc45b'
             app.menu(); app.key(2); assert app.cdu.atc.service.active
             app.menu(); app.key(3); assert app.cdu.atc.screen=='INDEX'
+            app.key(7); app.key(7); app.key(11)
+            assert app.cdu.atc.screen == 'VERIFY REQUEST'
+            app.key(11); app.key(7)
+            assert app.cdu.atc.selected.status == 'PENDING'
+            app.key(5)
+            assert app.cdu.atc.selected.status == 'ACCEPTED'
+            assert app.msg.cget('fg') == '#ffc45b'
+            app.key(12); app.key(7)
+            assert app.cdu.atc.selected.body == 'SIM REQUEST ACCEPTED'
+            assert app.msg.cget('fg') != '#ffc45b'
+            app.key(12); app.key(6)
             app.key(5); app.key(7); app.key(11); assert not app.cdu.atc.service.active
             assert not app.link.active
         finally:
