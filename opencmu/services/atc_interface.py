@@ -1,6 +1,7 @@
 """Shared local ATC service contract; no network transport implementation."""
 from typing import Protocol
 from dataclasses import dataclass
+from .structured_atc import RequestDraft, RequestReply
 
 @dataclass
 class Message:
@@ -14,6 +15,7 @@ class Message:
     flight: str = ''
     session: int = 0
     date: str = ''
+    request_ref: int | None = None
 
 class ATCService(Protocol):
     active: bool
@@ -22,6 +24,13 @@ class ATCService(Protocol):
     messages: list
     archive: list
     storage_error: bool
+    session_id: int
+    @property
+    def request_ready(self) -> bool: ...
+    def prepare_request(self, kind: str, entry: str) -> RequestDraft | None: ...
+    def submit_request(self, draft: RequestDraft | None) -> bool: ...
+    def cancel_request(self, draft: RequestDraft) -> None: ...
+    def receive_request_reply(self, reply: RequestReply) -> bool: ...
     def connect(self, station: str, flight: str) -> bool: ...
     def disconnect(self) -> None: ...
     def inject(self, scenario: str = 'basic') -> bool: ...

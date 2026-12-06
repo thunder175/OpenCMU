@@ -107,8 +107,8 @@ class MockNetworkATC(VirtualATC):
     """Opt-in test service. No live transport, no persistent test history."""
     mock_network = True
 
-    def __init__(self, server=None):
-        super().__init__()
+    def __init__(self, server=None, *, structured_requests=False):
+        super().__init__(structured_requests=structured_requests)
         self.server = server if server is not None else MockServer()
         self.transport: MockTransport = self.server
         self.remote_session = None
@@ -122,6 +122,16 @@ class MockNetworkATC(VirtualATC):
 
     @property
     def online(self): return self.transport.online
+
+    @property
+    def request_ready(self):
+        if not super().request_ready:
+            return False
+        try:
+            self.server.check(self.remote_session)
+        except TransportError:
+            return False
+        return True
 
     def connect(self, station, flight):
         if self.active: return False

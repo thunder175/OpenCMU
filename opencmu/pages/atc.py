@@ -4,6 +4,10 @@ import textwrap
 from ..display.renderer import Frame
 from ..services.virtual_atc import VirtualATC
 from ..services.atc_interface import ATCService
+from ..services.structured_atc import RequestReply, normalize_request
+
+REQUEST_KEYS = {1: 'ALTITUDE', 2: 'SPEED', 3: 'ROUTE', 7: 'VOICE'}
+REQUEST_FIELDS = {'ALTITUDE': 'ALTITUDE / FL', 'SPEED': 'SPEED / MACH', 'ROUTE': 'ROUTE'}
 
 class ATCPages:
     def __init__(self, service: ATCService = None):
@@ -18,8 +22,13 @@ class ATCPages:
         self.reviewed = False
         self.visited = set()
         self.log_scope = 'CURRENT'
+        self.request_kind = ''
+        self.request_entry = ''
+        self.request_draft = None
+        self.request_session = None
 
     def enter(self):
+        self.clear_request()
         self.log_scope='CURRENT'
         pending = self.service.pending
         unread = self.service.unread
@@ -43,6 +52,19 @@ class ATCPages:
 
     def log_items(self):
         return list(reversed(self.service.archive if self.log_scope=='ARCHIVE' else self.service.messages))
+
+    def clear_request(self):
+        if self.request_draft is not None:
+            self.service.cancel_request(self.request_draft)
+        self.request_draft = None
+        self.request_entry = ''
+        self.request_session = None
+
+    def can_simulate_reply(self):
+        msg = self.selected
+        return (self.service.request_ready and msg is not None and msg.direction == 'TX'
+                and msg.request_ref == msg.ident and msg.status == 'PENDING'
+                and msg.session == self.service.session_id)
 
     def title(self, f, label, page):
         limit=24-len(page)-1
@@ -108,11 +130,56 @@ class ATCPages:
             if code==5: self.go('LOGON')
             elif code==4: self.log_scope='CURRENT'; self.go('LOG')
             elif code==1: self.log_scope='ARCHIVE'; self.go('LOG')
+            elif code == 7 and svc.request_ready:
+                self.clear_request()
+                self.go('REQUEST')
             elif code==3 and svc.active and not external: self.go('TEST SCENARIOS')
             elif code==9 and svc.active and not external: self.go('FREE TEXT')
             elif code==11 and svc.active and not external:
                 if not svc.inject(): c.notice='TEST MESSAGE BLOCKED'; return
                 c.notice='MOCK MESSAGE QUEUED' if getattr(svc,'mock_network',False) and not svc.online else 'LOCAL TEST MSG RECEIVED'
+        elif s == 'REQUEST':
+            if code == 6:
+                self.go('INDEX')
+            elif code in REQUEST_KEYS and svc.request_ready:
+                self.request_kind = REQUEST_KEYS[code]
+                self.request_session = svc.session_id
+                self.go('REQUEST ENTRY')
+        elif s == 'REQUEST ENTRY':
+            if code == 6:
+                self.clear_request()
+                c.scratch = ''
+                self.go('REQUEST')
+            elif code == 1 and self.request_kind != 'VOICE':
+                self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
+            elif code == 11:
+                if self.request_session != svc.session_id:
+                    self.clear_request()
+                    self.go('REQUEST')
+                    c.notice = 'REQUEST SESSION CHANGED'
+                    return
+                if c.scratch:
+                    c.notice = 'CLEAR OR TRANSFER ENTRY'
+                    return
+                self.request_draft = svc.prepare_request(self.request_kind, self.request_entry)
+                if self.request_draft is not None:
+                    self.go('VERIFY REQUEST')
+                else:
+                    c.notice = 'CHECK REQUEST OR SESSION'
+        elif s == 'VERIFY REQUEST':
+            if code == 6:
+                self.clear_request()
+                c.scratch = ''
+                self.go('REQUEST')
+            elif code == 11 and not c.scratch:
+                if svc.submit_request(self.request_draft):
+                    self.clear_request()
+                    self.log_scope = 'CURRENT'
+                    self.go('LOG')
+                else:
+                    self.clear_request()
+                    self.go('REQUEST')
+                    c.notice = 'REQUEST NOT SENT'
         elif s=='TRIAL RESET' and external:
             if code==6: self.go('LOGON')
             elif code==11 and svc.reset(): self.go('LOGON'); c.notice=svc.error
@@ -144,6 +211,8 @@ class ATCPages:
         elif s=='UPLINK':
             m=self.selected
             if code==12: self.go('LOG')
+            elif code in (5, 11) and self.can_simulate_reply():
+                svc.receive_request_reply(RequestReply(m.session, m.ident, code == 5))
             elif code in (4,5,11) and self.can_respond() and self.page==len(self.body_pages())-1:
                 if not self.reviewed: c.notice='REVIEW ALL PAGES'; return
                 response=self.response_keys().get(code)
@@ -186,6 +255,9 @@ class ATCPages:
             return keys
         return {4:'STANDBY',5:'WILCO',11:'UNABLE'}
 
+    def valid_request_entry(self, value):
+        return normalize_request(self.request_kind, value) is not None
+
     def can_respond(self):
         svc = self.service
         m = self.selected
@@ -199,7 +271,6 @@ class ATCPages:
 
     def render(self,c):
         f=Frame(); s=self.screen; svc=self.service
-        f.heading('ATC '+s)
         mock=getattr(svc,'mock_network',False)
         lab=getattr(svc,'protocol_lab',False)
         external=getattr(svc,'external_trial',False)
@@ -240,10 +311,40 @@ class ATCPages:
             f.pair(12,'<ATC INDEX','')
         elif s=='INDEX':
             f.heading('ATC INDEX')
-            f.pair(2,'<ARCHIVE'); f.pair(8,'<LOG'); f.pair(10,'<LOGON/STATUS','TEST MSG>' if svc.active and not external else '')
+            f.pair(2,'<ARCHIVE', 'REQUEST>' if svc.request_ready else '')
+            f.pair(8,'<LOG'); f.pair(10,'<LOGON/STATUS','TEST MSG>' if svc.active and not external else '')
             if svc.active and not external: f.pair(6,'<TEST CASES','FREE TEXT>')
             if svc.storage_error: f.put(4,'LOG STORAGE ERROR',size=1)
             if svc.unread: f.put(3,'NEW MSG IN LOG',size=1)
+        elif s == 'REQUEST':
+            f.heading('ATC REQUEST')
+            if svc.request_ready:
+                f.pair(2, '<ALTITUDE', 'VOICE CONTACT>')
+                f.pair(4, '<SPEED')
+                f.pair(6, '<ROUTE')
+            else:
+                f.center(6, 'REQUESTS UNAVAILABLE', 1)
+            f.pair(12, '<ATC INDEX')
+        elif s == 'REQUEST ENTRY':
+            voice = self.request_kind == 'VOICE'
+            f.heading('ATC VOICE CONTACT' if voice else f'ATC {self.request_kind} REQUEST')
+            if voice:
+                f.pair(2, 'SIM STATION', svc.station)
+            else:
+                f.put(1, REQUEST_FIELDS[self.request_kind], size=1)
+                f.put(2, self.request_entry or '[                      ]')
+            if (svc.request_ready and self.request_session == svc.session_id
+                    and (voice or self.request_entry) and not c.scratch):
+                f.pair(10, '', 'VERIFY>')
+            f.pair(12, '<CANCEL')
+        elif s == 'VERIFY REQUEST':
+            f.heading('VERIFY ATC REQUEST')
+            for row, line in enumerate(textwrap.wrap(self.request_draft.body, 24), 2):
+                f.put(row, line)
+            f.pair(4, 'SIM STATION', svc.station)
+            if svc.request_ready and self.request_session == svc.session_id and not c.scratch:
+                f.pair(10, '', 'SEND>')
+            f.pair(12, '<CANCEL')
         elif s=='TEST SCENARIOS':
             f.heading('ATC TEST SCENARIOS'); f.pair(2,'<RESPONSE TEST'); f.pair(4,'<INFO ONLY'); f.pair(6,'<MULTIPAGE TEST'); f.pair(12,'<ATC INDEX')
             if lab:
@@ -265,9 +366,13 @@ class ATCPages:
         elif s=='UPLINK':
             m=self.selected; pages=self.body_pages(); self.page=min(self.page,len(pages)-1)
             self.title(f,f'{m.utc} ATC '+('UPLINK' if m.direction=='RX' else 'DOWNLINK'),f'{self.page+1}/{len(pages)}')
-            f.pair(1,(' RA '+svc.refs[m.ident].ra if (lab or external) and m.ident in svc.refs else ' SIM MESSAGE' if external else ' TEST MESSAGE'), 'STATUS ',1); f.pair(2,f'{m.ident} {m.flight}',m.status)
+            label = f' SIM REQ {m.request_ref}' if m.request_ref else (
+                ' RA '+svc.refs[m.ident].ra if (lab or external) and m.ident in svc.refs else ' SIM MESSAGE' if external else ' TEST MESSAGE')
+            f.pair(1, label, 'STATUS ', 1); f.pair(2,f'{m.ident} {m.flight}',m.status)
             for i,line in enumerate(pages[self.page],3): f.put(i,line,size=1)
-            if self.can_respond() and self.reviewed and self.page==len(pages)-1:
+            if self.can_simulate_reply():
+                f.pair(10, '<SIM ACCEPT', 'SIM REJECT>')
+            elif self.can_respond() and self.reviewed and self.page==len(pages)-1:
                 keys=self.response_keys()
                 f.pair(8,'<STANDBY' if m.status!='STANDBY' and 4 in keys else '')
                 f.pair(10,'<'+keys[5] if 5 in keys else '',keys[11]+'>' if 11 in keys else '')
@@ -289,5 +394,7 @@ class ATCPages:
             f.heading('VERIFY TEST REQUEST'); f.put(2,self.draft); f.pair(10,'','SEND>'); f.pair(12,'<CANCEL')
         elif s=='END VERIFY':
             f.heading('END SIM SESSION' if external else 'END LOCAL SESSION'); f.center(4,'SEND LOGOFF TO PEER?' if external else 'END THIS TEST SESSION?'); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
+        else:
+            f.heading('ATC '+s)
         f.put(13,(c.scratch or svc.error or c.notice) if external else (c.notice or c.scratch))
         return f.encode()

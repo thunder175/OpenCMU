@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.7.5
+# OpenCMU design history through v0.7.6
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -159,3 +159,23 @@ Separate temporary SoftCDU profile, one fixed peer. No automatic requests, clear
 - For controlled-peer tests, the configured peer is the sole allowed destination. The physical LOGON/STATUS page starts with a blank station field and requires entering that peer at 1L. The station is locked once the trial is queued. KUSA keeps a fixed station and disables responses. Neither profile enables automatic handoffs, retransmissions or FMC changes.
 - The combined MSG continues to OR the native lamp with shared unread state. Switching pages or recovering a hardware-only bridge failure does not close the network session. Hoppie connection reset still retires the trial and invalidates pending uplinks before ACARS can reconnect. Relay acceptance, peer logon acceptance and inferred service availability retain separate indications.
 - v0.7.4d Lua, mappings and watchdog behavior are retained. Offline tests exercise composed captain sessions with mocked Hoppie traffic and bridge transitions. Parked physical acceptance of the v0.7.4d foundation and v0.7.5 networked ATC is still pending.
+
+### v0.7.6 structured requests in offline fixtures
+
+SoftCDU DEMO, Mock ATC and Protocol Lab with station DEMO can open REQUEST from the shared ATC INDEX. The standalone live profiles, KUSA and the physical terminal retain their previous request capabilities. In Protocol Lab, the structured controls use an in-process fixture alongside the existing packet exercises. A structured send creates a local log entry without an encoded packet, transport send or additional poll.
+
+| Page | Pegasus reference | Conceptual OpenCMU choices pending layout verification |
+|---|---|---|
+| ATC REQUEST index | Fig. 17-30 | First-release menu entries, row assignments and cancellation path |
+| Altitude and speed | Figs. 17-31 and 17-32 | Single scratchpad field for each, abbreviated prompts and simulator input ranges |
+| Route | Fig. 17-34 | Single short field for tokenized route text and simplified validation |
+| Voice contact | Fig. 17-29 | A separate page for the current simulated station, followed by shared verification |
+| Verification and outgoing history | Figs. 17-36 and 17-37 | Verify/send placement, simulation decision controls and correlation display |
+
+These screens use the guide's title and line-select conventions. The layouts, request semantics and fixture responses are conceptual. They do not describe a supported external CPDLC format.
+
+In a DEMO session, open ATC INDEX → REQUEST. Altitude accepts FL180–FL450 or 1,000–45,000 feet in whole hundreds. Speed accepts 100–400 knots or M.40–M.95. Route accepts up to 24 characters of space-separated, 2–5 character alphanumeric tokens containing at least one letter each. Voice uses the current simulated station and has no scratchpad field. Transfer entries with 1L, verify with 5R, then choose SEND or cancel with 6L.
+
+Submitting records a pending downlink. Open that entry in the existing ATC log and select SIM ACCEPT or SIM REJECT to inject a fixture reply. The reply matches the request's local ID and current session, updates the downlink and creates an unread informational log entry. Only the current verified draft can be submitted, and another identical request is blocked while its first copy is pending. Session end or restart closes outstanding local requests. Archived log entries remain read-only.
+
+The v0.7.4d bridge and watchdog and v0.7.5 physical captain CPDLC acceptance procedures remain outstanding. See docs/INSTALL.md.
