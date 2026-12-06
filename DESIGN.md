@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.7.4d
+# OpenCMU design history through v0.7.5
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -152,3 +152,10 @@ Separate temporary SoftCDU profile, one fixed peer. No automatic requests, clear
 - Font and display writes have a one-second deadline. A failed send clears display readiness and the overlay before closing the socket. The single writer reconnects and sends the font and current frame again. The status publisher sends zero on display loss even after a fast reconnect, before publishing a new positive heartbeat. With no successful status write, Lua's heartbeat expiry remains the fallback. An idle display has no send deadline.
 - `event_cursor` counts Lua publications across legacy `sequence` rollover. Existing `event01` through `event16` encodings are retained and their tail is preserved across rollover. Python waits for the cursor, sequence and required slot tags to agree before applying a batch. Reconnect adopts a baseline without replaying slots. A rollback of the lifetime cursor or a Lua boot echo forces revalidation. An overrun discards the stale batch.
 - Offline mock timing with a native frame pending measured roughly 91 ms to send an urgent mode switch on v0.7.4c and under 1 ms on v0.7.4d. Ordinary native frames remained about 100 ms apart. The writer now wakes for an app-mode or overlay transition during the native throttle wait. These timings describe the test harness only.
+
+### v0.7.5 experimental physical CPDLC
+
+- The MobiFlight composition root attaches the existing `LiveATC` service only to the captain session when live ACARS and a valid `experimental_atc` profile are explicitly configured. Invalid experimental settings fall back to the local ATC service and leave the ACARS mode intact. The page controller, codec and session behavior remain shared with SoftCDU. The captain's single `Link` continues to own the request queue, dispatcher and polling.
+- For controlled-peer tests, the configured peer is the sole allowed destination. The physical LOGON/STATUS page starts with a blank station field and requires entering that peer at 1L. The station is locked once the trial is queued. KUSA keeps a fixed station and disables responses. Neither profile enables automatic handoffs, retransmissions or FMC changes.
+- The combined MSG continues to OR the native lamp with shared unread state. Switching pages or recovering a hardware-only bridge failure does not close the network session. Hoppie connection reset still retires the trial and invalidates pending uplinks before ACARS can reconnect. Relay acceptance, peer logon acceptance and inferred service availability retain separate indications.
+- v0.7.4d Lua, mappings and watchdog behavior are retained. Offline tests exercise composed captain sessions with mocked Hoppie traffic and bridge transitions. Parked physical acceptance of the v0.7.4d foundation and v0.7.5 networked ATC is still pending.

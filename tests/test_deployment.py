@@ -24,7 +24,7 @@ class DeploymentTest(unittest.TestCase):
             self.assertEqual(len(names), len(set(names)))
             env = dict(os.environ, LOCALAPPDATA=str(local))
             result = subprocess.run([sys.executable, str(launcher)], env=env, cwd=local, capture_output=True, text=True, check=True)
-            self.assertIn('stock found 0.7.4', result.stdout)
+            self.assertIn(f"stock found {(source / 'VERSION').read_text().strip()}", result.stdout)
             shutil.rmtree(runtime)
             result = subprocess.run([sys.executable, str(launcher)], env=env, cwd=local, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)

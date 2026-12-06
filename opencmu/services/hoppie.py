@@ -91,11 +91,13 @@ class Link:
         self.mode='demo'; self.status='STANDBY'; self.active=''; self.error=''; self.busy=False
         self.history=[]; self.actions=asyncio.Queue(); self.next_poll=None; self.last_request=0
         self.cpdlc_handler=None
+        self.config = {}
         self.config_error=False
         try:
             cfg=json.loads((self.root/'config.json').read_text(encoding='utf-8-sig'))
             self.mode=cfg.get('mode','demo')
             if self.mode not in ('demo','live'): raise ValueError()
+            self.config = cfg
         except FileNotFoundError: pass
         except (OSError, ValueError, AttributeError): self.config_error=True; self.mode='demo'
         try:

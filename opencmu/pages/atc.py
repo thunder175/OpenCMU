@@ -1,6 +1,4 @@
-"""Pegasus-inspired local ATC test pages, shared by all terminal adapters.
-Only non-operational, local test messages; no live CPDLC or FMS uplinks.
-"""
+"""Shared Pegasus-inspired ATC pages for flight simulation."""
 import re
 import textwrap
 from ..display.renderer import Frame
@@ -11,7 +9,7 @@ class ATCPages:
     def __init__(self, service: ATCService = None):
         self.service = service if service is not None else VirtualATC()
         self.screen = 'LOGON'
-        self.station = getattr(self.service,'peer','')
+        self.station = '' if getattr(self.service, 'manual_station', False) else getattr(self.service,'peer','')
         self.page = 0
         self.snapshot = []
         self.selected = None
@@ -70,10 +68,13 @@ class ATCPages:
         if not 1<=code<=12: return
         if s=='LOGON':
             if external:
-                if code==7 and svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight:
+                if code == 1 and svc.manual_station and not svc.session_id:
+                    self.station = c.transfer(self.station, lambda value: value == svc.peer, 8)
+                elif code==7 and svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight:
                     self.go('END VERIFY')
                 elif code==7 and not svc.locked:
-                    if svc.connect(self.station,c.fields['flight']): self.selected=None; c.notice='LOGON QUEUED'
+                    if not self.station: c.notice='ENTER TEST PEER AT 1L'
+                    elif svc.connect(self.station,c.fields['flight']): self.selected=None; c.notice='LOGON QUEUED'
                     else: c.notice=svc.error
                 elif code==8 and svc.state=='END RELAYED': self.go('PEER CLOSE VERIFY')
                 elif code==10 and svc.locked and not svc.inflight: self.go('TRIAL RESET')
@@ -205,13 +206,13 @@ class ATCPages:
         f.center(11,'KUSA LOGON PROBE' if getattr(svc,'kusa_trial',False) else 'LIVE SIM TRIAL' if external else 'OFFLINE PROTOCOL LAB' if lab else 'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY',1)
         if s=='LOGON' and external:
             f.heading('ATC LOGON/STATUS'); f.pair(1,' LOGON TO' if getattr(svc,'kusa_trial',False) else ' TEST PEER','SESSION ',1)
-            f.pair(2,self.station,'END>' if svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight else 'START>' if not svc.locked and not svc.session_id and svc.online else '')
+            f.pair(2,self.station or '[        ]','END>' if svc.state=='LOGON ACCEPTED' and svc.online and not svc.inflight else 'START>' if self.station and not svc.locked and not svc.session_id and svc.online else '')
             f.put(3,' FLT NO',size=1)
             f.pair(4,svc.flight or c.fields['flight'] or '[      ]','PEER CLOSED>' if svc.state=='END RELAYED' else '')
-            f.put(5,' CONNECT ACARS FIRST' if not svc.online else ' HOPPIE SIMULATION',size=1)
+            f.put(5,' CONNECT ACARS FIRST' if not svc.link_online else ' HOPPIE SIMULATION',size=1)
             f.pair(7,' SERVICE',svc.service_availability,size=1)
             if svc.locked and not svc.inflight: f.pair(8,'','RESET>')
-            f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.online else 'DOWN',svc.state)
+            f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
             f.pair(12,'<ATC INDEX')
         elif s=='TRIAL RESET':
             f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK REMOTE PEER FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
