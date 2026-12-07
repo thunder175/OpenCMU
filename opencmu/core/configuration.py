@@ -60,16 +60,20 @@ def settings_snapshot(root):
 
 
 def save_airline(root, previous, profile):
-    """Atomically save only airline fields, preserving unrelated configuration."""
+    save_settings_section(root, previous, 'airline', profile)
+
+
+def save_settings_section(root, previous, name, values):
+    """Atomically save a single section, preserving unrelated configuration."""
     import tempfile
 
     raw, settings = settings_snapshot(root)
     if raw != previous:
         raise ValueError('REOPEN CONFIG TO UPDATE')
-    airline = settings.get('airline', {})
-    if not isinstance(airline, dict):
-        raise ValueError('CHECK AIRLINE CONFIG')
-    settings['airline'] = {**airline, **profile}
+    section = settings.get(name, {})
+    if not isinstance(section, dict):
+        raise ValueError(f'CHECK {name.upper()} CONFIG')
+    settings[name] = {**section, **values}
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     temp = None

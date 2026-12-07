@@ -1,4 +1,4 @@
-# Installation — v0.8.6a repository baseline
+# Installation — v0.8.7a repository baseline
 
 ## Desktop quick start
 
@@ -208,3 +208,17 @@ No hardware setup change is needed for this milestone. The existing overlay, bri
 In standalone and Integrated Preview CONFIG, stage a profile with changed addresses and templates. Attempt an early SAVE, inspect every before/after review page, and confirm the final SAVE or cancel. Check active, staged, and restart-required indications. Verify an active link or locked ATC session blocks save. On restart confirm the Pagani default PGI prefix, PACLD loadsheet service and manually addressable dispatch. The prefix must leave the active flight callsign unchanged.
 
 Verify launch from a directory containing spaces and confirm that the extracted archive contains only Start_OpenCMU.bat as its desktop launcher. Exercise the startup selector and the offline reset with synthetic data. Physical acceptance of the new configuration pages remains pending. Follow the parked hardware procedures above without changing the Lua router, hardware mappings, or MobiFlight startup. External automatic handoffs remain deferred and independent peer interoperability still needs validation.
+
+### v0.8.7 weather acceptance
+
+1. Launch Development Lab, connect the synthetic link, and select a weather scenario in the desktop Development menu. Open D-ATIS, enter the airport at 1L and check source at 1R, report type at 2L, and age mode at 2R. Select SEND at 5R and review the inbox report and MSG indication.
+2. Check VATSIM priority and international fallback, separate arrival and departure reports, stale and unverified-age rejection, and manual historical review using a specific source. On no usable result, use 4R METAR and confirm that the METAR request is separate.
+3. Stage default weather preferences in CONFIG → FLT PLANNING → WEATHER. Review, save, and restart. Check that airline settings and unknown configuration keys survive. See the [provider contract and opt-in procedure](WEATHER_PROVIDERS.md) before using any live D-ATIS provider.
+4. On the physical CDU, repeat page navigation and message review in an offline approved setup, including return to native MENU and MSG behavior. Physical weather-page acceptance and independent live data validation remain outstanding.
+
+### v0.8.7a weather interoperability checks
+
+1. In Development Lab, request an arrival or departure report in the ambiguous VATSIM scenario. Verify that the unique matching direction resolves. In BOTH mode, choose STATIONS at 4R and select an arrival or departure identifier on the right. Check the airport, VATSIM source and type in the inbox. An undated bulletin remains usable with AGE UNVERIFIED.
+2. Change the airport, policy, report type or age mode after a lookup. The previous status and station choices should disappear. Repeat across a connection change. Check that METAR remains a separate request.
+3. In CONFIG → FLT PLANNING → WEATHER, check the age-unverified real-world option is OFF by default and open PROVIDERS at 4R. Verify the live states and saved atis.info opt-in count. The per-airport allowlist stays in private JSON. Save and restart to test the optional age mode with offline fixtures. Excessively old reports still require a named HISTORICAL request.
+4. Complete the physical CDU display, native MENU and MSG review under the approved offline setup. Hoppie selector behavior with real providers remains unverified.
