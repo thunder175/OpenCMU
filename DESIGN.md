@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.7a
+# OpenCMU design history through v0.8.7c
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -299,3 +299,16 @@ See [weather providers](docs/WEATHER_PROVIDERS.md) for the observed atis.info co
 A successful Hoppie ATIS response supplies a live VATSIM source. A missing date remains unknown issuance age. The weather manager can use applicable date-free VATSIM reports and labels the age explicitly. Real-world unknown age requires the saved opt-in and cannot override an excessive known age. Neither source reception, provider update nor retrieval time establishes issuance. Historical requests remain explicit.
 
 An airport query that produces directional identifiers can trigger one serialized request for the unique matching arrival or departure station. Other validated choices appear on the CDU. The displayed station list and last status are bound to the full request and the active connection epoch. A pilot station choice invokes only VATSIM. See [provider evidence](docs/WEATHER_PROVIDERS.md) for directional selector corroboration and remaining live uncertainties.
+
+
+### v0.8.7b weather interoperability
+
+Use an ATIS-only decoder at the Hoppie HTTP boundary. It validates response envelopes, separates an exact matching request echo, and preserves the original bulletin inside the framing. The ATIS provider distinguishes verified no data, a validated station list, malformed content, relay or transport error, and authentication failure. An airport lookup can follow verified no data with one request for each applicable directional selector, or resolve a uniquely identified direction in a station list. The existing Link queue, pacing and connection guard apply to each request. A selector used after no data is recorded separately when the relay has not confirmed the station identifier.
+
+Provider registration separates operator enablement from supported access. An airport-specific lookup determines whether a provider can return data. An empty result leaves coverage unknown unless the provider supplies evidence about its geographic coverage. A short bounded cache stores real-world report and availability results and the manager rechecks issue age at selection. Legacy airport lists confer no provider-level authorization. ATIS.info and ATIS.guru retain their access gates. The CDU exposes per-provider results, and optional bounded diagnostics capture redacted ATIS wire framing and normalized outcomes. See the [weather provider evidence and acceptance limits](docs/WEATHER_PROVIDERS.md).
+
+### v0.8.7c directional weather interoperability
+
+The initial one-direction bulletin seeds the result. The shared Hoppie worker requests only a missing direction applicable to the pilot's choice. A usable combined reply ends directional resolution. The limit remains one plain request and up to one request per direction, with the existing pacing and connection guard.
+
+Provider summaries and individual selector outcomes serve different purposes. An arrival report can remain usable when the departure request times out. The overall request shows PARTIAL ATIS and the selector outcomes retain both OK and TIMEOUT. The CDU shows those outcomes under ATIS SOURCES and retains them alongside the original bulletin in inbox history. The provider configuration page derives its live access labels from the staged preference and registered capability. Saving and restarting are still required to apply the preference.

@@ -1,5 +1,5 @@
 """Provider-independent weather data for flight simulation."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import re
 
@@ -15,6 +15,7 @@ MAX_STATIONS = 10
 @dataclass(frozen=True)
 class Station:
     ident: str
+    selector_only: bool = field(default=False, compare=False)
 
     def __post_init__(self):
         match = STATION_ID.fullmatch(self.ident)
@@ -113,6 +114,7 @@ class Report:
     synthetic: bool = False
     source_updated_at: str | None = None
     station: str = ''
+    selector: str = ''
 
     def age(self, now):
         if self.issued_at is None or self.issued_at > now:
@@ -122,7 +124,7 @@ class Report:
     def metadata(self, settings, *, historical=False):
         return {
             'product': self.product, 'provider': self.provider, 'airport': self.airport, 'type': self.kind,
-            'station': self.station, 'code': self.code, 'reported_time': self.reported_time, 'real_world': self.real_world,
+            'station': self.station, 'selector': self.selector, 'code': self.code, 'reported_time': self.reported_time, 'real_world': self.real_world,
             'issued_at': self.issued_at.isoformat() if self.issued_at else None,
             'received_at': self.received_at.isoformat() if self.received_at else None,
             'retrieved_at': self.retrieved_at.isoformat(), 'historical': historical,

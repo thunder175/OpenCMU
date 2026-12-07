@@ -30,7 +30,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ProtocolError('REDIRECT BLOCKED')
 
 
-def groups(text):
+def groups(text, *, separated=False):
     """Read balanced outer braces without dropping multiline or nested bodies."""
     result = []
     while text.strip():
@@ -42,13 +42,24 @@ def groups(text):
             if c == '{': depth += 1
             if c == '}': depth -= 1
             if depth == 0:
-                result.append(text[1:i]); text = text[i+1:]; break
+                result.append(text[1:i])
+                text = text[i+1:]
+                if separated and text.lstrip().startswith((',', ';', '|')):
+                    text = text.lstrip()[1:].lstrip()
+                    if not text.startswith('{'):
+                        raise ProtocolError('UNEXPECTED RESPONSE')
+                break
         else:
             raise ProtocolError('INCOMPLETE RESPONSE')
     return result
 
 
-def parse_response(raw, kind):
+def parse_response(raw, kind, *, packet='', weather_secret=''):
+    if kind == 'inforeq':
+        from .weather.wire import ATIS_PACKET, decode_reply
+        atis = ATIS_PACKET.fullmatch(packet)
+        if atis:
+            return decode_reply(raw, atis[1].upper(), groups, ProtocolError, secret=weather_secret)
     raw = raw.strip()
     if not re.match(r'^ok(?:\s|$|\{)',raw, re.I):
         if kind == 'inforeq' and re.search(r'invalid logon|authentication failed|not authorized', raw, re.I):
@@ -77,6 +88,14 @@ def http_exchange(code, callsign, kind, recipient='SERVER', packet=''):
     with opener.open(req,timeout=15) as res:
         body = res.read(262145)
         if len(body)>262144: raise ProtocolError('RESPONSE TOO LARGE')
+        charset = res.headers.get_content_charset() if kind == 'inforeq' and packet.lower().startswith('vatatis ') else None
+    if kind == 'inforeq' and packet.lower().startswith('vatatis '):
+        encoding = {'ascii':'ascii', 'iso-8859-1':'iso-8859-1', 'windows-1252':'cp1252'}.get(charset, 'utf-8-sig')
+        try:
+            raw = body.decode(encoding)
+        except UnicodeDecodeError:
+            raise ProtocolError('MALFORMED ATIS ENCODING') from None
+        return parse_response(raw, kind, packet=packet, weather_secret=code)
     return parse_response(body.decode('utf-8',errors='replace'),kind)
 
 
@@ -229,6 +248,8 @@ class Link:
                 for report in outcome.reports:
                     meta = report.metadata(weather.settings, historical=query.historical)
                     meta['attempts'] = dict(outcome.attempts)
+                    if outcome.selector_attempts:
+                        meta['selector_attempts'] = dict(outcome.selector_attempts)
                     self.record('RX', report.provider, 'INFO', report.text, save=False, weather=meta)
                 if outcome.reports:
                     self.save()

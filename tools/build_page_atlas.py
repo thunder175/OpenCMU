@@ -28,7 +28,7 @@ from opencmu.services.simbrief import normalize_ofp
 from opencmu.services.virtual_atc import VirtualATC
 from opencmu.services.weather.fixtures import FixtureWeather
 from opencmu.services.weather.manager import Outcome
-from opencmu.services.weather.models import Request, Station
+from opencmu.services.weather.models import Report, Request, Station
 
 ACARS_SCREENS = (set(MENUS) | {target for menu in MENUS.values() for _, target in menu.values()}
                 | FLIGHT_SCREENS | LOADSHEET_SCREENS
@@ -64,6 +64,7 @@ AOC_REFERENCES = {
     'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
     'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
     'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
+    'ATIS SOURCES': ('', 'Review provider outcomes, then use NEXT for the individual VATSIM selectors.'),
     'ATIS STATIONS': ('', 'OpenCMU station resolution, scoped to the exact pending weather request.'),
     'ATIS': ('39, 40', 'Airport 1L, source override 1R, report type 2L and send 5R. OpenCMU adds age-aware review and keeps single-report requests.'),
     'COMMS': ('41', 'Retains the existing recipient shortcuts. OpenCMU can add dispatch and sent history.'),
@@ -239,6 +240,9 @@ def build_pages():
                 pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WX PROVIDERS'))
+                session.key(2)
+                pages.append(capture(session, 'CONFIG', 'CONFIG WX PROVIDERS', 'staged provider'))
+                session.key(2)
                 session.key(6)
                 session.key(1)
                 session.key(11)
@@ -310,6 +314,22 @@ def build_pages():
         for status in ('ATIS PENDING', 'NO USABLE ATIS'):
             weather.outcome = Outcome(status)
             pages.append(capture(session, 'ACARS', 'ATIS', status.lower()))
+        weather.outcome = Outcome('NO USABLE ATIS', attempts=(('VATSIM', 'NO DATA'),
+                                                            ('ATIS.INFO', 'ACCESS UNVERIFIED'),
+                                                            ('ATIS.GURU', 'PROVIDER DISABLED')))
+        session.key(9)
+        pages.append(capture(session, 'ACARS', 'ATIS SOURCES', 'provider outcomes'))
+        session.key(6)
+        partial = Report('VATSIM', 'EGLL', 'ARRIVAL', 'EGLL ARRIVAL ATIS\nSIMULATION FIXTURE',
+                         FIXED_UTC, synthetic=True, station='EGLL_A_ATIS', selector='EGLL_A')
+        selector_attempts = (('EGLL', 'NO DATA'), ('EGLL_A', 'OK'), ('EGLL_D', 'TIMEOUT'))
+        weather.outcome = Outcome('PARTIAL ATIS', (partial,), attempts=(('VATSIM', 'PARTIAL ATIS'),),
+                                  selector_attempts=selector_attempts)
+        pages.append(capture(session, 'ACARS', 'ATIS', 'partial arrival bulletin'))
+        session.key(9)
+        session.key(29)
+        pages.append(capture(session, 'ACARS', 'ATIS SOURCES', 'selector outcomes'))
+        session.key(6)
         weather.outcome = Outcome('SELECT VATSIM STATION',
                                   stations=(Station('EGLL_A'), Station('EGLL_D')))
         session.key(10)
@@ -321,6 +341,11 @@ def build_pages():
         link.record('RX', report.provider, 'INFO', report.text, weather=report.metadata(weather.settings))
         c.open_message(link.history[-1])
         pages.append(capture(session, 'ACARS', 'DETAIL', 'international ATIS'))
+        meta = partial.metadata(weather.settings)
+        meta['selector_attempts'] = dict(selector_attempts)
+        link.record('RX', partial.provider, 'INFO', partial.text, weather=meta)
+        c.open_message(link.history[-1])
+        pages.append(capture(session, 'ACARS', 'DETAIL', 'partial ATIS selector outcomes'))
         weather.reset()
         weather.cache.clear()
         edition.reviewed = True

@@ -7,7 +7,9 @@ from ..services.airline import AirlineProfile, Loadsheet
 from ..pages.system import SYSTEM_MENU
 from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
-from ..services.weather.datis import AtisInfo, atis_info_coverage
+from ..services.weather.datis import AtisInfo
+from ..services.weather.diagnostics import diagnostics_for
+from ..services.weather.providers import provider_choices
 from ..services.weather.fixtures import FixtureWeather
 from ..services.weather.hoppie import HoppieATIS
 from ..services.weather.manager import Weather
@@ -26,13 +28,14 @@ class Session:
             weather_settings = self.settings.get('weather')
             external = self.link.mode == 'live' if external_weather is None else external_weather
             clock = utcnow
+            trace = diagnostics_for(root, weather_settings)
             if not external:
                 fixture = weather_fixture or FixtureWeather()
                 providers, clock = fixture.providers(), fixture.clock
             else:
-                providers = (HoppieATIS(self.link.request),
-                             AtisInfo(atis_info_coverage(weather_settings), root))
-            self.link.weather = Weather(Settings.load(weather_settings), providers, clock=clock, live=external)
+                providers = (HoppieATIS(self.link.request, diagnostics=trace), AtisInfo(root))
+            self.link.weather = Weather(Settings.load(weather_settings), providers, clock=clock, live=external,
+                                        choices=provider_choices(weather_settings) if external else None, diagnostics=trace)
         self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 
