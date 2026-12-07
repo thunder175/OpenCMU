@@ -21,6 +21,8 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.7a | Weather provider interoperability and usability corrections |
 | v0.8.7b | Correct Hoppie ATIS framing and directional fallback, replace static coverage with provider-level configuration, and capture redacted acceptance diagnostics |
 | v0.8.7c | Complete one-direction Hoppie replies and preserve selector-level outcomes through partial failures |
+| v0.8.7d | Correct ACARS INFO envelopes. KIAD and KRDU live simulation retests passed |
+| v0.8.7e | Normalize compact directional ATIS headings and confirm split bulletin inbox delivery |
 | v0.8.8 | Integrate accepted weather behavior into the separate aircraft presentation architecture |
 | v0.9 | Telemetry, automated OOOI, dedicated CDU profile and additional hardware |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |

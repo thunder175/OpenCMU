@@ -1,4 +1,10 @@
 # Changelog
+## 0.8.7e alpha — directional ATIS header compatibility
+
+- Accept compact arrival and departure headings with an exact ICAO match or an exact three-letter suffix of a K-prefixed ICAO identifier. Check the reported direction against the requested selector.
+- Preserve the original heading and bulletin, information code, dayless UTC time and selector. Valid arrival and departure responses appear as separate ACARS inbox records.
+- Record the December 7, 2026 live v0.8.7d envelope acceptance for KIAD and KRDU and the KCLT directional normalization failure that prompted this patch.
+
 ## 0.8.7d alpha — Hoppie ATIS envelope extraction
 
 - Extract ATIS bulletins and multiline no-data notices from the `ok {acars info {…}}` reply envelope. Preserve the existing response correlation and bulletin classification rules.
