@@ -23,7 +23,8 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.7c | Complete one-direction Hoppie replies and preserve selector-level outcomes through partial failures |
 | v0.8.7d | Correct ACARS INFO envelopes. KIAD and KRDU live simulation retests passed |
 | v0.8.7e | Normalize compact directional ATIS headings and confirm split bulletin inbox delivery |
-| v0.8.7f | Final weather feature milestone. Accept general ATIS for either preference, simplify the request and review flow, and track physical acceptance |
+| v0.8.7f | Accept general ATIS for either preference and move provider outcomes into diagnostics |
+| v0.8.7g | Final weather cleanup. Use three source categories and two direction preferences, decode surface weather envelopes and freeze weather development after acceptance |
 | v0.8.8 | Carry the stabilized weather behavior into the separate aircraft presentation architecture |
 | v0.9 | Telemetry, automated OOOI, dedicated CDU profile and additional hardware |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |

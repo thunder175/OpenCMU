@@ -63,7 +63,7 @@ def save_airline(root, previous, profile):
     save_settings_section(root, previous, 'airline', profile)
 
 
-def save_settings_section(root, previous, name, values):
+def save_settings_section(root, previous, name, values, *, remove=()):
     """Atomically save a single section, preserving unrelated configuration."""
     import tempfile
 
@@ -73,7 +73,7 @@ def save_settings_section(root, previous, name, values):
     section = settings.get(name, {})
     if not isinstance(section, dict):
         raise ValueError(f'CHECK {name.upper()} CONFIG')
-    settings[name] = {**section, **values}
+    settings[name] = {**{key: value for key, value in section.items() if key not in remove}, **values}
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     temp = None

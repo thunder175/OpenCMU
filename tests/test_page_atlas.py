@@ -58,8 +58,12 @@ class PageAtlasTests(unittest.TestCase):
         self.assertEqual(atis[3].strip(), 'D-ATIS TYPE')
         self.assertEqual(atis[4].strip(), '<DEP')
         self.assertEqual(atis[6].strip(), 'SINGLE REPORT')
-        latest = next(page for page in self.pages if page.state == 'latest ATIS available')
-        self.assertTrue(text_rows(latest.cells)[4].endswith('LATEST ATIS>'))
+        for product in ('metar', 'taf'):
+            review = next(page for page in self.pages if page.state == product + ' bulletin')
+            rows = text_rows(review.cells)
+            self.assertIn(product.upper(), rows[1])
+            self.assertNotIn('SERVER', '\n'.join(rows))
+
 
     def test_renderer_has_no_cropped_or_overwritten_layout_text(self):
         for page in self.pages:

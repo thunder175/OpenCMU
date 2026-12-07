@@ -17,7 +17,8 @@ from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
-from ..pages.weather import ATIS_STATIONS, AtisPage, weather_metadata, weather_review
+from ..pages.weather import ATIS_STATIONS, AtisPage
+from ..services.weather.models import bulletin_product
 
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None):
@@ -91,21 +92,27 @@ class CDU:
 
     def message_pages(self):
         if not self.selected: return [['NO MESSAGE']]
-        meta = weather_metadata(self.selected)
-        lines = weather_review(meta) if meta else []
-        for line in self.selected['body'].replace('@','\n').splitlines():
+        weather = self.weather_category(self.selected)
+        body = self.selected['body'] if weather else self.selected['body'].replace('@', '\n')
+        lines = []
+        for line in body.splitlines():
             line=''.join(c if 32<=ord(c)<127 else '?' for c in line)
             lines.extend(textwrap.wrap(line,COLS,replace_whitespace=False) or [''])
-        return [lines[i:i+8] for i in range(0,len(lines),8)] or [['']]
+        lines_per_page = 9 if weather else 8
+        return [lines[i:i+lines_per_page] for i in range(0, len(lines), lines_per_page)] or [['']]
+
+    @staticmethod
+    def weather_category(message):
+        if message.get('kind', '').upper() != 'INFO':
+            return ''
+        meta = message.get('weather')
+        product = meta.get('product') if isinstance(meta, dict) else bulletin_product(message.get('body', ''))
+        return 'D-ATIS' if product == 'ATIS' else product if product in ('METAR', 'TAF') else ''
 
     def category(self,m):
-        k=m.get('kind','').upper(); b=m.get('body','').upper()
+        k=m.get('kind','').upper()
         if k=='INFO':
-            if weather_metadata(m): return 'D-ATIS'
-            if 'TAF' in b[:50] or re.search(r'\b\d{4}/\d{4}\b',b): return 'WX TAF'
-            if 'ATIS' in b[:60]: return 'D-ATIS'
-            if 'METAR' in b[:50] or re.search(r'\b\d{6}Z\b',b): return 'WX MET'
-            return 'WX INFO'
+            return self.weather_category(m) or 'WX INFO'
         return 'CPDLC' if k=='CPDLC' else 'TELEX' if k=='TELEX' else k[:9] or 'MSG'
 
     def transfer(self,old,validator=None,limit=24):
@@ -206,11 +213,6 @@ class CDU:
             return
         if s == 'COMMS' and code == 7 and 'DISPATCH' in self.drafts:
             self.go('DISPATCH')
-            return
-        if s == 'WEATHER' and code == 8:
-            latest = self.atis.latest(self)
-            if latest:
-                self.open_message(latest)
             return
         if s in PAC_SCREENS:
             self.pac_pages.key(self, code)
@@ -391,8 +393,6 @@ class CDU:
                 pair(2*i,'<'+l[0] if l else '',r[0]+'>' if r else '')
             if s == 'PREFLIGHT' and getattr(self.link, 'loadsheet', None):
                 put(8, '<LOADSHEET')
-            if s == 'WEATHER' and self.atis.latest(self):
-                pair(4, '', 'LATEST ATIS>')
             if s == 'COMMS' and 'DISPATCH' in self.drafts:
                 pair(2, '<IN RANGE', 'DISPATCH>')
         elif s=='INIT':
@@ -454,21 +454,18 @@ class CDU:
         elif s=='DETAIL':
             pages=self.message_pages(); heading(TITLES[s],f'{self.detail+1}/{len(pages)}')
             m = self.selected
+            body_row = 3
             if m:
                 stamp = str(m.get('utc') or '')[:6]
                 if re.fullmatch(r'\d{4}Z', stamp):
                     stamp = f'{stamp[:2]}:{stamp[2:]}'
                 review_state = 'VIEWED' if self.reviewed else 'OPEN'
-                meta = weather_metadata(m)
-                if meta:
-                    airport = str(meta.get('airport', ''))[:4]
-                    provider = str(meta.get('provider', ''))[:9]
-                    label(1, f'{airport} {provider}', review_state)
-                    pair(2, str(meta.get('station', ''))[:11], str(meta.get('type', ''))[:11])
+                label(1, f'{stamp} {self.category(m)}', review_state)
+                if self.weather_category(m):
+                    body_row = 2
                 else:
-                    label(1, f'{stamp} {self.category(m)}', review_state)
                     put(2, m.get('peer', ''))
-            for i,line in enumerate(pages[self.detail],3): put(i,line)
+            for i,line in enumerate(pages[self.detail],body_row): put(i,line)
         elif s=='LOGON':
             label(1,' FLT'); pair(2,val('flight',8)); label(3,' ATS UNIT'); pair(4,val('station',4)); center(8,'CPDLC NOT AVAILABLE',1)
         elif s=='FLIGHT LOG':

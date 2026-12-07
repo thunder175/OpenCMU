@@ -4,13 +4,29 @@ from datetime import datetime, timezone
 import re
 
 AIRPORT = re.compile(r'[A-Z]{4}')
-POLICIES = ('AUTO', 'VATSIM ONLY', 'REAL WORLD', 'ATIS.INFO', 'ATIS.GURU')
-NAMED_POLICIES = ('VATSIM ONLY', 'ATIS.INFO', 'ATIS.GURU')
-TYPES = ('DEPARTURE', 'ARRIVAL', 'BOTH')
+POLICIES = ('AUTO', 'VATSIM', 'REAL')
+TYPES = ('DEPARTURE', 'ARRIVAL')
+TYPE_LABELS = {'DEPARTURE': 'DEP', 'ARRIVAL': 'ARR'}
+LEGACY_POLICIES = {'VATSIM ONLY': 'VATSIM', 'REAL WORLD': 'REAL', 'ATIS.INFO': 'REAL',
+                   'ATIS.GURU': 'REAL', 'FAA D-ATIS ONLY': 'REAL'}
+OBSOLETE_SETTINGS = ('historical', 'age_mode', 'warning_minutes', 'max_auto_minutes',
+                     'allow_age_unverified_real_weather')
 KINDS = ('ARRIVAL', 'DEPARTURE', 'COMBINED', 'UNSPECIFIED')
 MAX_TEXT = 16000
 STATION_ID = re.compile(r'([A-Z]{4})_(?:([AD])(?:_ATIS)?|ATIS)')
 MAX_STATIONS = 10
+
+
+def bulletin_product(text):
+    """Recognize legacy INFO records that predate explicit weather metadata."""
+    heading = ' '.join(text[:100].upper().split())
+    if re.match(r'^(?:TAF\b|[A-Z]{4} (?:\d{6}Z )?\d{4}/\d{4}\b)', heading):
+        return 'TAF'
+    if re.match(r'^(?:METAR\b|SPECI\b|[A-Z]{4} \d{6}Z\b)', heading):
+        return 'METAR'
+    if re.match(r'^(?:[A-Z]{3,4} )?(?:(?:ARRIVAL|DEPARTURE|ARR|DEP|COMBINED) )?(?:D-)?ATIS\b', heading):
+        return 'ATIS'
+    return ''
 
 
 @dataclass(frozen=True)
@@ -65,24 +81,18 @@ class Settings:
     policy: str = 'AUTO'
     report_type: str = 'DEPARTURE'
     real_world_fallback: bool = True
-    warning_minutes: int = 60
-    max_auto_minutes: int = 120
-    allow_age_unverified_real_weather: bool = False
 
     @classmethod
     def load(cls, values):
         if not isinstance(values, dict):
             return cls()
-        policy = values.get('policy')
-        if policy == 'FAA D-ATIS ONLY':
-            policy = 'ATIS.INFO'
-        report_type = values.get('report_type')
+        policy = str(values.get('policy', '')).strip().upper()
+        policy = LEGACY_POLICIES.get(policy, policy)
+        report_type = str(values.get('report_type', '')).strip().upper()
+        report_type = {'DEP': 'DEPARTURE', 'ARR': 'ARRIVAL'}.get(report_type, report_type)
         fallback = values.get('real_world_fallback')
-        warn, limit = values.get('warning_minutes'), values.get('max_auto_minutes')
-        valid = type(warn) is int and type(limit) is int and 0 < warn <= limit <= 1440
         return cls(policy if policy in POLICIES else 'AUTO', report_type if report_type in TYPES else 'DEPARTURE',
-                   fallback if type(fallback) is bool else True, warn if valid else 60, limit if valid else 120,
-                   values.get('allow_age_unverified_real_weather') is True)
+                   fallback if type(fallback) is bool else True)
 
 
 @dataclass(frozen=True)
@@ -90,7 +100,6 @@ class Request:
     airport: str
     policy: str
     report_type: str
-    historical: bool = False
 
     def __post_init__(self):
         if not isinstance(self.airport, str) or not AIRPORT.fullmatch(self.airport):
@@ -122,15 +131,15 @@ class Report:
             return None
         return (now - self.issued_at).total_seconds() / 60
 
-    def metadata(self, settings, *, historical=False):
+    def metadata(self):
         return {
             'product': self.product, 'provider': self.provider, 'airport': self.airport, 'type': self.kind,
             'station': self.station, 'selector': self.selector, 'code': self.code, 'reported_time': self.reported_time, 'real_world': self.real_world,
             'issued_at': self.issued_at.isoformat() if self.issued_at else None,
             'received_at': self.received_at.isoformat() if self.received_at else None,
-            'retrieved_at': self.retrieved_at.isoformat(), 'historical': historical,
+            'retrieved_at': self.retrieved_at.isoformat(),
             'source_updated_at': self.source_updated_at,
-            'synthetic': self.synthetic, 'warning_minutes': settings.warning_minutes, 'max_auto_minutes': settings.max_auto_minutes,
+            'synthetic': self.synthetic,
         }
 
 

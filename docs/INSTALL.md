@@ -1,4 +1,4 @@
-# Installation — v0.8.7f repository baseline
+# Installation — v0.8.7g repository baseline
 
 ## Desktop quick start
 
@@ -209,33 +209,15 @@ In standalone and Integrated Preview CONFIG, stage a profile with changed addres
 
 Verify launch from a directory containing spaces and confirm that the extracted archive contains only Start_OpenCMU.bat as its desktop launcher. Exercise the startup selector and the offline reset with synthetic data. Physical acceptance of the new configuration pages remains pending. Follow the parked hardware procedures above without changing the Lua router, hardware mappings, or MobiFlight startup. External automatic handoffs remain deferred and independent peer interoperability still needs validation.
 
-### v0.8.7 weather acceptance
+### v0.8.7g weather acceptance
 
-1. Launch Development Lab, connect the synthetic link, and select a weather scenario in the desktop Development menu. Open D-ATIS, enter the airport at 1L, select the source at 1R and cycle DEP, ARR or BOTH at 2L. A named source offers HISTORY at 2R. Select SEND at 5R and review the inbox report and MSG indication. Return to WEATHER and use LATEST ATIS at 2R to reopen the bulletin.
-2. Check VATSIM priority and international fallback, separate arrival and departure reports, stale and unverified-age rejection, and manual historical review using a specific source. On no usable result, check the scratchpad and return to WEATHER for the dedicated METAR request at 1L.
-3. Stage default weather preferences in CONFIG → FLT PLANNING → WEATHER. Review, save, and restart. Check that airline settings and unknown configuration keys survive. See the [provider access evidence and configuration](WEATHER_PROVIDERS.md) before using any live D-ATIS provider.
-4. On the physical CDU, repeat page navigation and message review in an offline approved setup, including return to native MENU and MSG behavior. Physical weather-page acceptance and independent live data validation remain outstanding.
+1. In Development Lab, open D-ATIS from WEATHER. Enter the airport at 1L, cycle AUTO, VATSIM and REAL at 1R, select DEP or ARR at 2L and send at 5R. Inspect the scratchpad status. Read the report through RCVD MSGS or MSG when shown.
+2. Exercise the unavailable and ambiguous fixtures. STATIONS appears at 4R only when a pilot choice is required. Use CONFIG → DIAGNOSTICS → ATIS RESULTS and NEXT to inspect provider and selector outcomes. Use WEATHER 1L for a separate METAR request.
+3. On an existing installation, confirm saved BOTH is read as DEP and old provider-specific source preferences are read as REAL. Save a weather preference in CONFIG → FLT PLANNING → WEATHER to persist the migrated values and remove obsolete age and history keys. Provider flags stay in the private backend JSON. [Weather configuration reference](WEATHER_PROVIDERS.md)
+4. In an approved live simulation retest, request KIND with DEP and ARR while general ATIS is available. Verify one selector per lookup and the original classification in retained metadata. At KCLT, send separate requests for DEP and ARR and verify at most two selectors per request. Verify KIAD no-data feedback and KRDU general retrieval when the corresponding conditions apply.
+5. Request METAR and TAF and review their inbox records. Check the METAR, TAF and D-ATIS labels, UTC receipt time, punctuation, remarks, pagination, viewed status and MSG. The bulletin starts after the receipt and product line.
+6. On the physical captain CDU, confirm weather request controls, inbox navigation, MSG and native MENU/FMC return. Record the simulator, aircraft, CDU and OpenCMU revisions. Retest bridge fallback and recovery using the hardware procedures above.
 
-### v0.8.7a weather interoperability checks
+For diagnostic capture, set `"diagnostics": true` inside the private `"weather"` object in `config.json` and restart. SoftCDU and MobiFlight write `weather-diagnostics.jsonl` in the active settings directory. It rotates at 128 KiB with one backup. See the [weather diagnostic reference](WEATHER_PROVIDERS.md).
 
-1. In Development Lab, select the ambiguous VATSIM scenario, set VATSIM ONLY and request BOTH. Use STATIONS at 4R to review the unresolved choices. Select the unqualified station and check the airport, VATSIM source, type and AGE UNVERIFIED indication in the inbox.
-2. Change the airport, policy, report type or age mode after a lookup. The previous status and station choices should disappear. Repeat across a connection change. Check that METAR remains a separate request.
-3. In CONFIG → FLT PLANNING → WEATHER, check the age-unverified real-world option is OFF by default and open PROVIDERS at 4R. Review the staged provider flags and effective availability. Older atis.info airport lists are ignored and grant no provider-level authorization. Save and restart to test the optional age mode with offline fixtures. Excessively old reports still require a named HISTORICAL request.
-4. Complete the physical CDU display, native MENU and MSG review under the approved offline setup. Hoppie selector behavior with real providers remains unverified.
-
-
-### v0.8.7c weather acceptance and diagnostics
-
-1. In the shared CDU CONFIG, open FLT PLANNING → WEATHER → PROVIDERS at 4R. Left LSKs stage enablement. Check that an off preference shows DISABLED and that staging ATIS.info or ATIS.guru on shows ACCESS UNVERIFIED. Return to WEATHER, choose VERIFY, check the flags and select SAVE. Restart to apply.
-2. For an approved live Hoppie simulation retest, start with VATSIM ONLY and CURRENT. Request an airport without a VATSIM report and check the scratchpad. In CONFIG → DIAGNOSTICS, open ATIS RESULTS at 4R and use NEXT for the plain and directional selector outcomes. At an airport with arrival and departure ATIS, check ARRIVAL, DEPARTURE and BOTH. If the initial reply covers one direction, check that only the applicable missing selector appears. If one bulletin is unavailable, verify that the available bulletin remains in the inbox with both selector outcomes. Use the same airports from the reported test if their conditions still apply.
-3. Check AUTO, then REAL WORLD. Confirm a usable VATSIM report keeps priority and that disabled or access-unverified real-world sources appear under SOURCES. If no usable ATIS exists, use the separate METAR action.
-4. To collect response framing, close OpenCMU, set `"diagnostics": true` in the `"weather"` object of the private `config.json`, and restart. SoftCDU and MobiFlight both write `weather-diagnostics.jsonl` in their active OpenCMU settings directory. The file rotates at 128 KiB and keeps one `.1` backup. Capture the UTC lookup time and corresponding trace for support. Review the redacted diagnostic files before sharing. Remove the key or set it to false and restart to disable logging. See [weather provider diagnostics](WEATHER_PROVIDERS.md).
-5. On the physical CDU, confirm the updated weather pages, the shared MSG indication and the return to native MENU and FMC using the validated hardware setup. Weather interoperability and physical acceptance of the new pages remain pending.
-
-### v0.8.7e live results and v0.8.7f acceptance
-
-The December 7, 2026 v0.8.7e live tests passed bounded KIAD no-data fallback, KRDU general ATIS retrieval and separate KCLT arrival and departure retrieval, normalization and inbox delivery. KIND returned a valid UNSPECIFIED bulletin that the DEPARTURE selection discarded. The v0.8.7f acceptance items below are pending. [Detailed results](WEATHER_PROVIDERS.md)
-
-1. In an approved live Hoppie simulation retest, request KIND with DEP and then ARR while its general ATIS is available. Use CONFIG → DIAGNOSTICS → ATIS RESULTS and NEXT to check that each lookup issued just the plain airport selector. Verify that each bulletin appears in the inbox with its actual classification. Repeat the KIAD, KRDU and KCLT cases when the same station conditions apply.
-2. On the physical captain CDU, check WX SOURCE, the DEP, ARR and BOTH prompts, SEND, scratchpad status and return navigation. Verify that STATIONS appears when the lookup needs a pilot choice. Confirm that an unread bulletin lights MSG, that reading one of two split reports keeps MSG active, and that LATEST ATIS opens the newest report for the current flight. Check that both reports remain accessible in ACARS history after review.
-3. On the physical installation, return to native MENU and FMC after weather review. Exercise bridge fallback and recovery using the established hardware acceptance procedures. Record the simulator, aircraft, CDU and OpenCMU revisions with the results.
+December 7, 2026 v0.8.7e live simulation testing confirmed KIAD bounded no-data handling, KRDU general ATIS and independent KCLT arrivals and departures. KIND's general bulletin was rejected under DEP during v0.8.7e selection. Live v0.8.7f testing also exposed a METAR ACARS INFO wrapper in the inbox. The v0.8.7g live retest and physical acceptance are pending.

@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.7f
+# OpenCMU design history through v0.8.7g
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -320,3 +320,10 @@ For a directional preference, the manager prefers a usable report of that direct
 The request page shows DEP, ARR and the OpenCMU BOTH option at 2L. Durable freshness policy remains in WEATHER CONFIG. When the pilot selects a named source, the request page offers a temporary historical lookup. The WEATHER menu reopens the latest D-ATIS for the current flight through the existing ACARS review. This closes the weather feature-development milestone before the v0.8.8 presentation work.
 
 The D-ATIS request page shows the lookup status and errors in the scratchpad. It offers STATIONS only when the active request requires a pilot selection. CONFIG → DIAGNOSTICS reads the last lookup in the current connection and shows its provider summary and selector outcomes. WEATHER opens the separate METAR request page.
+
+
+### v0.8.7g weather scope reduction
+
+Use three source categories and two direction preferences. A usable common bulletin completes the lookup. A no-data or opposite-direction reply can trigger one preferred-direction query. The real-world provider capability gate and fixed freshness checks run before selection.
+
+The shared weather decoder removes Hoppie framing before saving METAR, TAF and D-ATIS in ACARS history. Review renders the raw bulletin with receipt time, product and review status. Transport and provenance metadata remain stored separately. This is the final weather feature milestone before v0.8.8.
