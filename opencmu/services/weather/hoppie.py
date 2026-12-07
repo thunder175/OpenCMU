@@ -18,6 +18,8 @@ CODES = frozenset((
 ).split())
 AIRPORT_HEAD = re.compile(r'^(?:(?P<airport>[A-Z]{4}) )?'
                           r'(?:(?P<kind>ARRIVAL|DEPARTURE|ARR|DEP|COMBINED) )?(?:D-)?ATIS\b[ .:/-]*')
+DIRECTIONAL_HEAD = re.compile(r'^(?P<airport>[A-Z]{3,4}) (?P<kind>ARRIVAL|DEPARTURE|ARR|DEP) '
+                              r'(?=INFO(?:RMATION)?\b)')
 NAMED_HEAD = re.compile(r'^THIS IS [A-Z0-9 -]{2,48}? (?:AIRPORT )?'
                         r'(?:(?P<kind>ARRIVAL|DEPARTURE|ARR|DEP|COMBINED) )?'
                         r'(?:ATIS )?(?=INFO(?:RMATION)?\b)')
@@ -66,14 +68,15 @@ def parsed_report(text, airport, retrieved, selected=None):
     if explicit and (explicit.airport != airport or (selected and explicit != selected)):
         return Result('MALFORMED')
     bulletin = station_head if explicit else flat
-    heading = (AIRPORT_HEAD.match(bulletin) or NAMED_HEAD.match(bulletin)
+    heading = (AIRPORT_HEAD.match(bulletin) or DIRECTIONAL_HEAD.match(bulletin) or NAMED_HEAD.match(bulletin)
                or TYPED_HEAD.match(bulletin) or NAMED_ATIS.match(bulletin))
     if not (heading or station_head):
         return Result('MALFORMED')
     fields = heading.groupdict() if heading else {}
     named_icao = re.match(r'^THIS IS ([A-Z]{4}) (?:ATIS )?INFO(?:RMATION)?\b', bulletin)
     explicit_airport = fields.get('airport') or (named_icao[1] if named_icao else None)
-    if explicit_airport and explicit_airport != airport:
+    # Accept a three-letter heading only for an exact K-prefixed ICAO suffix.
+    if explicit_airport and airport not in (explicit_airport, 'K' + explicit_airport):
         return Result('MALFORMED')
     tail = bulletin[heading.end():] if heading else bulletin
     code_match = CODE.match(tail)

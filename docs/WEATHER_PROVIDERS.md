@@ -14,13 +14,21 @@ The Cloud proxy denied direct reads of the Hoppie documentation, the VATSIM foru
 
 The KIAD Hoppie message log supplied the no-data wording. The KCLT report identified two online directional stations. Neither included the HTTP response bytes. The old generic decoder removed only the outermost braces and passed request echoes and nested fields to the bulletin parser. The new offline fixtures reproduce how these shapes can hide a no-data notice. Live acceptance is needed to establish which framing the relay actually returned.
 
-The v0.8.7c live diagnostics captured balanced `ok {… info {…}}` replies containing a multiline KIAD no-data notice and an ordinary KRDU ATIS header. The inner prefix was masked. An offline reproduction with `acars info` in that position produced the same MALFORMED result after framing succeeded. v0.8.7d recognizes that specific prefix and retains the ACARS marker in redacted shapes. The exact live prefix and the correction still need a live retest.
+The v0.8.7c live diagnostics captured balanced `ok {… info {…}}` replies containing a multiline KIAD no-data notice and an ordinary KRDU ATIS header. An offline reproduction with `acars info` in that position returned MALFORMED after framing succeeded. v0.8.7d recognizes that prefix and retains the ACARS marker in redacted shapes.
+
+The operator's December 7, 2026 live Hoppie simulation retest confirmed the v0.8.7d envelope correction.
+
+- **KIAD.** The airport, arrival and departure selectors all returned NO DATA. Bounded directional fallback completed as expected.
+- **KRDU.** The bulletin reached the ACARS inbox and activated MSG. It retained source provenance, the information identifier and the dayless UTC time. Its type remained UNSPECIFIED.
+- **KCLT.** The airport selector returned NO DATA. Both directional selectors retrieved bulletins, but the compact `CLT ARR INFO H 1752Z.` and `CLT DEP INFO U 1752Z.` headings failed normalization. v0.8.7e covers these forms with synthetic tests. Live KCLT acceptance of the new parser is pending.
 
 - [Hoppie technical documentation](https://www.hoppie.nl/acars/system/tech.html) · [VATSIM Flight Sim Messenger discussion](https://forum.vatsim.net/t/flight-sim-messenger-fsm-web-based-acars-client/6362?page=2) · [VATSIM Italy relay implementation](https://github.com/vatsim-italy/cpdlc-proxy/blob/64cf4c3c2bd2c3432011770e2552410e990c5b4b/hoppie.go) · [EasyCPDLC relay implementation](https://github.com/fresH229a/EasyCPDLC-Modernized/blob/6e6d141086cde345717d5c862be77b5cbcd43597/EasyCPDLC/MainForm.cs#L29361-L29415)
 - [atis.info API reference](https://atis.info/api) · [LocalTC atis.info and ATIS.guru client at f9429b8](https://github.com/duckiest428/LocalTC/blob/f9429b87ea572894f6840225cd00166d2f8ba33c/src/localtc/metar_data.py#L91-L171) · [vATIS-Sync observed JSON schema and coverage](https://github.com/hattoriganso/vATIS-Sync/blob/252b9d6ae6f141a5b8b03822b02a9baaac6b5706/tests/VatisSync.Tests/Fixtures/atis-info-all-2026-11-29.json)
 - [ATIS.guru home](https://atis.guru/) · [Statistics](https://atis.guru/stats) · [EGLL airport page](https://atis.guru/atis/EGLL)
 
 ## VATSIM station resolution
+
+Directional bulletin headings accept ARR INFO, DEP INFO, ARRIVAL INFORMATION and DEPARTURE INFORMATION with a matching airport identifier. A three-letter identifier is accepted only when adding the prefix K reconstructs the requested ICAO identifier exactly. Four-letter headings must match the requested ICAO identifier exactly. Explicit arrival or departure must agree with the requested direction. The raw bulletin retains the original header and punctuation. The request selector remains separate from an actual station identifier.
 
 OpenCMU starts with the plain airport lookup. A verified no-data reply can trigger one `ICAO_A` request for ARRIVAL, one `ICAO_D` request for DEPARTURE, or both for BOTH. If the plain reply covers one direction, BOTH requests the missing direction and a single-direction request only follows up if the reply covers the opposite direction. A usable combined reply satisfies the request without another lookup. A valid station list can trigger the supported selector for a unique matching direction. Accepted list identifiers are ICAO_A or ICAO_A_ATIS, ICAO_D or ICAO_D_ATIS, and the unqualified ICAO_ATIS. The parser validates all listed identifiers against the requested airport. It separates a requested selector from an actual station when the latter has not been established.
 

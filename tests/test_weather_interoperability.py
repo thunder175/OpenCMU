@@ -15,7 +15,7 @@ from opencmu.pages.weather import weather_review
 from opencmu.services.hoppie import Link, ProtocolError, http_exchange, parse_response
 from opencmu.services.weather.datis import AtisInfo
 from opencmu.services.weather.diagnostics import WeatherDiagnostics
-from opencmu.services.weather.hoppie import HoppieATIS
+from opencmu.services.weather.hoppie import HoppieATIS, parsed_report
 from opencmu.services.weather.providers import Registration, provider_choices
 from opencmu.services.weather.manager import Weather
 from opencmu.services.weather.models import Report, Request, Result, Settings, Station
@@ -28,6 +28,8 @@ DEPARTURE = 'ok {THIS IS HEATHROW DEPARTURE INFORMATION BRAVO\nSYNTHETIC DEPARTU
 COMBINED = 'ok {EGLL COMBINED ATIS INFORMATION A\nSYNTHETIC COMBINED BULLETIN}'
 KRDU_BULLETIN = 'KRDU ATIS INFO V 1751Z\nWIND 240 AT 8 KNOTS'
 KRDU_ACARS = f'ok {{acars info {{{KRDU_BULLETIN}}}}}'
+KCLT_ARRIVAL = 'CLT ARR INFO H 1752Z.\nWIND 230 AT 9 KNOTS. VISIBILITY 10.'
+KCLT_DEPARTURE = 'CLT DEP INFO U 1752Z.\nDEPARTURES RUNWAY 18L. ALTIMETER 3010.'
 
 
 class OfflineRelay:
@@ -70,6 +72,45 @@ class InteropTests(IsolatedAsyncioTestCase):
         relay = OfflineRelay(replies)
         adapter = HoppieATIS(relay.request, clock=lambda: NOW)
         return Weather(settings, (adapter, *providers), clock=lambda: NOW), relay
+
+    def test_directional_headers_preserve_identity_and_dayless_time(self):
+        for prefix, header, expected_type, code, suffix in (
+            ('CLT', 'ARR INFO', 'ARRIVAL', 'H', 'A'),
+            ('CLT', 'DEP INFO', 'DEPARTURE', 'U', 'D'),
+            ('KCLT', 'ARR INFO', 'ARRIVAL', 'H', 'A'),
+            ('KCLT', 'DEP INFO', 'DEPARTURE', 'U', 'D'),
+            ('CLT', 'ARRIVAL INFORMATION', 'ARRIVAL', 'H', 'A'),
+            ('CLT', 'DEPARTURE INFORMATION', 'DEPARTURE', 'U', 'D'),
+            ('KCLT', 'ARRIVAL INFORMATION', 'ARRIVAL', 'H', 'A'),
+            ('KCLT', 'DEPARTURE INFORMATION', 'DEPARTURE', 'U', 'D'),
+        ):
+            bulletin = f'{prefix} {header} {code} 1752Z.\nWIND 230 AT 9 KNOTS.'
+            for selected in (None, Station(f'KCLT_{suffix}', selector_only=True)):
+                with self.subTest(heading=bulletin.splitlines()[0], selected=selected):
+                    result = parsed_report(bulletin, 'KCLT', NOW, selected)
+                    self.assertEqual(result.status, 'OK')
+                    report, = result.reports
+                    self.assertEqual((report.airport, report.kind, report.code), ('KCLT', expected_type, code))
+                    self.assertEqual(report.reported_time, '1752Z')
+                    self.assertIsNone(report.issued_at)
+                    self.assertEqual(report.text, bulletin)
+                    self.assertEqual(report.station, '')
+                    self.assertEqual(report.selector, selected.selector if selected else 'KCLT')
+        international = parsed_report('EGLL DEPARTURE INFO U 1752Z, WIND 180 AT 6 KNOTS', 'EGLL', NOW)
+        self.assertEqual(international.reports[0].reported_time, '1752Z')
+
+    def test_directional_headers_reject_unrelated_airport_and_non_us_suffix(self):
+        for airport, indicated in (('KCLT', 'ATL'), ('KCLT', 'KATL'), ('EDDF', 'DDF'), ('PHNL', 'HNL')):
+            with self.subTest(airport=airport, indicated=indicated):
+                bulletin = KCLT_ARRIVAL.replace('CLT', indicated, 1)
+                self.assertEqual(parsed_report(bulletin, airport, NOW).status, 'MALFORMED')
+
+    def test_directional_headers_reject_conflicting_selectors(self):
+        for bulletin, suffix in ((KCLT_ARRIVAL, 'D'), (KCLT_DEPARTURE, 'A')):
+            for text in (bulletin, 'K' + bulletin):
+                with self.subTest(heading=text.splitlines()[0], selector=suffix):
+                    selected = Station(f'KCLT_{suffix}', selector_only=True)
+                    self.assertEqual(parsed_report(text, 'KCLT', NOW, selected).status, 'MALFORMED')
 
     async def test_undated_live_atis_is_usable_and_has_priority(self):
         for text, hint in (
@@ -485,6 +526,35 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         self.assertIsNone(record['weather']['issued_at'])
         saved, = json.loads((self.root/'history.json').read_text())
         self.assertEqual(saved['body'], KRDU_BULLETIN)
+
+    async def test_acars_info_compact_split_bulletins_create_two_inbox_records(self):
+        self.session.cdu.fields['atis'] = 'KCLT'
+        self.relay.replies.update({
+            'vatatis KCLT': 'ok {acars info {THIS ATIS IS NOT AVAILABLE}}',
+            'vatatis KCLT_A': f'ok {{acars info {{{KCLT_ARRIVAL}}}}}',
+            'vatatis KCLT_D': f'ok {{acars info {{{KCLT_DEPARTURE}}}}}',
+        })
+        self.assertFalse(self.session.msg)
+        self.session.key(11)
+        await self.drain()
+        self.assertEqual(self.relay.selectors, ['vatatis KCLT', 'vatatis KCLT_A', 'vatatis KCLT_D'])
+        self.assertIn('AGE UNVERIFIED', frame(self.session))
+        self.assertTrue(self.session.msg)
+        self.assertEqual([record['body'] for record in self.link.history], [KCLT_ARRIVAL, KCLT_DEPARTURE])
+        for record, direction, code, selector in zip(
+            self.link.history, ('ARRIVAL', 'DEPARTURE'), ('H', 'U'), ('KCLT_A', 'KCLT_D'), strict=True
+        ):
+            meta = record['weather']
+            self.assertEqual((meta['airport'], meta['type'], meta['code']), ('KCLT', direction, code))
+            self.assertEqual((meta['provider'], meta['selector'], meta['station']), ('VATSIM', selector, ''))
+            self.assertEqual(meta['reported_time'], '1752Z')
+            self.assertIsNone(meta['issued_at'])
+            self.assertEqual(meta['selector_attempts'], {'KCLT': 'NO DATA', 'KCLT_A': 'OK', 'KCLT_D': 'OK'})
+        self.assertEqual(json.loads((self.root/'history.json').read_text()), self.link.history)
+        self.session.cdu.open_message(self.link.history[0])
+        self.assertTrue(self.session.msg)
+        self.session.cdu.open_message(self.link.history[1])
+        self.assertFalse(self.session.msg)
 
     async def test_partial_arrival_and_departure_timeout_display_and_inbox(self):
         self.relay.replies.update({'vatatis EGLL': ARRIVAL, 'vatatis EGLL_D': TimeoutError()})

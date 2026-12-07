@@ -1,4 +1,4 @@
-# Installation — v0.8.7d repository baseline
+# Installation — v0.8.7e repository baseline
 
 ## Desktop quick start
 
@@ -232,4 +232,8 @@ Verify launch from a directory containing spaces and confirm that the extracted 
 4. To collect response framing, close OpenCMU, set `"diagnostics": true` in the `"weather"` object of the private `config.json`, and restart. SoftCDU and MobiFlight both write `weather-diagnostics.jsonl` in their active OpenCMU settings directory. The file rotates at 128 KiB and keeps one `.1` backup. Capture the UTC lookup time and corresponding trace for support. Review the redacted diagnostic files before sharing. Remove the key or set it to false and restart to disable logging. See [weather provider diagnostics](WEATHER_PROVIDERS.md).
 5. On the physical CDU, confirm the updated weather pages, the shared MSG indication and the return to native MENU and FMC using the validated hardware setup. Weather interoperability and physical acceptance of the new pages remain pending.
 
-For the v0.8.7d envelope retest, compare the diagnostic marker and normalized result for a station with no ATIS and a station with an ordinary undated bulletin. If Hoppie sends the ACARS INFO envelope, the trace should retain that marker. Check NO DATA followed by eligible directional requests for the first case. In the second, check inbox delivery and MSG. An unqualified bulletin should show UNSPECIFIED.
+### v0.8.7e directional ATIS retest
+
+The December 7, 2026 v0.8.7d live simulation retest confirmed bounded KIAD no-data fallback and KRDU inbox delivery with MSG, provenance, identifier, dayless time and UNSPECIFIED type. [Detailed results](WEATHER_PROVIDERS.md)
+
+For v0.8.7e live simulation acceptance, request BOTH at KCLT while separate arrival and departure ATIS stations are online. If the airport selector reports NO DATA, check SOURCES for one successful request per direction. Confirm two inbox records, the original directional headings, the reported times and codes, and MSG. Open one bulletin and check that MSG remains active until both are read. A directional selector alone should appear as a query in the inbox details.
