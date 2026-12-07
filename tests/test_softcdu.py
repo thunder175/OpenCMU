@@ -385,6 +385,12 @@ def exercise_development_startup_and_fixtures():
             assert app.link.loadsheet.latest_valid(app.cdu.fields, app.session.flight.adopted).result.sheet.edition == 1
             app.lab.no_flight()
             assert app.link.loadsheet.reply_status == 'NO PAC FLIGHT FOUND'
+            app.lab.weather_scenario('international')
+            app.key(11)
+            wait(lambda: not app.link.busy)
+            assert app.link.history[-1]['weather']['provider'] == 'ATIS.GURU'
+            assert app.link.history[-1]['weather']['synthetic']
+            assert app.session.msg
             app.lab.weather()
             app.lab.telex()
             assert any(record['kind'] == 'INFO' for record in app.link.history)

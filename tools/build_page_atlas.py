@@ -1,5 +1,6 @@
 """Render a deterministic 24×14 page atlas from synthetic, offline sessions."""
 import argparse
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape
@@ -25,6 +26,9 @@ from opencmu.services.hoppie import Link
 from opencmu.services.live_atc import LiveATC
 from opencmu.services.simbrief import normalize_ofp
 from opencmu.services.virtual_atc import VirtualATC
+from opencmu.services.weather.fixtures import FixtureWeather
+from opencmu.services.weather.manager import Outcome
+from opencmu.services.weather.models import Request
 
 ACARS_SCREENS = (set(MENUS) | {target for menu in MENUS.values() for _, target in menu.values()}
                 | FLIGHT_SCREENS | LOADSHEET_SCREENS
@@ -60,7 +64,7 @@ AOC_REFERENCES = {
     'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
     'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
     'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
-    'ATIS': ('39, 40', 'Airport at 1L and fixed VATSIM source at the right. Only a single report is requested. View received data in the shared inbox.'),
+    'ATIS': ('39, 40', 'Airport 1L, source override 1R, report type 2L and send 5R. OpenCMU adds age-aware review and keeps single-report requests.'),
     'COMMS': ('41', 'Retains the existing recipient shortcuts. OpenCMU can add dispatch and sent history.'),
     'EDITOR': ('42, 43', 'Five lines over two pages. 5R keeps the draft and returns to its parent form.'),
     'OPS COMMS': ('44', 'Editable/configurable recipient and an optional template. Free text is reviewed before sending.'),
@@ -212,12 +216,14 @@ def build_pages():
     with (tempfile.TemporaryDirectory() as folder,
           patch('opencmu.core.cdu.datetime', FixedClock),
           patch('opencmu.services.virtual_atc.datetime', FixedClock),
-          patch('opencmu.services.hoppie.datetime', FixedClock)):
+          patch('opencmu.services.hoppie.datetime', FixedClock),
+          patch('opencmu.pages.weather.utcnow', lambda: FIXED_UTC)):
         root = Path(folder)
         (root/'config.json').write_text(json.dumps({'airline': {'preset': 'pagani-air-cargo',
                                                                'dispatch': 'SIMDISP'}}))
         link = Link(lambda: None, root=root, exchange=no_exchange)
-        session = Session(lambda: None, link=link, structured_requests=True)
+        fixture_weather = FixtureWeather(clock=lambda: FIXED_UTC)
+        session = Session(lambda: None, link=link, structured_requests=True, weather_fixture=fixture_weather)
         c = session.cdu
         session.menu()
         pages.append(capture(session, 'CONFIG', 'SYSTEM MENU'))
@@ -227,6 +233,13 @@ def build_pages():
             session.key(code)
             assert c.screen == target
             pages.append(capture(session, 'CONFIG', target))
+            if target == 'CONFIG FLIGHT':
+                session.key(10)
+                pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))
+                session.key(1)
+                session.key(11)
+                pages.append(capture(session, 'CONFIG', 'CONFIG WX SAVE', 'staged'))
+                session.key(12)
             if target == 'CONFIG AIRLINE':
                 for key, child in ((1, 'CONFIG FIELDS'), (2, 'CONFIG REQUEST'), (3, 'CONFIG TEMPLATES')):
                     session.key(key)
@@ -286,6 +299,21 @@ def build_pages():
             if page_match and int(page_match[1]) > 1:
                 c.page = c.detail = int(page_match[1])-1
                 pages.append(capture(session, 'ACARS', name, 'last page'))
+        c.go('ATIS')
+        c.fields['atis'] = 'EGLL'
+        weather = link.weather
+        weather.last_request = Request('EGLL', 'AUTO', 'BOTH')
+        for status in ('ATIS PENDING', 'NO USABLE ATIS'):
+            weather.outcome = Outcome(status)
+            pages.append(capture(session, 'ACARS', 'ATIS', status.lower()))
+        fixture_weather.scenario = 'international'
+        result = asyncio.run(weather.lookup(weather.last_request))
+        report = result.reports[0]
+        link.record('RX', report.provider, 'INFO', report.text, weather=report.metadata(weather.settings))
+        c.open_message(link.history[-1])
+        pages.append(capture(session, 'ACARS', 'DETAIL', 'international ATIS'))
+        weather.reset()
+        weather.cache.clear()
         edition.reviewed = True
         loadsheet.accept_edition(edition, c.fields, c.flight_pages.adopted)
         c.screen, c.page = 'LOADSHEET', 0

@@ -5,6 +5,7 @@ from dataclasses import asdict
 from .. import __version__
 from ..core.configuration import save_airline, settings_snapshot
 from ..display.renderer import COLS, Frame
+from .weather_config import WEATHER_CONFIG, TITLES as WEATHER_TITLES, WeatherConfig
 from ..services.airline import AirlineProfile, PROFILE_REGISTRY, SERVICES, TEMPLATES, profile_values, validate_profile
 
 INDEX = {
@@ -23,6 +24,7 @@ TITLES = {target: label for label, target in INDEX.values() if target != 'STATUS
 TITLES.update({'SYSTEM CONFIG': 'OPENCMU CONFIG', 'CONFIG FIELDS': 'AIRLINE FIELDS',
                'CONFIG REQUEST': 'LOADSHEET REQUEST', 'CONFIG TEMPLATES': 'MESSAGE TEMPLATES',
                'CONFIG TEMPLATE': 'EDIT TEMPLATE', 'CONFIG SAVE': 'VERIFY AIRLINE SAVE'})
+TITLES.update(WEATHER_TITLES)
 SCREENS = frozenset(TITLES)
 PRESETS = tuple(PROFILE_REGISTRY)
 
@@ -48,6 +50,7 @@ class ConfigPages:
         self.template = None
         self.error = ''
         self.review_seen = set()
+        self.weather = WeatherConfig(self.root)
 
     def begin(self):
         if self.staged is None and not self.error:
@@ -121,6 +124,13 @@ class ConfigPages:
                 self.discard()
             c.scratch = ''
             c.back()
+            return
+        if s in WEATHER_TITLES:
+            self.weather.key(c, code, self)
+            return
+        if s == 'CONFIG FLIGHT' and code == 10:
+            self.weather.begin()
+            c.go(WEATHER_CONFIG)
             return
         if s == 'SYSTEM CONFIG':
             if code in INDEX:
@@ -221,7 +231,9 @@ class ConfigPages:
         frame = Frame()
         frame.heading(TITLES[screen])
         action(frame, 6, 'RETURN')
-        if screen == 'SYSTEM CONFIG':
+        if screen in WEATHER_TITLES:
+            self.weather.render(c, frame)
+        elif screen == 'SYSTEM CONFIG':
             for code in range(1, 6):
                 frame.pair(row(code), '<' + INDEX[code][0], INDEX[code+6][0] + '>')
         elif screen in ('CONFIG AIRLINE', 'CONFIG AOC', 'CONFIG PROFILES', 'CONFIG FIELDS',
@@ -238,8 +250,10 @@ class ConfigPages:
             }[screen]
             for i, line in enumerate(lines, 1):
                 frame.center(i*2, line, size=1 if i == 3 else 0)
-            if screen == 'CONFIG FLIGHT' and c.flight_pages:
-                action(frame, 4, 'FLT INIT')
+            if screen == 'CONFIG FLIGHT':
+                if c.flight_pages:
+                    action(frame, 4, 'FLT INIT')
+                action(frame, 10, 'WEATHER')
         if self.restart_required:
             frame.center(11, 'RESTART REQUIRED', size=1)
         notice = c.notice or self.error

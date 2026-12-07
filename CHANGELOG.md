@@ -1,4 +1,10 @@
 # Changelog
+## 0.8.7 alpha — weather sources and D-ATIS selection
+
+- Add shared provider-based D-ATIS, automatic VATSIM-first selection, report-type and source overrides, coverage checks, and historical review.
+- Preserve bulletin text and distinguish issue time, source reception/update and retrieval. Keep METAR and TAF separate.
+- Add staged weather configuration and isolated international fixtures. Document atis.info opt-in limits and keep ATIS.guru live disabled.
+
 ## 0.8.6a alpha — unified desktop startup and configuration consistency
 
 - Standardize Pagani preset defaults across CDU selection, legacy settings and portable import. Use PGI as the default network filing prefix and preserve explicit overrides and manual dispatch.

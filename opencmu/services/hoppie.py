@@ -51,6 +51,8 @@ def groups(text):
 def parse_response(raw, kind):
     raw = raw.strip()
     if not re.match(r'^ok(?:\s|$|\{)',raw, re.I):
+        if kind == 'inforeq' and re.search(r'invalid logon|authentication failed|not authorized', raw, re.I):
+            raise ProtocolError('WEATHER AUTH FAILED')
         raise ProtocolError('CALLSIGN IN USE' if 'callsign already in use' in raw.lower() else 'SERVER REJECTED')
     body = raw[2:].strip()
     if kind == 'poll':
@@ -86,6 +88,8 @@ class Link:
         self.history=[]; self.actions=asyncio.Queue(); self.next_poll=None; self.last_request=0
         self.cpdlc_handler=None
         self.loadsheet = None
+        self.weather = None
+        self.connection_epoch = object()
         self.config = {}
         self.config_error=False
         try:
@@ -105,11 +109,13 @@ class Link:
     def visible(self, callsign):
         return [m for m in self.history if m['owner']==callsign and m['mode']==self.mode]
 
-    def record(self,direction,peer,kind,body,*,save=True):
+    def record(self,direction,peer,kind,body,*,save=True,weather=None):
         received_at = datetime.now(timezone.utc)
         record = dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),
                       body=str(body), utc=received_at.strftime('%H%MZ'),
                       mode=self.mode, unread=direction=='RX')
+        if weather is not None:
+            record['weather'] = weather
         if self.loadsheet and self.loadsheet.matches(record):
             self.loadsheet.observe(record, received_at=received_at)
         else:
@@ -132,9 +138,23 @@ class Link:
             self.error=''; self.wake(); return ''
         if action!='connect' and not self.active: return 'CONNECT FIRST'
         if action=='connect' and self.active: return 'DISCONNECT FIRST'
+        if action in ('weather', 'atis'):
+            if action == 'atis':
+                if self.weather is None:
+                    return 'ATIS UNAVAILABLE'
+                from .weather.manager import Outcome
+                self.weather.last_request = args[0]
+                self.weather.outcome = Outcome('ATIS PENDING')
+            args = (*args, (self.connection_epoch, self.active, self.mode))
         self.busy=True; self.error=''; self.actions.put_nowait((action,args)); self.wake(); return ''
 
+    def request_is_current(self, context):
+        return context == (self.connection_epoch, self.active, self.mode)
+
     def clear_connection(self):
+        self.connection_epoch = object()
+        if self.weather:
+            self.weather.reset()
         self.active = ''
         self.next_poll = None
         self.status = 'STANDBY'
@@ -173,15 +193,37 @@ class Link:
             if self.config_error: raise ProtocolError('CHECK CONFIG FILE')
             if self.loadsheet:
                 self.loadsheet.reset()
+            self.connection_epoch = object()
+            if self.weather:
+                self.weather.reset()
             self.active=callsign; self.status='CONNECTING'; self.wake()
             await self.request('ping')
             self.status='DEMO ONLINE' if self.mode=='demo' else 'LINK READY'
             if self.mode=='demo': self.record('RX','DEMO','TELEX','OPENCMU OFFLINE TEST MESSAGE. NO NETWORK TRAFFIC.')
             else: self.next_poll=time.monotonic()+random.uniform(45,75)
-        elif action=='weather':
-            kind,airport=args
-            if kind not in ('metar','taf','vatatis') or not re.fullmatch('[A-Z]{4}',airport): raise ProtocolError('INVALID AIRPORT')
-            self.receive(await self.request('inforeq','SERVER',kind+' '+airport))
+        elif action == 'weather':
+            kind, airport, context = args
+            if kind not in ('metar','taf','vatatis') or not isinstance(airport, str) or not re.fullmatch('[A-Z]{4}',airport):
+                raise ProtocolError('INVALID AIRPORT')
+            if self.request_is_current(context):
+                records = await self.request('inforeq', 'SERVER', f'{kind} {airport}',
+                                             guard=lambda: self.request_is_current(context))
+                if self.request_is_current(context):
+                    self.receive(records)
+        elif action == 'atis':
+            query, context = args
+            if not self.request_is_current(context):
+                return
+            weather = self.weather
+            outcome = await weather.lookup(query, guard=lambda: self.request_is_current(context))
+            if self.request_is_current(context):
+                weather.outcome = outcome
+                for report in outcome.reports:
+                    meta = report.metadata(weather.settings, historical=query.historical)
+                    meta['attempts'] = dict(outcome.attempts)
+                    self.record('RX', report.provider, 'INFO', report.text, save=False, weather=meta)
+                if outcome.reports:
+                    self.save()
         elif action=='loadsheet':
             service = self.loadsheet
             if service is None or service.status != 'SENDING' or service.identity != (self.active, self.mode):
@@ -236,7 +278,14 @@ class Link:
                 self.error=str(exc) if isinstance(exc,ProtocolError) else ('TLS VERIFY ERROR' if isinstance(getattr(exc,'reason',exc),ssl.SSLCertVerificationError) else 'NETWORK ERROR')
                 if action=='cpdlc': args[2](False)
                 if action=='loadsheet' and self.loadsheet: self.loadsheet.fail()
-                if action=='connect' or self.error in ('CALLSIGN IN USE','SET HOPPIE CODE') or (self.error=='SERVER REJECTED' and action!='cpdlc'):
+                if action in ('weather', 'atis'):
+                    if not self.request_is_current(args[-1]):
+                        self.error = ''
+                    elif action == 'atis':
+                        from .weather.manager import Outcome
+                        self.weather.outcome = Outcome('PROVIDER ERROR')
+                        self.error = ''
+                elif action=='connect' or self.error in ('CALLSIGN IN USE','SET HOPPIE CODE') or (self.error=='SERVER REJECTED' and action!='cpdlc'):
                     self.clear_connection()
                 elif action=='poll':
                     self.status='LINK DEGRADED'

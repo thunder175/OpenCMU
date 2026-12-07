@@ -17,12 +17,14 @@ from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
+from ..pages.weather import AtisPage, weather_metadata, weather_review
 
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None):
         self.flight_pages = flight_pages
         self.airline = airline
         self.config = ConfigPages(config_root)
+        self.atis = AtisPage()
         self.loadsheet_review = None
         self.pac_pages = LoadsheetPages()
         self.loadsheet_confirm = False
@@ -59,6 +61,8 @@ class CDU:
             if mode==1: self.atc.enter()
 
     def go(self, target):
+        if target == 'ATIS':
+            self.atis.reset()
         self.pac_pages.clear_rendered()
         self.loadsheet_confirm = False
         self.stack.append((self.screen,self.page)); self.screen=target; self.page=0; self.confirm=None
@@ -87,7 +91,8 @@ class CDU:
 
     def message_pages(self):
         if not self.selected: return [['NO MESSAGE']]
-        lines=[]
+        meta = weather_metadata(self.selected)
+        lines = weather_review(meta) if meta else []
         for line in self.selected['body'].replace('@','\n').splitlines():
             line=''.join(c if 32<=ord(c)<127 else '?' for c in line)
             lines.extend(textwrap.wrap(line,COLS,replace_whitespace=False) or [''])
@@ -96,6 +101,7 @@ class CDU:
     def category(self,m):
         k=m.get('kind','').upper(); b=m.get('body','').upper()
         if k=='INFO':
+            if weather_metadata(m): return 'D-ATIS'
             if 'TAF' in b[:50] or re.search(r'\b\d{4}/\d{4}\b',b): return 'WX TAF'
             if 'ATIS' in b[:60]: return 'D-ATIS'
             if 'METAR' in b[:50] or re.search(r'\b\d{6}Z\b',b): return 'WX MET'
@@ -215,13 +221,15 @@ class CDU:
         elif s=='STATUS':
             if code==1: self.field('flight',CALL,8)
             elif code==11: self.act('disconnect' if self.link.active else 'connect',self.fields['flight'])
-        elif s in ('METAR','TAF','ATIS'):
+        elif s == 'ATIS':
+            self.atis.key(self, code)
+        elif s in ('METAR','TAF'):
             name=s.lower()
             if code==1: self.field(name,ICAO,4)
             elif code==11:
                 airport=self.fields[name] or self.fields['origin']
                 if not ICAO(airport): self.notice='ENTER AIRPORT'
-                elif self.act('weather',{'METAR':'metar','TAF':'taf','ATIS':'vatatis'}[s],airport): self.back()
+                elif self.act('weather',name,airport): self.back()
         elif s in self.drafts:
             if code==1: self.recipients[s]=self.transfer(self.recipients[s],CALL,8)
             elif code == 2 and self.message_template(s):
@@ -395,18 +403,16 @@ class CDU:
             label(5,' ROUTE'); pair(6,val('origin',4)+'-'+val('destination',4))
             label(7,' NETWORK MODE'); pair(8,getattr(self.link, 'display_mode', self.link.mode.upper()))
             pair(10,'','DISCONNECT*' if self.link.active else 'CONNECT*')
-        elif s in ('METAR','TAF','ATIS'):
-            airport = self.fields[s.lower()] or self.fields['origin'] or '[    ]'
-            if s == 'ATIS':
-                label(1, 'AIRPORT', 'WX SOURCE')
-                pair(2, airport, 'VATSIM')
-                label(5, 'UPDATE MODE')
-                put(6, 'SINGLE REPORT')
-            else:
-                label(1, ' ARPT ICAO')
-                put(2, airport)
-            if self.link.active and not self.link.busy and ICAO(self.fields[s.lower()] or self.fields['origin']): pair(10,'','SEND*')
-            elif not self.link.active: center(9,'CONNECT LINK FIRST',1)
+        elif s == 'ATIS':
+            self.atis.render(self, frame)
+        elif s in ('METAR','TAF'):
+            airport = self.fields[s.lower()] or self.fields['origin']
+            label(1, ' ARPT ICAO')
+            put(2, airport or '[    ]')
+            if self.link.active and not self.link.busy and ICAO(airport):
+                pair(10, '', 'SEND*')
+            elif not self.link.active:
+                center(9, 'CONNECT LINK FIRST', 1)
         elif s in self.drafts:
             label(1,' RECVR CLSGN'); pair(2,self.recipients[s] or '[        ]')
             pair(4,'<TEMPLATE' if self.message_template(s) and not any(self.drafts[s]) else '', 'ENTR TXT>')
@@ -439,7 +445,11 @@ class CDU:
                 if re.fullmatch(r'\d{4}Z', stamp):
                     stamp = f'{stamp[:2]}:{stamp[2:]}'
                 label(1, f'{stamp} {self.category(m)}', 'VIEWED' if self.reviewed else 'OPEN')
-                put(2, m.get('peer', ''))
+                meta = weather_metadata(m)
+                if meta:
+                    pair(2, str(meta.get('provider', ''))[:9], str(meta.get('type', ''))[:11])
+                else:
+                    put(2, m.get('peer', ''))
             for i,line in enumerate(pages[self.detail],3): put(i,line)
         elif s=='LOGON':
             label(1,' FLT'); pair(2,val('flight',8)); label(3,' ATS UNIT'); pair(4,val('station',4)); center(8,'CPDLC NOT AVAILABLE',1)

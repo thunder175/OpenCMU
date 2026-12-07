@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.6a
+# OpenCMU design history through v0.8.7
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -285,3 +285,11 @@ The release explicitly includes Start_OpenCMU.bat and excludes the historical de
 ### AOC reference follow-up
 
 The supplied BlueBird 757 ACARS User and Training Guide v1.01 supplements the Pegasus Section 17 review. BlueBird figures 03–04 inform the aligned ACARS message list and review header. Figure 39 informs the placement of the fixed weather source and single-report indication. The matrices and atlas record other applicable figures and intentional deviations. The underlying weather, TELEX, loadsheet, SimBrief and CPDLC behavior keeps its existing scope.
+
+### v0.8.7 weather services
+
+The shared weather manager normalizes provider output, selects applicable arrival/departure or combined reports, rechecks freshness at selection, and preserves raw text with provenance in ACARS history. Real-world candidates must cover the airport. AUTO tries VATSIM first and reports an unverified absence after provider errors. Explicit historical review requires a named source. Reception, source update and retrieval never substitute for issue time. METAR is a separate user-initiated product.
+
+The Link owns a connection epoch and binds every weather action to the queued context. Weather failures leave the ACARS and CPDLC sessions intact. Bounded provider calls run asynchronously on the existing request path. No new Hoppie poller or automatic FMC behavior is involved. The desktop explicitly injects offline providers even for the validation mock, whose internal Link mode is live for protocol testing.
+
+See [weather providers](docs/WEATHER_PROVIDERS.md) for the observed atis.info contract, the coverage opt-in, unsupported live ATIS.guru access, and the remaining first-party verification gaps.
