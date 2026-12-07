@@ -1,6 +1,6 @@
 # Weather providers
 
-OpenCMU weather is for flight simulation. D-ATIS, METAR and TAF remain separate products. Received weather opens from the ACARS inbox and uses the shared MSG indication. The pilot sends a separate METAR request if no usable ATIS is available.
+OpenCMU weather is for flight simulation. D-ATIS, METAR and TAF remain separate products. Received weather opens from the ACARS inbox and uses the shared MSG indication. WEATHER offers LATEST ATIS at 2R for the current flight. The pilot sends a separate METAR request if no usable ATIS is available.
 
 ## Provider evidence and limits
 
@@ -20,7 +20,9 @@ The operator's December 7, 2026 live Hoppie simulation retest confirmed the v0.8
 
 - **KIAD.** The airport, arrival and departure selectors all returned NO DATA. Bounded directional fallback completed as expected.
 - **KRDU.** The bulletin reached the ACARS inbox and activated MSG. It retained source provenance, the information identifier and the dayless UTC time. Its type remained UNSPECIFIED.
-- **KCLT.** The airport selector returned NO DATA. Both directional selectors retrieved bulletins, but the compact `CLT ARR INFO H 1752Z.` and `CLT DEP INFO U 1752Z.` headings failed normalization. v0.8.7e covers these forms with synthetic tests. Live KCLT acceptance of the new parser is pending.
+- **KCLT.** The airport selector returned NO DATA. Both directional selectors retrieved bulletins whose compact `CLT ARR INFO H 1752Z.` and `CLT DEP INFO U 1752Z.` headings failed normalization in v0.8.7d.
+
+The operator's December 7, 2026 v0.8.7e live retest passed KIAD's bounded no-data lookup, KRDU's general ATIS lookup, and KCLT's separate arrival and departure retrieval, normalization and inbox delivery. At KIND, Hoppie returned a valid general bulletin with classification UNSPECIFIED. Selecting DEPARTURE produced TYPE UNAVAILABLE during selection. v0.8.7f exercises the corrected KIND behavior offline. Live KIND retesting and physical CDU weather acceptance are pending. [Acceptance procedures](INSTALL.md)
 
 - [Hoppie technical documentation](https://www.hoppie.nl/acars/system/tech.html) · [VATSIM Flight Sim Messenger discussion](https://forum.vatsim.net/t/flight-sim-messenger-fsm-web-based-acars-client/6362?page=2) · [VATSIM Italy relay implementation](https://github.com/vatsim-italy/cpdlc-proxy/blob/64cf4c3c2bd2c3432011770e2552410e990c5b4b/hoppie.go) · [EasyCPDLC relay implementation](https://github.com/fresH229a/EasyCPDLC-Modernized/blob/6e6d141086cde345717d5c862be77b5cbcd43597/EasyCPDLC/MainForm.cs#L29361-L29415)
 - [atis.info API reference](https://atis.info/api) · [LocalTC atis.info and ATIS.guru client at f9429b8](https://github.com/duckiest428/LocalTC/blob/f9429b87ea572894f6840225cd00166d2f8ba33c/src/localtc/metar_data.py#L91-L171) · [vATIS-Sync observed JSON schema and coverage](https://github.com/hattoriganso/vATIS-Sync/blob/252b9d6ae6f141a5b8b03822b02a9baaac6b5706/tests/VatisSync.Tests/Fixtures/atis-info-all-2026-11-29.json)
@@ -30,7 +32,7 @@ The operator's December 7, 2026 live Hoppie simulation retest confirmed the v0.8
 
 Directional bulletin headings accept ARR INFO, DEP INFO, ARRIVAL INFORMATION and DEPARTURE INFORMATION with a matching airport identifier. A three-letter identifier is accepted only when adding the prefix K reconstructs the requested ICAO identifier exactly. Four-letter headings must match the requested ICAO identifier exactly. Explicit arrival or departure must agree with the requested direction. The raw bulletin retains the original header and punctuation. The request selector remains separate from an actual station identifier.
 
-OpenCMU starts with the plain airport lookup. A verified no-data reply can trigger one `ICAO_A` request for ARRIVAL, one `ICAO_D` request for DEPARTURE, or both for BOTH. If the plain reply covers one direction, BOTH requests the missing direction and a single-direction request only follows up if the reply covers the opposite direction. A usable combined reply satisfies the request without another lookup. A valid station list can trigger the supported selector for a unique matching direction. Accepted list identifiers are ICAO_A or ICAO_A_ATIS, ICAO_D or ICAO_D_ATIS, and the unqualified ICAO_ATIS. The parser validates all listed identifiers against the requested airport. It separates a requested selector from an actual station when the latter has not been established.
+OpenCMU starts with the plain airport lookup. A verified no-data reply can trigger one `ICAO_A` request for ARRIVAL, one `ICAO_D` request for DEPARTURE, or both for BOTH. If the plain reply covers one direction, BOTH requests the missing direction and a single-direction request only follows up if the reply covers the opposite direction. A usable general reply satisfies any preference without another lookup and keeps its COMBINED or UNSPECIFIED classification. A valid station list can trigger the supported selector for a unique matching direction. Accepted list identifiers are ICAO_A or ICAO_A_ATIS, ICAO_D or ICAO_D_ATIS, and the unqualified ICAO_ATIS. The parser validates all listed identifiers against the requested airport. It separates a requested selector from an actual station when the latter has not been established.
 
 If ambiguity remains, use STATIONS at 4R and select a rendered station row. An unqualified choice sends the exact displayed identifier. Unresolved choices remain visible during eligible fallback. Each selector is attempted at most once per pilot-initiated lookup, subject to the existing three-second Hoppie pacing. Follow-ups stop on authentication, rate limiting, transport failure or connection change. A repeated station list cannot start a retry loop. Live unqualified selector behavior remains unverified. This release uses the corroborated Hoppie selectors and has no separate VATSIM station discovery dependency.
 
@@ -45,17 +47,17 @@ Open SOURCES at 3R and use NEXT to review the individual selector outcomes after
 - **CURRENT** accepts applicable live VATSIM bulletins whose issue day is missing, including dayless HHMMZ, with AGE UNVERIFIED. Live-source retrieval establishes provider provenance independently of the bulletin's issuance age. Malformed and mismatched replies remain excluded.
 - A known issue age above 60 minutes shows a warning by default. Above 120 minutes the report is excluded from automatic selection. Future dated issue times are rejected in CURRENT mode. The date-free atis.info issue time and provider update timestamp stay separate. The latter does not prove issuance or source reception.
 - Real-world reports with unknown issuance age remain excluded by default. **ALLOW AGE-UNVERIFIED REAL WX** explicitly enables them for authorized sources with AGE UNVERIFIED and REAL WX - SIM REFERENCE in the inbox. The setting cannot enable live access or bypass a known excessive age.
-- **HISTORICAL** requires a specific source. It permits the pilot to review stale or age-unverified data with a visible label. Results retain the original text, dated issue time where verified, source reception time where supplied, source update where available, and retrieval time. Age is checked again when cached reports are considered and when inbox reports are viewed.
+- **HISTORICAL** is available at 2R after selecting a named source. It permits the pilot to review stale or age-unverified data with a visible label. Results retain the original text, dated issue time where verified, source reception time where supplied, source update where available, and retrieval time. Age is checked again when cached reports are considered and when inbox reports are viewed.
 
 ## Configuration
 
-Use CONFIG → FLT PLANNING → WEATHER to edit policy, default type, fallback and age limits. PROVIDERS at 4R shows the staged preference on the left and the corresponding live access status on the right. An off preference shows DISABLED. An on preference shows ACCESS VERIFIED or ACCESS UNVERIFIED according to the provider capability gate. Return to WEATHER, choose VERIFY, review the switches, save and restart to apply. VATSIM defaults on. Real-world provider preferences default off and cannot override the supported-access gate. Legacy `atis_info_airports` entries are retained in existing JSON and ignored. They grant no new provider access.
+Use CONFIG → FLT PLANNING → WEATHER to edit policy, default type, fallback, age limits and age-unverified real-world eligibility. DEP is the default if the profile has no saved type. Existing ARRIVAL, DEPARTURE and BOTH values still apply. PROVIDERS at 4R shows the staged preference on the left and the corresponding live access status on the right. An off preference shows DISABLED. An on preference shows ACCESS VERIFIED or ACCESS UNVERIFIED according to the provider capability gate. Return to WEATHER, choose VERIFY, review the switches, save and restart to apply. VATSIM defaults on. Real-world provider preferences default off and cannot override the supported-access gate. Legacy `atis_info_airports` entries are retained in existing JSON and ignored. They grant no new provider access.
 
 ```json
 {
   "weather": {
     "policy": "AUTO",
-    "report_type": "BOTH",
+    "report_type": "DEPARTURE",
     "real_world_fallback": true,
     "warning_minutes": 60,
     "max_auto_minutes": 120,

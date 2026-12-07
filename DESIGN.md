@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.7c
+# OpenCMU design history through v0.8.7f
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -312,3 +312,9 @@ Provider registration separates operator enablement from supported access. An ai
 The initial one-direction bulletin seeds the result. The shared Hoppie worker requests only a missing direction applicable to the pilot's choice. A usable combined reply ends directional resolution. The limit remains one plain request and up to one request per direction, with the existing pacing and connection guard.
 
 Provider summaries and individual selector outcomes serve different purposes. An arrival report can remain usable when the departure request times out. The overall request shows PARTIAL ATIS and the selector outcomes retain both OK and TIMEOUT. The CDU shows those outcomes under ATIS SOURCES and retains them alongside the original bulletin in inbox history. The provider configuration page derives its live access labels from the staged preference and registered capability. Saving and restarting are still required to apply the preference.
+
+### v0.8.7f D-ATIS selection
+
+For a directional preference, the manager prefers a usable report of that direction within the source and accepts eligible general ATIS. The original classification remains available in inbox metadata. A usable general bulletin ends directional resolution, while an explicitly opposite-direction reply can trigger the existing bounded request for the preferred direction. Freshness is evaluated before a bulletin can satisfy the lookup.
+
+The request page shows DEP, ARR and the OpenCMU BOTH option at 2L. Durable freshness policy remains in WEATHER CONFIG. When the pilot selects a named source, the request page offers a temporary historical lookup. The WEATHER menu reopens the latest D-ATIS for the current flight through the existing ACARS review. This closes the weather feature-development milestone before the v0.8.8 presentation work.

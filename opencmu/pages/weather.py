@@ -1,5 +1,5 @@
 """Shared D-ATIS request and weather-history presentation."""
-from ..services.weather.models import AIRPORT, POLICIES, TYPES, Request, Settings, parse_utc, utcnow
+from ..services.weather.models import AIRPORT, NAMED_POLICIES, POLICIES, TYPES, Request, Settings, parse_utc, utcnow
 
 
 def next_value(current, choices):
@@ -10,6 +10,7 @@ ATIS_STATIONS = 'ATIS STATIONS'
 ATIS_SOURCES = 'ATIS SOURCES'
 STATIONS_PER_PAGE = 5
 SOURCES_PER_PAGE = 3
+TYPE_LABELS = {'DEPARTURE': 'DEP', 'ARRIVAL': 'ARR', 'BOTH': 'BOTH'}
 
 
 def outcome_for(c, request):
@@ -32,6 +33,11 @@ class AtisPage:
     @staticmethod
     def airport(c):
         return c.fields['atis'] or c.fields['origin']
+
+    @staticmethod
+    def latest(c):
+        return next((record for record in c.messages() if record['direction'] == 'RX' and weather_metadata(record)),
+                    None)
 
     def options(self, c):
         service = getattr(c.link, 'weather', None)
@@ -119,9 +125,11 @@ class AtisPage:
             c.field('atis', AIRPORT.fullmatch, 4)
         elif code == 7:
             self.policy = next_value(self.options(c)[0], POLICIES)
+            if self.policy not in NAMED_POLICIES:
+                self.historical = False
         elif code == 2:
             self.report_type = next_value(self.options(c)[1], TYPES)
-        elif code == 8:
+        elif code == 8 and self.options(c)[0] in NAMED_POLICIES:
             self.historical = not self.historical
         elif code == 9 and (outcome := outcome_for(c, self.request(c))) and outcome.attempts:
             c.go(ATIS_SOURCES)
@@ -149,9 +157,10 @@ class AtisPage:
         source, kind = self.options(c)
         f.pair(1, 'AIRPORT', 'WX SOURCE', size=1)
         f.pair(2, airport or '[    ]', source + '>')
-        f.pair(3, 'REPORT TYPE', 'AGE MODE', size=1)
-        f.pair(4, '<' + kind, 'HISTORICAL>' if self.historical else 'CURRENT>')
-        f.put(5, 'UPDATE MODE', size=1)
+        f.put(3, 'D-ATIS TYPE', size=1)
+        history = ('HISTORICAL>' if self.historical else 'HISTORY>') if source in NAMED_POLICIES else ''
+        f.pair(4, '<' + TYPE_LABELS[kind], history)
+        f.put(5, 'UPDATE TYPE', size=1)
         f.pair(6, 'SINGLE REPORT', 'SOURCES>' if outcome and outcome.attempts else '')
         if outcome:
             f.put(7, outcome.status, size=1)

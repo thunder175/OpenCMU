@@ -61,12 +61,12 @@ AOC_REFERENCES = {
     'OUTBOX': ('03', 'Separate OpenCMU sent history uses the list convention. BlueBird has no separate sent page.'),
     'INIT': ('07, 08', 'Flight, origin and destination use the documented entry rows. SimBrief review and adoption are separate.'),
     'FLIGHT LOG': ('34, 35', 'Only a current-flight placeholder with no captured events or prior-flight history.'),
-    'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
+    'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L. Reread the latest D-ATIS at 2R.'),
     'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
     'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
     'ATIS SOURCES': ('', 'Review provider outcomes, then use NEXT for the individual VATSIM selectors.'),
     'ATIS STATIONS': ('', 'OpenCMU station resolution, scoped to the exact pending weather request.'),
-    'ATIS': ('39, 40', 'Airport 1L, source override 1R, report type 2L and send 5R. OpenCMU adds age-aware review and keeps single-report requests.'),
+    'ATIS': ('39, 40', 'Airport 1L, source 1R, DEP or ARR preference at 2L and send 5R. OpenCMU adds BOTH and named-source historical review. Requests are single reports.'),
     'COMMS': ('41', 'Retains the existing recipient shortcuts. OpenCMU can add dispatch and sent history.'),
     'EDITOR': ('42, 43', 'Five lines over two pages. 5R keeps the draft and returns to its parent form.'),
     'OPS COMMS': ('44', 'Editable/configurable recipient and an optional template. Free text is reviewed before sending.'),
@@ -309,6 +309,8 @@ def build_pages():
                 pages.append(capture(session, 'ACARS', name, 'last page'))
         c.go('ATIS')
         c.fields['atis'] = 'EGLL'
+        session.key(2)
+        session.key(2)
         weather = link.weather
         weather.begin(Request('EGLL', 'AUTO', 'BOTH'), (link.connection_epoch, link.active, link.mode))
         for status in ('ATIS PENDING', 'NO USABLE ATIS'):
@@ -344,7 +346,9 @@ def build_pages():
         meta = partial.metadata(weather.settings)
         meta['selector_attempts'] = dict(selector_attempts)
         link.record('RX', partial.provider, 'INFO', partial.text, weather=meta)
-        c.open_message(link.history[-1])
+        c.go('WEATHER')
+        pages.append(capture(session, 'ACARS', 'WEATHER', 'latest ATIS available'))
+        session.key(8)
         pages.append(capture(session, 'ACARS', 'DETAIL', 'partial ATIS selector outcomes'))
         weather.reset()
         weather.cache.clear()

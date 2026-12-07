@@ -5,7 +5,8 @@ import re
 
 AIRPORT = re.compile(r'[A-Z]{4}')
 POLICIES = ('AUTO', 'VATSIM ONLY', 'REAL WORLD', 'ATIS.INFO', 'ATIS.GURU')
-TYPES = ('ARRIVAL', 'DEPARTURE', 'BOTH')
+NAMED_POLICIES = ('VATSIM ONLY', 'ATIS.INFO', 'ATIS.GURU')
+TYPES = ('DEPARTURE', 'ARRIVAL', 'BOTH')
 KINDS = ('ARRIVAL', 'DEPARTURE', 'COMBINED', 'UNSPECIFIED')
 MAX_TEXT = 16000
 STATION_ID = re.compile(r'([A-Z]{4})_(?:([AD])(?:_ATIS)?|ATIS)')
@@ -62,7 +63,7 @@ def clock_hint(value):
 @dataclass(frozen=True)
 class Settings:
     policy: str = 'AUTO'
-    report_type: str = 'BOTH'
+    report_type: str = 'DEPARTURE'
     real_world_fallback: bool = True
     warning_minutes: int = 60
     max_auto_minutes: int = 120
@@ -79,7 +80,7 @@ class Settings:
         fallback = values.get('real_world_fallback')
         warn, limit = values.get('warning_minutes'), values.get('max_auto_minutes')
         valid = type(warn) is int and type(limit) is int and 0 < warn <= limit <= 1440
-        return cls(policy if policy in POLICIES else 'AUTO', report_type if report_type in TYPES else 'BOTH',
+        return cls(policy if policy in POLICIES else 'AUTO', report_type if report_type in TYPES else 'DEPARTURE',
                    fallback if type(fallback) is bool else True, warn if valid else 60, limit if valid else 120,
                    values.get('allow_age_unverified_real_weather') is True)
 

@@ -73,6 +73,40 @@ class InteropTests(IsolatedAsyncioTestCase):
         adapter = HoppieATIS(relay.request, clock=lambda: NOW)
         return Weather(settings, (adapter, *providers), clock=lambda: NOW), relay
 
+    async def test_general_atis_satisfies_all_direction_preferences_in_one_request(self):
+        general = 'ok {acars info {KIND ATIS INFO V 1751Z.\nWIND 230 AT 8 KNOTS.}}'
+        combined = 'ok {acars info {KIND COMBINED ATIS INFO W 1751Z.\nWIND 230 AT 8 KNOTS.}}'
+        for reply, classification, expected in (
+            (general, 'UNSPECIFIED', 'TYPE UNSPECIFIED'),
+            (combined, 'COMBINED', 'AGE UNVERIFIED'),
+        ):
+            for preference in ('DEPARTURE', 'ARRIVAL', 'BOTH'):
+                with self.subTest(preference=preference, classification=classification):
+                    service, relay = self.service({'vatatis KIND': reply})
+                    result = await service.lookup(Request('KIND', 'VATSIM ONLY', preference))
+                    self.assertEqual(result.status, expected)
+                    self.assertEqual(result.selector_attempts, (('KIND', 'OK'),))
+                    report, = result.reports
+                    self.assertEqual((report.kind, report.selector, report.station), (classification, 'KIND', ''))
+                    self.assertEqual(relay.selectors, ['vatatis KIND'])
+
+    async def test_general_atis_still_requires_freshness(self):
+        old = 'ok {acars info {KIND ATIS V 2026-12-07T09:59Z.\nWIND 230 AT 8 KNOTS.}}'
+        service, relay = self.service({'vatatis KIND': old})
+        result = await service.lookup(Request('KIND', 'VATSIM ONLY', 'DEPARTURE'))
+        self.assertEqual(result.status, 'STALE')
+        self.assertFalse(result.reports)
+        self.assertEqual(relay.selectors, ['vatatis KIND'])
+
+    async def test_direction_preferred_over_general_from_same_source(self):
+        arrival = real_report('ARRIVAL', NOW - timedelta(minutes=5))
+        general = real_report('UNSPECIFIED', NOW)
+        service, _ = self.service({}, RealFixture(general, arrival))
+        result = await service.lookup(self.query('ARRIVAL', 'ATIS.INFO'))
+        self.assertEqual(result.reports, (arrival,))
+        result = await service.lookup(self.query('DEPARTURE', 'ATIS.INFO'))
+        self.assertEqual(result.reports, (general,))
+
     def test_directional_headers_preserve_identity_and_dayless_time(self):
         for prefix, header, expected_type, code, suffix in (
             ('CLT', 'ARR INFO', 'ARRIVAL', 'H', 'A'),
@@ -438,6 +472,7 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         fixture = TemporaryDirectory()
         self.addCleanup(fixture.cleanup)
         self.root = Path(fixture.name)
+        (self.root/'config.json').write_text(json.dumps({'weather': {'report_type': 'BOTH'}}))
         replies = {'vatatis EGLL': LIST, 'vatatis EGLL_A': LIST, 'vatatis EGLL_D': LIST}
         self.relay = OfflineRelay(replies)
         def exchange(*args):
@@ -476,9 +511,6 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         self.session.key(2)  # report type
         self.assertNotIn('STATIONS>', frame(self.session))
         self.session.cdu.go('ATIS')
-        self.session.key(8)  # historical mode
-        self.assertNotIn('STATIONS>', frame(self.session))
-        self.session.cdu.go('ATIS')
         self.session.cdu.fields['atis'] = 'KJFK'
         self.assertNotIn('STATIONS>', frame(self.session))
         self.session.cdu.fields['atis'] = 'EGLL'
@@ -511,6 +543,8 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
     async def test_acars_info_bulletin_reaches_inbox_and_activates_msg(self):
         self.session.cdu.fields['atis'] = 'KRDU'
         self.relay.replies['vatatis KRDU'] = KRDU_ACARS
+        self.session.key(2)
+        self.assertIn('<DEP', frame(self.session))
         self.assertFalse(self.session.msg)
         self.session.key(11)
         await self.drain()
@@ -526,6 +560,58 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         self.assertIsNone(record['weather']['issued_at'])
         saved, = json.loads((self.root/'history.json').read_text())
         self.assertEqual(saved['body'], KRDU_BULLETIN)
+
+    async def test_named_source_exposes_historical_request(self):
+        self.session.cdu.fields['atis'] = 'KRDU'
+        self.relay.replies['vatatis KRDU'] = KRDU_ACARS
+        self.assertIn('<BOTH', frame(self.session))
+        self.session.key(2)
+        self.assertIn('<DEP', frame(self.session))
+        self.session.key(2)
+        self.assertIn('<ARR', frame(self.session))
+        self.assertNotIn('HISTORY>', frame(self.session))
+        self.session.key(7)
+        self.assertIn('HISTORY>', frame(self.session))
+        self.session.key(11)
+        await self.drain()
+        self.assertIn('TYPE UNSPECIFIED', frame(self.session))
+        self.session.key(8)
+        self.assertIn('HISTORICAL>', frame(self.session))
+        self.assertNotIn('TYPE UNSPECIFIED', frame(self.session))
+        self.session.key(11)
+        await self.drain()
+        self.assertIn('HISTORICAL REFERENCE', frame(self.session))
+        self.assertTrue(self.link.history[-1]['weather']['historical'])
+        self.session.key(7)
+        self.assertFalse(self.session.cdu.atis.request(self.session.cdu).historical)
+
+    async def test_weather_menu_reopens_latest_atis_for_current_flight(self):
+        cdu = self.session.cdu
+        cdu.go('WEATHER')
+        self.assertNotIn('LATEST ATIS>', frame(self.session))
+        self.session.key(8)
+        self.assertEqual(cdu.screen, 'WEATHER')
+        self.session.key(2)
+        cdu.fields['atis'] = 'KRDU'
+        self.relay.replies['vatatis KRDU'] = KRDU_ACARS
+        self.session.key(11)
+        await self.drain()
+        latest = self.link.history[-1]
+        self.link.record('RX', 'SERVER', 'INFO', 'METAR KRDU 071800Z')
+        self.link.active = 'OTHER42'
+        self.link.record('RX', 'VATSIM', 'INFO', 'OTHER FLIGHT ATIS', weather=latest['weather'])
+        self.link.active = 'TEST42'
+        self.session.key(6)
+        self.assertIn('LATEST ATIS>', frame(self.session))
+        self.session.key(8)
+        self.assertEqual(cdu.screen, 'DETAIL')
+        self.assertIs(cdu.selected, latest)
+        self.assertIn('KRDU VATSIM', frame(self.session))
+        self.session.key(6)
+        self.assertIn('LATEST ATIS>', frame(self.session))
+        self.assertIn(latest, cdu.messages())
+        self.session.key(2)
+        self.assertEqual(cdu.screen, 'ATIS')
 
     async def test_acars_info_compact_split_bulletins_create_two_inbox_records(self):
         self.session.cdu.fields['atis'] = 'KCLT'

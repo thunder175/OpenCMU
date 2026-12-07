@@ -210,6 +210,11 @@ class CDU:
         if s == 'COMMS' and code == 7 and 'DISPATCH' in self.drafts:
             self.go('DISPATCH')
             return
+        if s == 'WEATHER' and code == 8:
+            latest = self.atis.latest(self)
+            if latest:
+                self.open_message(latest)
+            return
         if s in PAC_SCREENS:
             self.pac_pages.key(self, code)
             return
@@ -389,6 +394,8 @@ class CDU:
                 pair(2*i,'<'+l[0] if l else '',r[0]+'>' if r else '')
             if s == 'PREFLIGHT' and getattr(self.link, 'loadsheet', None):
                 put(8, '<LOADSHEET')
+            if s == 'WEATHER' and self.atis.latest(self):
+                pair(4, '', 'LATEST ATIS>')
             if s == 'COMMS' and 'DISPATCH' in self.drafts:
                 pair(2, '<IN RANGE', 'DISPATCH>')
         elif s=='INIT':
