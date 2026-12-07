@@ -45,7 +45,7 @@ class FixtureProvider:
         scenario = self.source.scenario
         if self.name == 'VATSIM':
             if scenario == 'ambiguous':
-                return Result('AMBIGUOUS', stations=(Station(airport + '_A'), Station(airport + '_D')))
+                return Result('AMBIGUOUS', stations=(Station(airport + '_ATIS'), Station(airport + '_A'), Station(airport + '_D')))
             if scenario == 'vatsim':
                 return self.reports(airport, ('COMBINED',))
             return Result({'timeout': 'TIMEOUT'}.get(scenario, 'NO DATA'))
@@ -66,7 +66,11 @@ class FixtureProvider:
             return Result('MALFORMED')
         if guard and not guard():
             return Result('CANCELLED')
-        return self.reports(airport, (station.kind,), age=None, station=station.ident)
+        if self.source.scenario != 'ambiguous':
+            return Result('NO DATA')
+        if station.kind != 'UNSPECIFIED':
+            return Result('AMBIGUOUS', stations=(Station(airport + '_ATIS'),))
+        return self.reports(airport, ('COMBINED',), age=None, station=station.ident)
 
     def reports(self, airport, kinds, age=12, station=''):
         now = self.source.clock()

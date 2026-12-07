@@ -7,7 +7,9 @@ def next_value(current, choices):
 
 
 ATIS_STATIONS = 'ATIS STATIONS'
+ATIS_SOURCES = 'ATIS SOURCES'
 STATIONS_PER_PAGE = 5
+SOURCES_PER_PAGE = 3
 
 
 def outcome_for(c, request):
@@ -81,6 +83,31 @@ class AtisPage:
             lab = {'ARRIVAL': 'ARR', 'DEPARTURE': 'DEP', 'UNSPECIFIED': 'TYPE ?'}[station.kind]
             f.pair(2*row, lab, station.ident + '>')
 
+    def source_page_count(self, c):
+        outcome = outcome_for(c, self.request(c))
+        count = len(outcome.attempts) if outcome else 0
+        return max(1, (count + SOURCES_PER_PAGE - 1) // SOURCES_PER_PAGE)
+
+    def source_key(self, c, code):
+        c.page = max(0, min(self.source_page_count(c)-1, c.page + (1 if code == 29 else -1)))
+
+    def render_sources(self, c, f):
+        outcome = outcome_for(c, self.request(c))
+        if not outcome or not outcome.attempts:
+            f.center(6, 'REQUEST ATIS FIRST', size=1)
+            return
+        count = self.source_page_count(c)
+        c.page = min(c.page, count-1)
+        if count > 1:
+            f.heading(ATIS_SOURCES, f'{c.page+1}/{count}')
+        start = c.page * SOURCES_PER_PAGE
+        for index, (provider, status) in enumerate(outcome.attempts[start:start+SOURCES_PER_PAGE]):
+            row = 3*index + 1
+            f.put(row, provider, size=1)
+            f.put(row+1, status)
+            if provider in outcome.unknown_coverage:
+                f.put(row+2, 'COVERAGE UNKNOWN', size=1)
+
     def key(self, c, code):
         if code == 1:
             c.field('atis', AIRPORT.fullmatch, 4)
@@ -90,6 +117,8 @@ class AtisPage:
             self.report_type = next_value(self.options(c)[1], TYPES)
         elif code == 8:
             self.historical = not self.historical
+        elif code == 9 and (outcome := outcome_for(c, self.request(c))) and outcome.attempts:
+            c.go(ATIS_SOURCES)
         elif code in (4, 10):
             airport = self.airport(c)
             outcome = outcome_for(c, self.request(c))
@@ -117,7 +146,7 @@ class AtisPage:
         f.pair(3, 'REPORT TYPE', 'AGE MODE', size=1)
         f.pair(4, '<' + kind, 'HISTORICAL>' if self.historical else 'CURRENT>')
         f.put(5, 'UPDATE MODE', size=1)
-        f.put(6, 'SINGLE REPORT')
+        f.pair(6, 'SINGLE REPORT', 'SOURCES>' if outcome and outcome.attempts else '')
         if outcome:
             f.put(7, outcome.status, size=1)
             if outcome.stations:
@@ -125,10 +154,7 @@ class AtisPage:
             elif not outcome.reports and outcome.status != 'ATIS PENDING':
                 f.pair(8, '', 'METAR>')
             if outcome.attempts:
-                name, state = outcome.attempts[0]
-                if state != 'OK':
-                    f.put(9, f'{name} {state}'[:24], size=1)
-                elif outcome.status != 'AGE UNVERIFIED' and any(report.issued_at is None for report in outcome.reports):
+                if outcome.status != 'AGE UNVERIFIED' and any(report.issued_at is None for report in outcome.reports):
                     f.put(9, 'AGE UNVERIFIED', size=1)
         if c.link.active and not c.link.busy and AIRPORT.fullmatch(airport):
             f.pair(10, '', 'SEND*')
@@ -170,11 +196,13 @@ def weather_review(meta, *, now=None):
         lines.append(updated.strftime('SOURCE UPD %d%b %H%MZ').upper())
     if retrieved:
         lines.append(retrieved.strftime('RETRIEVED %d%b %H%MZ').upper())
+    if meta.get('selector') and not meta.get('station') and meta['selector'] != meta.get('airport'):
+        lines.append('QUERY ' + meta['selector'])
     if meta.get('code'):
         lines.append('INFORMATION ' + str(meta['code'])[:1])
     attempts = meta.get('attempts')
     if isinstance(attempts, dict):
         status = attempts.get('VATSIM')
         if status and status not in ('OK', 'NO DATA') and meta.get('provider') != 'VATSIM':
-            lines.append(('VATSIM ' + status)[:24])
+            lines.extend(['VATSIM STATUS', status])
     return lines + ['']

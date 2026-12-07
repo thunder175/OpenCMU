@@ -2,7 +2,7 @@
 from dataclasses import asdict, replace
 
 from ..core.configuration import save_settings_section, settings_snapshot
-from ..services.weather.datis import atis_info_coverage
+from ..services.weather.providers import REGISTRATIONS, provider_choices
 from ..services.weather.models import POLICIES, TYPES, Settings
 from .weather import next_value
 
@@ -23,7 +23,8 @@ class WeatherConfig:
     def reset(self):
         self.saved = self.draft = self.snapshot = None
         self.error = ''
-        self.configured_airports = 0
+        self.saved_providers = self.draft_providers = {}
+        self.legacy_airports = False
         self.reviewed = False
 
     def begin(self):
@@ -34,12 +35,24 @@ class WeatherConfig:
             if not isinstance(values, dict):
                 raise ValueError('CHECK WEATHER CONFIG')
             self.saved = self.draft = Settings.load(values)
-            self.configured_airports = len(atis_info_coverage(values))
+            self.saved_providers = provider_choices(values)
+            self.draft_providers = self.saved_providers.copy()
+            self.legacy_airports = "atis_info_airports" in values
         except (OSError, ValueError) as error:
             self.error = str(error) if isinstance(error, ValueError) else 'CONFIG UNAVAILABLE'
 
+    @property
+    def dirty(self):
+        return self.draft != self.saved or self.draft_providers != self.saved_providers
+
     def key(self, c, code, config):
         if c.screen == WEATHER_PROVIDERS:
+            if self.draft is not None and 1 <= code <= len(REGISTRATIONS):
+                if c.scratch:
+                    c.notice = 'CLEAR SCRATCHPAD'
+                    return
+                key = REGISTRATIONS[code-1].key
+                self.draft_providers[key] = not self.draft_providers[key]
             return
         if code == 12:
             if c.screen == VERIFY_WEATHER:
@@ -52,7 +65,7 @@ class WeatherConfig:
         data = self.draft
         if data is None:
             return
-        if code == 11 and data != self.saved:
+        if code == 11 and self.dirty:
             if config.busy(c):
                 c.notice = 'END SESSION FIRST'
             elif c.scratch:
@@ -62,7 +75,8 @@ class WeatherConfig:
                 c.go(VERIFY_WEATHER)
             elif self.reviewed:
                 try:
-                    save_settings_section(self.root, self.snapshot, 'weather', asdict(data))
+                    save_settings_section(self.root, self.snapshot, 'weather',
+                                          {**asdict(data), 'providers': self.draft_providers})
                 except (OSError, ValueError) as error:
                     c.notice = str(error) if isinstance(error, ValueError) else 'CONFIG NOT SAVED'
                     return
@@ -102,13 +116,18 @@ class WeatherConfig:
     def render(self, c, frame):
         if c.screen == WEATHER_PROVIDERS:
             weather = getattr(c.link, 'weather', None)
-            for row, name in ((2, 'ATIS.INFO'), (5, 'ATIS.GURU')):
-                frame.put(row-1, name, size=1)
-                frame.put(row, weather.provider_availability(name) if weather else 'UNAVAILABLE')
-            frame.put(3, f'SAVED OPT-IN AIRPORTS {self.configured_airports}', size=1)
-            frame.put(8, 'LIVE ATIS.GURU DISABLED', size=1)
-            frame.put(9, 'ATIS.INFO LIST IN JSON', size=1)
-            frame.put(10, 'CHECK PROVIDER TERMS', size=1)
+            for index, registration in enumerate(REGISTRATIONS, 1):
+                name = registration.name
+                frame.put(2*index-1, name, size=1)
+                enabled = self.draft_providers.get(registration.key, registration.default_enabled)
+                state = weather.provider_availability(name) if weather else 'UNAVAILABLE'
+                if not registration.access_verified and state != 'OFFLINE FIXTURE':
+                    state = 'ACCESS UNVERIFIED'
+                frame.pair(2*index, '<ON' if enabled else '<OFF', state)
+            if self.legacy_airports:
+                frame.put(8, 'LEGACY AIRPORTS IGNORED', size=1)
+            frame.put(9, 'STAGED CHANGES' if self.dirty else 'LEFT LSK STAGES ON/OFF', size=1)
+            frame.put(10, 'RETURN TO VERIFY', size=1)
             return
         data = self.draft
         if data is None:
@@ -127,7 +146,11 @@ class WeatherConfig:
             before = 'ON' if self.saved.allow_age_unverified_real_weather else 'OFF'
             after = 'ON' if data.allow_age_unverified_real_weather else 'OFF'
             frame.put(8, f'AGE-UNVERIFIED {before}>{after}', size=1)
+            switches = ' '.join(f'{label} {int(self.saved_providers[item.key])}>{int(self.draft_providers[item.key])}'
+                                for label, item in zip('VIG', REGISTRATIONS))
+            frame.put(9, switches, size=1)
             frame.pair(10, '', 'SAVE>')
+            frame.put(11, 'VATSIM / INFO / GURU', size=1)
             frame.pair(12, '', 'CANCEL>')
             self.reviewed = True
             return
@@ -138,7 +161,7 @@ class WeatherConfig:
         frame.pair(6, str(data.warning_minutes), str(data.max_auto_minutes))
         frame.put(7, 'ALLOW AGE-UNVERIFIED', size=1)
         frame.pair(8, '<REAL WX ' + ('ON' if data.allow_age_unverified_real_weather else 'OFF'), 'PROVIDERS>')
-        frame.put(9, 'STAGED CHANGES' if data != self.saved else 'METAR/TAF - HOPPIE', size=1)
-        if data != self.saved:
+        frame.put(9, 'STAGED CHANGES' if self.dirty else 'METAR/TAF - HOPPIE', size=1)
+        if self.dirty:
             frame.pair(10, '', 'VERIFY>')
         frame.pair(12, '', 'DISCARD>')

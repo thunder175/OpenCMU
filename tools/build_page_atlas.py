@@ -64,6 +64,7 @@ AOC_REFERENCES = {
     'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
     'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
     'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
+    'ATIS SOURCES': ('', 'Provider outcomes for the current D-ATIS request.'),
     'ATIS STATIONS': ('', 'OpenCMU station resolution, scoped to the exact pending weather request.'),
     'ATIS': ('39, 40', 'Airport 1L, source override 1R, report type 2L and send 5R. OpenCMU adds age-aware review and keeps single-report requests.'),
     'COMMS': ('41', 'Retains the existing recipient shortcuts. OpenCMU can add dispatch and sent history.'),
@@ -310,6 +311,12 @@ def build_pages():
         for status in ('ATIS PENDING', 'NO USABLE ATIS'):
             weather.outcome = Outcome(status)
             pages.append(capture(session, 'ACARS', 'ATIS', status.lower()))
+        weather.outcome = Outcome('NO USABLE ATIS', attempts=(('VATSIM', 'NO DATA'),
+                                                            ('ATIS.INFO', 'ACCESS UNVERIFIED'),
+                                                            ('ATIS.GURU', 'PROVIDER DISABLED')))
+        session.key(9)
+        pages.append(capture(session, 'ACARS', 'ATIS SOURCES', 'provider outcomes'))
+        session.key(6)
         weather.outcome = Outcome('SELECT VATSIM STATION',
                                   stations=(Station('EGLL_A'), Station('EGLL_D')))
         session.key(10)

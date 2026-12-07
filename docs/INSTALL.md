@@ -1,4 +1,4 @@
-# Installation — v0.8.7a repository baseline
+# Installation — v0.8.7b repository baseline
 
 ## Desktop quick start
 
@@ -213,12 +213,21 @@ Verify launch from a directory containing spaces and confirm that the extracted 
 
 1. Launch Development Lab, connect the synthetic link, and select a weather scenario in the desktop Development menu. Open D-ATIS, enter the airport at 1L and check source at 1R, report type at 2L, and age mode at 2R. Select SEND at 5R and review the inbox report and MSG indication.
 2. Check VATSIM priority and international fallback, separate arrival and departure reports, stale and unverified-age rejection, and manual historical review using a specific source. On no usable result, use 4R METAR and confirm that the METAR request is separate.
-3. Stage default weather preferences in CONFIG → FLT PLANNING → WEATHER. Review, save, and restart. Check that airline settings and unknown configuration keys survive. See the [provider contract and opt-in procedure](WEATHER_PROVIDERS.md) before using any live D-ATIS provider.
+3. Stage default weather preferences in CONFIG → FLT PLANNING → WEATHER. Review, save, and restart. Check that airline settings and unknown configuration keys survive. See the [provider access evidence and configuration](WEATHER_PROVIDERS.md) before using any live D-ATIS provider.
 4. On the physical CDU, repeat page navigation and message review in an offline approved setup, including return to native MENU and MSG behavior. Physical weather-page acceptance and independent live data validation remain outstanding.
 
 ### v0.8.7a weather interoperability checks
 
-1. In Development Lab, request an arrival or departure report in the ambiguous VATSIM scenario. Verify that the unique matching direction resolves. In BOTH mode, choose STATIONS at 4R and select an arrival or departure identifier on the right. Check the airport, VATSIM source and type in the inbox. An undated bulletin remains usable with AGE UNVERIFIED.
+1. In Development Lab, select the ambiguous VATSIM scenario, request BOTH, and use STATIONS at 4R to review the unresolved choices. Select the unqualified station and check the airport, VATSIM source, type and AGE UNVERIFIED indication in the inbox.
 2. Change the airport, policy, report type or age mode after a lookup. The previous status and station choices should disappear. Repeat across a connection change. Check that METAR remains a separate request.
-3. In CONFIG → FLT PLANNING → WEATHER, check the age-unverified real-world option is OFF by default and open PROVIDERS at 4R. Verify the live states and saved atis.info opt-in count. The per-airport allowlist stays in private JSON. Save and restart to test the optional age mode with offline fixtures. Excessively old reports still require a named HISTORICAL request.
+3. In CONFIG → FLT PLANNING → WEATHER, check the age-unverified real-world option is OFF by default and open PROVIDERS at 4R. Review the staged provider flags and effective availability. Older atis.info airport lists are ignored and grant no provider-level authorization. Save and restart to test the optional age mode with offline fixtures. Excessively old reports still require a named HISTORICAL request.
 4. Complete the physical CDU display, native MENU and MSG review under the approved offline setup. Hoppie selector behavior with real providers remains unverified.
+
+
+### v0.8.7b weather acceptance and diagnostics
+
+1. In the shared CDU CONFIG, open FLT PLANNING → WEATHER → PROVIDERS at 4R. Left LSKs stage enablement. Check the effective runtime status beside each switch. Return to WEATHER, choose VERIFY, check the flags and select SAVE. Restart to apply. Real-world live access remains unverified even with the corresponding switch on.
+2. For an approved live Hoppie simulation retest, start with VATSIM ONLY and CURRENT. Request an airport without a VATSIM report and inspect SOURCES at 3R for NO DATA. At a separate airport with an arrival and a departure ATIS online, check ARRIVAL, DEPARTURE and BOTH. Confirm separate inbox provenance and verify the partial result when only one bulletin is available. Use the same airports from the reported test if their conditions still apply.
+3. Check AUTO, then REAL WORLD. Confirm a usable VATSIM report keeps priority and that disabled or access-unverified real-world sources appear under SOURCES. If no usable ATIS exists, use the separate METAR action.
+4. To collect response framing, close OpenCMU, set `"diagnostics": true` in the `"weather"` object of the private `config.json`, and restart. SoftCDU and MobiFlight both write `weather-diagnostics.jsonl` in their active OpenCMU settings directory. The file rotates at 128 KiB and keeps one `.1` backup. Capture the UTC lookup time and corresponding trace for support. Review the redacted diagnostic files before sharing. Remove the key or set it to false and restart to disable logging. See [weather provider diagnostics](WEATHER_PROVIDERS.md).
+5. On the physical CDU, confirm the updated weather pages, the shared MSG indication and the return to native MENU and FMC using the validated hardware setup. Weather interoperability and physical acceptance of the new pages remain pending.

@@ -1,4 +1,11 @@
 # Changelog
+## 0.8.7b alpha — weather interoperability and dynamic providers
+
+- Decode ATIS-specific Hoppie framing with correlated request echoes, nested envelopes and validated station lists. Classify the observed KIAD wording as no data and resolve eligible directional selectors through the shared request worker.
+- Replace static airport coverage and legacy per-airport opt-ins with staged provider settings and evidence-based access gates. Keep live ATIS.info and ATIS.guru disabled pending supported access and usage conditions.
+- Show per-source lookup results on the CDU. Retain original bulletin text and distinguish directional query selectors from verified station identifiers.
+- Add opt-in rotated weather diagnostics with redacted response framing for future live acceptance. Keep the existing hardware transport and desktop launcher unchanged.
+
 ## 0.8.7a alpha — D-ATIS interoperability
 
 - Accept applicable live VATSIM bulletins with date-free or missing issue times and show AGE UNVERIFIED. Add bounded directional station lookup and a CDU selector for ambiguous replies.

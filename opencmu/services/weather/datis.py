@@ -16,26 +16,6 @@ ATIS_INFO = 'https://atis.info/api/'
 TYPES = {'arr': 'ARRIVAL', 'dep': 'DEPARTURE', 'combined': 'COMBINED'}
 
 
-# Successful airports observed in the vATIS-Sync capture dated 2026-11-29.
-# This is a conservative intersection for operator-confirmed coverage, not a live roster.
-OBSERVED_COVERAGE = frozenset("""
-KABQ KADW KALB KATL KAUS KBDL KBNA KBOI KBOS KBUF KBUR KBWI KCHS KCLE KCLT KCMH KCVG
-KDAL KDCA KDEN KDFW KDJT KDTW KELP KEWR KFLL KGSO KHOU KHPN KIAD KIAH KIND KJAX KJFK
-KLAS KLAX KLGA KLIT KMCI KMCO KMDW KMEM KMIA KMKE KMSP KMSY KOAK KOKC KOMA KONT KORD
-KPDX KPHL KPHX KPIT KPVD KRDU KRNO KRSW KSAN KSAT KSDF KSEA KSFO KSJC KSLC KSMF KSNA
-KSTL KTEB KTPA KTUL KVNY PANC PHNL TJSJ
-""".split())
-
-
-def atis_info_coverage(values):
-    """Apply the operator's opt-in only to observed airports."""
-    airports = values.get('atis_info_airports', []) if isinstance(values, dict) else []
-    if not isinstance(airports, list):
-        return ()
-    return tuple(dict.fromkeys(airport for airport in airports
-                               if isinstance(airport, str) and airport in OBSERVED_COVERAGE))
-
-
 def fetch_json(airport, root):
     if not AIRPORT.fullmatch(airport):
         raise ValueError('Invalid airport')
@@ -56,18 +36,20 @@ class AtisInfo:
     name = 'ATIS.INFO'
     real_world = True
 
-    def __init__(self, coverage, root, *, fetch=fetch_json, clock=utcnow):
-        self.coverage = frozenset(coverage)
+    def __init__(self, root, *, fetch=fetch_json, clock=utcnow):
         self.root, self.loader, self.clock = root, fetch, clock
 
     def covers(self, airport):
-        return airport in self.coverage
+        return bool(AIRPORT.fullmatch(airport))
+
+    def coverage_status(self, airport):
+        return 'COVERAGE UNKNOWN'
 
     async def fetch(self, airport, *, guard=None):
         if guard and not guard():
             return Result('CANCELLED')
         if not self.covers(airport):
-            return Result('OUT OF COVERAGE')
+            return Result('MALFORMED')
         try:
             rows = await asyncio.wait_for(asyncio.to_thread(self.loader, airport, self.root), TIMEOUT + 1)
         except TimeoutError:

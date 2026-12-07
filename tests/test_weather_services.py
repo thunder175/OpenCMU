@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 from opencmu.core.session import Session
 from opencmu.services.hoppie import Link, ProtocolError, parse_response
 from opencmu.services.live_atc import LiveATC
-from opencmu.services.weather.datis import AtisInfo, MAX_BYTES, atis_info_coverage, fetch_json
+from opencmu.services.weather.datis import AtisInfo, MAX_BYTES, fetch_json
 from opencmu.services.weather.fixtures import FixtureWeather
 from opencmu.services.weather.hoppie import HoppieATIS
 from opencmu.services.weather.manager import Weather
@@ -131,15 +131,16 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ProtocolError, 'WEATHER AUTH FAILED'):
             parse_response('error {Invalid logon}', 'inforeq')
 
-    async def test_atis_info_strict_json_and_scope(self):
+    async def test_atis_info_strict_json_and_dynamic_lookup(self):
         exact_text = '  SIMULATED BULLETIN\n KEEP THIS TEXT  '
         update = '2026-12-07T11:52:31.3485098Z'
         rows = [{'airport': 'KJFK', 'code': 'A', 'datis': exact_text, 'type': 'arr', 'time': '1130',
                  'updatedAt': update},
                 {'airport': 'KJFK', 'code': 'B', 'datis': 'SIM DEP', 'type': 'dep', 'time': '2026-12-07T11:55Z'}]
         loader = Mock(return_value=rows)
-        adapter = AtisInfo(('KJFK',), Path('/tmp'), fetch=loader, clock=lambda: NOW)
-        self.assertEqual((await adapter.fetch('EGLL')).status, 'OUT OF COVERAGE')
+        adapter = AtisInfo(Path('/tmp'), fetch=loader, clock=lambda: NOW)
+        self.assertEqual(adapter.coverage_status('EGLL'), 'COVERAGE UNKNOWN')
+        self.assertEqual((await adapter.fetch('E/LL')).status, 'MALFORMED')
         loader.assert_not_called()
         result = await adapter.fetch('KJFK')
         self.assertEqual(result.reports[0].text, exact_text)
@@ -147,9 +148,6 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.reports[0].received_at)
         self.assertEqual(result.reports[0].source_updated_at, update)
         self.assertEqual(result.reports[0].reported_time, '1130')
-        self.assertEqual(atis_info_coverage({'atis_info_airports': ['EGLL', 'KJFK', 'ZZZZ', 'PHNL']}),
-                         ('KJFK', 'PHNL'))
-        self.assertEqual(atis_info_coverage({}), ())
         self.assertEqual(result.reports[1].issued_at, NOW-timedelta(minutes=5))
         loader.return_value = [{**rows[0], 'airport': 'EGLL'}]
         self.assertEqual((await adapter.fetch('KJFK')).status, 'MALFORMED')
