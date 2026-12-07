@@ -1,4 +1,9 @@
 # Changelog
+## 0.8.7d alpha — Hoppie ATIS envelope extraction
+
+- Extract ATIS bulletins and multiline no-data notices from the `ok {acars info {…}}` reply envelope. Preserve the existing response correlation and bulletin classification rules.
+- Include the ACARS protocol marker in weather diagnostic shapes. Credential masking still runs before protocol markers are retained.
+
 ## 0.8.7c alpha — directional weather interoperability
 
 - Complete arrival and departure lookups when the initial VATSIM bulletin covers only one direction. A usable combined bulletin satisfies either direction or BOTH without another request.

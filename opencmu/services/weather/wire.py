@@ -33,7 +33,7 @@ def decode_reply(raw, selector, groups, error_type, *, secret=""):
         reject('MALFORMED ATIS ENVELOPE')
     body = text[status.end():].lstrip()
     echo = re.compile(r'^(?:REQUEST[ :]+)?VATATIS\s+' + re.escape(selector) + r'(?=$|\s|[}:])', re.I)
-    unwrap = re.compile(r'^(?:SERVER\s+)?(?:INFO|INFOREQ)\s*\{', re.I)
+    unwrap = re.compile(r'^(?:(?:SERVER\s+)?(?:INFO|INFOREQ)|ACARS\s+INFO)\s*\{', re.I)
 
     def fields(value, depth=0):
         if depth > 4:

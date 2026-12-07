@@ -26,6 +26,8 @@ LIST = 'ok {Multiple matching VATSIM ATIS stations: EGLL_A_ATIS EGLL_D_ATIS}'
 ARRIVAL = 'ok {EGLL_A_ATIS: INFORMATION ALPHA 1130Z\nSYNTHETIC ARRIVAL BULLETIN}'
 DEPARTURE = 'ok {THIS IS HEATHROW DEPARTURE INFORMATION BRAVO\nSYNTHETIC DEPARTURE BULLETIN}'
 COMBINED = 'ok {EGLL COMBINED ATIS INFORMATION A\nSYNTHETIC COMBINED BULLETIN}'
+KRDU_BULLETIN = 'KRDU ATIS INFO V 1751Z\nWIND 240 AT 8 KNOTS'
+KRDU_ACARS = f'ok {{acars info {{{KRDU_BULLETIN}}}}}'
 
 
 class OfflineRelay:
@@ -163,6 +165,48 @@ class InteropTests(IsolatedAsyncioTestCase):
             service, relay = self.service({'vatatis KIAD': invalid})
             self.assertEqual((await service.lookup(Request('KIAD', 'VATSIM ONLY', 'BOTH'))).status, 'MALFORMED')
             self.assertEqual(relay.selectors, ['vatatis KIAD'])
+
+    async def test_multiline_acars_info_no_data_resolves_both_selectors_once(self):
+        service, relay = self.service({
+            'vatatis KIAD': 'ok {acars info {THIS ATIS IS NOT\nAVAILABLE}}',
+            'vatatis KIAD_A': 'OK {AcArS\tINFO {THIS ATIS IS NOT\r\n AVAILABLE}}',
+            'vatatis KIAD_D': 'ok {acars info {NO ATIS AVAILABLE FOR KIAD}}',
+        })
+        result = await service.lookup(Request('KIAD', 'VATSIM ONLY', 'BOTH'))
+        self.assertEqual(result.status, 'NO DATA')
+        self.assertEqual(relay.selectors, ['vatatis KIAD', 'vatatis KIAD_A', 'vatatis KIAD_D'])
+        self.assertEqual(result.selector_attempts, (('KIAD', 'NO DATA'), ('KIAD_A', 'NO DATA'), ('KIAD_D', 'NO DATA')))
+
+    async def test_acars_info_keeps_airport_and_station_correlation(self):
+        for reply in (
+            'ok {vatatis KIAD} ' + KRDU_ACARS[3:],
+            'ok {acars info {KIAD ATIS INFO V 1751Z\nWIND 240 AT 8 KNOTS}}',
+            'ok {proxy info {' + KRDU_BULLETIN + '}}',
+        ):
+            with self.subTest(reply=reply):
+                service, relay = self.service({'vatatis KRDU': reply})
+                result = await service.lookup(Request('KRDU', 'VATSIM ONLY', 'BOTH'))
+                self.assertEqual(result.status, 'MALFORMED')
+                self.assertEqual(relay.selectors, ['vatatis KRDU'])
+        service, relay = self.service({
+            'vatatis KRDU': 'ok {acars info {THIS ATIS IS NOT AVAILABLE}}',
+            'vatatis KRDU_A': 'ok {acars info {KRDU_D_ATIS: INFORMATION V 1751Z\nWIND 240 AT 8 KNOTS}}',
+        })
+        result = await service.lookup(Request('KRDU', 'VATSIM ONLY', 'ARRIVAL'))
+        self.assertEqual(result.status, 'MALFORMED')
+        self.assertEqual(relay.selectors, ['vatatis KRDU', 'vatatis KRDU_A'])
+        self.assertFalse(result.reports)
+
+    def test_acars_info_diagnostic_marker_and_credential_redaction(self):
+        response = 'ok {acars info {KRDU ATIS INFO V 1751Z\nWIND 240 AT 8 KNOTS}}'
+        shape = parse_response(response, 'inforeq', packet='vatatis KRDU').weather_shape
+        self.assertTrue(shape.startswith('ok {acars info {KRDU ATIS INFO '))
+        self.assertNotIn('1751Z', shape)
+        self.assertNotIn('WIND', shape)
+        self.assertTrue(shape.endswith('}}'))
+        redacted = parse_response(response, 'inforeq', packet='vatatis KRDU', weather_secret='ACARS').weather_shape
+        self.assertNotIn('acars', redacted.lower())
+        self.assertTrue(redacted.startswith('ok {… info {'))
 
     async def test_both_directions_from_no_data_and_station_list(self):
         for initial in ('ok {THIS ATIS IS NOT AVAILABLE}',
@@ -422,6 +466,25 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         self.session.key(7)
         self.assertIn('REQUEST STATIONS AGAIN', frame(self.session))
         self.assertEqual(self.relay.selectors, ['vatatis EGLL', 'vatatis EGLL_A', 'vatatis EGLL_D'])
+
+    async def test_acars_info_bulletin_reaches_inbox_and_activates_msg(self):
+        self.session.cdu.fields['atis'] = 'KRDU'
+        self.relay.replies['vatatis KRDU'] = KRDU_ACARS
+        self.assertFalse(self.session.msg)
+        self.session.key(11)
+        await self.drain()
+        self.assertEqual(self.relay.selectors, ['vatatis KRDU'])
+        self.assertIn('TYPE UNSPECIFIED', frame(self.session))
+        self.assertTrue(self.session.msg)
+        record, = self.link.history
+        self.assertEqual(record['body'], KRDU_BULLETIN)
+        self.assertEqual(record['weather']['type'], 'UNSPECIFIED')
+        self.assertEqual(record['weather']['airport'], 'KRDU')
+        self.assertEqual(record['weather']['code'], 'V')
+        self.assertEqual(record['weather']['reported_time'], '1751Z')
+        self.assertIsNone(record['weather']['issued_at'])
+        saved, = json.loads((self.root/'history.json').read_text())
+        self.assertEqual(saved['body'], KRDU_BULLETIN)
 
     async def test_partial_arrival_and_departure_timeout_display_and_inbox(self):
         self.relay.replies.update({'vatatis EGLL': ARRIVAL, 'vatatis EGLL_D': TimeoutError()})
