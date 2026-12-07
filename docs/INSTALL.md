@@ -1,4 +1,4 @@
-# Installation — v0.8.7c repository baseline
+# Installation — v0.8.7d repository baseline
 
 ## Desktop quick start
 
@@ -231,3 +231,5 @@ Verify launch from a directory containing spaces and confirm that the extracted 
 3. Check AUTO, then REAL WORLD. Confirm a usable VATSIM report keeps priority and that disabled or access-unverified real-world sources appear under SOURCES. If no usable ATIS exists, use the separate METAR action.
 4. To collect response framing, close OpenCMU, set `"diagnostics": true` in the `"weather"` object of the private `config.json`, and restart. SoftCDU and MobiFlight both write `weather-diagnostics.jsonl` in their active OpenCMU settings directory. The file rotates at 128 KiB and keeps one `.1` backup. Capture the UTC lookup time and corresponding trace for support. Review the redacted diagnostic files before sharing. Remove the key or set it to false and restart to disable logging. See [weather provider diagnostics](WEATHER_PROVIDERS.md).
 5. On the physical CDU, confirm the updated weather pages, the shared MSG indication and the return to native MENU and FMC using the validated hardware setup. Weather interoperability and physical acceptance of the new pages remain pending.
+
+For the v0.8.7d envelope retest, compare the diagnostic marker and normalized result for a station with no ATIS and a station with an ordinary undated bulletin. If Hoppie sends the ACARS INFO envelope, the trace should retain that marker. Check NO DATA followed by eligible directional requests for the first case. In the second, check inbox delivery and MSG. An unqualified bulletin should show UNSPECIFIED.
