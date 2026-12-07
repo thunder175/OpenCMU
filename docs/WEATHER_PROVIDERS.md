@@ -20,9 +20,11 @@ The KIAD Hoppie message log supplied the no-data wording. The KCLT report identi
 
 ## VATSIM station resolution
 
-OpenCMU starts with the plain airport lookup. A verified no-data reply can trigger one `ICAO_A` request for ARRIVAL, one `ICAO_D` request for DEPARTURE, or both for BOTH. A valid station list can trigger the supported selector for a unique matching direction. A usable combined reply can satisfy BOTH without another request. Accepted list identifiers are ICAO_A or ICAO_A_ATIS, ICAO_D or ICAO_D_ATIS, and the unqualified ICAO_ATIS. The parser validates all listed identifiers against the requested airport. It separates a requested selector from an actual station when the latter has not been established.
+OpenCMU starts with the plain airport lookup. A verified no-data reply can trigger one `ICAO_A` request for ARRIVAL, one `ICAO_D` request for DEPARTURE, or both for BOTH. If the plain reply covers one direction, BOTH requests the missing direction and a single-direction request only follows up if the reply covers the opposite direction. A usable combined reply satisfies the request without another lookup. A valid station list can trigger the supported selector for a unique matching direction. Accepted list identifiers are ICAO_A or ICAO_A_ATIS, ICAO_D or ICAO_D_ATIS, and the unqualified ICAO_ATIS. The parser validates all listed identifiers against the requested airport. It separates a requested selector from an actual station when the latter has not been established.
 
 If ambiguity remains, use STATIONS at 4R and select a rendered station row. An unqualified choice sends the exact displayed identifier. Unresolved choices remain visible during eligible fallback. Each selector is attempted at most once per pilot-initiated lookup, subject to the existing three-second Hoppie pacing. Follow-ups stop on authentication, rate limiting, transport failure or connection change. A repeated station list cannot start a retry loop. Live unqualified selector behavior remains unverified. This release uses the corroborated Hoppie selectors and has no separate VATSIM station discovery dependency.
+
+Open SOURCES at 3R and use NEXT to review the individual selector outcomes after the provider summary. A successful bulletin remains available when a later selector fails. For example, the summary can show PARTIAL ATIS while the selector page shows OK for arrival and TIMEOUT for departure. Inbox review retains the selector outcomes alongside the original bulletin.
 
 [Directional payload corroboration in garmin3kacars at 1128923](https://github.com/liz3/garmin3kacars/blob/112892336faed5002388d255d61c98a8b94a48d1/src/Hoppie.mjs#L328-L354)
 
@@ -37,7 +39,7 @@ If ambiguity remains, use STATIONS at 4R and select a rendered station row. An u
 
 ## Configuration
 
-Use CONFIG → FLT PLANNING → WEATHER to edit policy, default type, fallback and age limits. PROVIDERS at 4R shows staged enablement on the left and effective runtime availability on the right. Return to WEATHER, choose VERIFY, review the switches, save and restart to apply. VATSIM defaults on. Real-world provider preferences default off and cannot override the supported-access gate. Legacy `atis_info_airports` entries are retained in existing JSON and ignored. They grant no new provider access.
+Use CONFIG → FLT PLANNING → WEATHER to edit policy, default type, fallback and age limits. PROVIDERS at 4R shows the staged preference on the left and the corresponding live access status on the right. An off preference shows DISABLED. An on preference shows ACCESS VERIFIED or ACCESS UNVERIFIED according to the provider capability gate. Return to WEATHER, choose VERIFY, review the switches, save and restart to apply. VATSIM defaults on. Real-world provider preferences default off and cannot override the supported-access gate. Legacy `atis_info_airports` entries are retained in existing JSON and ignored. They grant no new provider access.
 
 ```json
 {

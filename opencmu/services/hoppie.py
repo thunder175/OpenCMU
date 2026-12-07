@@ -248,6 +248,8 @@ class Link:
                 for report in outcome.reports:
                     meta = report.metadata(weather.settings, historical=query.historical)
                     meta['attempts'] = dict(outcome.attempts)
+                    if outcome.selector_attempts:
+                        meta['selector_attempts'] = dict(outcome.selector_attempts)
                     self.record('RX', report.provider, 'INFO', report.text, save=False, weather=meta)
                 if outcome.reports:
                     self.save()

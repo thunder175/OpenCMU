@@ -86,7 +86,8 @@ class AtisPage:
     def source_page_count(self, c):
         outcome = outcome_for(c, self.request(c))
         count = len(outcome.attempts) if outcome else 0
-        return max(1, (count + SOURCES_PER_PAGE - 1) // SOURCES_PER_PAGE)
+        provider_pages = max(1, (count + SOURCES_PER_PAGE - 1) // SOURCES_PER_PAGE)
+        return provider_pages + bool(outcome and outcome.selector_attempts)
 
     def source_key(self, c, code):
         c.page = max(0, min(self.source_page_count(c)-1, c.page + (1 if code == 29 else -1)))
@@ -100,6 +101,11 @@ class AtisPage:
         c.page = min(c.page, count-1)
         if count > 1:
             f.heading(ATIS_SOURCES, f'{c.page+1}/{count}')
+        if outcome.selector_attempts and c.page == count-1:
+            f.put(1, 'VATSIM SELECTORS', size=1)
+            for index, (selector, status) in enumerate(outcome.selector_attempts):
+                f.pair(2*index+2, selector, status)
+            return
         start = c.page * SOURCES_PER_PAGE
         for index, (provider, status) in enumerate(outcome.attempts[start:start+SOURCES_PER_PAGE]):
             row = 3*index + 1
@@ -205,4 +211,8 @@ def weather_review(meta, *, now=None):
         status = attempts.get('VATSIM')
         if status and status not in ('OK', 'NO DATA') and meta.get('provider') != 'VATSIM':
             lines.extend(['VATSIM STATUS', status])
+    selectors = meta.get('selector_attempts')
+    if isinstance(selectors, dict) and selectors:
+        lines.append('VATSIM SELECTORS')
+        lines.extend(f'{selector} {status}' for selector, status in selectors.items())
     return lines + ['']

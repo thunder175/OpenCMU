@@ -115,15 +115,17 @@ class WeatherConfig:
 
     def render(self, c, frame):
         if c.screen == WEATHER_PROVIDERS:
-            weather = getattr(c.link, 'weather', None)
             for index, registration in enumerate(REGISTRATIONS, 1):
-                name = registration.name
-                frame.put(2*index-1, name, size=1)
+                frame.put(2*index-1, registration.name, size=1)
                 enabled = self.draft_providers.get(registration.key, registration.default_enabled)
-                state = weather.provider_availability(name) if weather else 'UNAVAILABLE'
-                if not registration.access_verified and state != 'OFFLINE FIXTURE':
+                if not enabled:
+                    state = 'DISABLED'
+                elif registration.access_verified:
+                    state = 'ACCESS VERIFIED'
+                else:
                     state = 'ACCESS UNVERIFIED'
                 frame.pair(2*index, '<ON' if enabled else '<OFF', state)
+            frame.put(7, 'PREF / LIVE ACCESS', size=1)
             if self.legacy_airports:
                 frame.put(8, 'LEGACY AIRPORTS IGNORED', size=1)
             frame.put(9, 'STAGED CHANGES' if self.dirty else 'LEFT LSK STAGES ON/OFF', size=1)

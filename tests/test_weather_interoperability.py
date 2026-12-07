@@ -5,6 +5,7 @@ from email.message import Message
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 import urllib.error
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
@@ -84,6 +85,64 @@ class InteropTests(IsolatedAsyncioTestCase):
                 self.assertEqual(rendered.retrieved_at, NOW)
                 real.fetch.assert_not_called()
                 self.assertEqual(relay.selectors, ['vatatis EGLL'])
+                self.assertEqual(result.selector_attempts, (('EGLL', 'OK'),))
+
+    async def test_both_completes_plain_directional_bulletin(self):
+        for first, second, kind, suffix in (
+            (ARRIVAL, DEPARTURE, 'ARRIVAL', 'D'),
+            (DEPARTURE, ARRIVAL, 'DEPARTURE', 'A'),
+        ):
+            with self.subTest(initial=kind):
+                selector = f'EGLL_{suffix}'
+                service, relay = self.service({'vatatis EGLL': first, f'vatatis {selector}': second})
+                result = await service.lookup(self.query('BOTH'))
+                self.assertEqual(relay.selectors, ['vatatis EGLL', f'vatatis {selector}'])
+                self.assertEqual(result.selector_attempts, (('EGLL', 'OK'), (selector, 'OK')))
+                self.assertEqual({r.kind for r in result.reports}, {'ARRIVAL', 'DEPARTURE'})
+                plain = next(r for r in result.reports if r.kind == kind)
+                self.assertEqual((plain.selector, plain.text), ('EGLL', first[4:-1]))
+
+    async def test_specific_direction_resolves_opposite_plain_bulletin(self):
+        for kind, suffix, opposite, wanted in (
+            ('ARRIVAL', 'A', DEPARTURE, ARRIVAL),
+            ('DEPARTURE', 'D', ARRIVAL, DEPARTURE),
+        ):
+            with self.subTest(requested=kind):
+                selector = f'EGLL_{suffix}'
+                service, relay = self.service({'vatatis EGLL': opposite, f'vatatis {selector}': wanted})
+                result = await service.lookup(self.query(kind, 'VATSIM ONLY'))
+                self.assertEqual(relay.selectors, ['vatatis EGLL', f'vatatis {selector}'])
+                self.assertEqual(result.selector_attempts, (('EGLL', 'OK'), (selector, 'OK')))
+                self.assertEqual([(r.kind, r.text) for r in result.reports], [(kind, wanted[4:-1])])
+                service, relay = self.service({'vatatis EGLL': wanted})
+                self.assertEqual((await service.lookup(self.query(kind))).reports[0].selector, 'EGLL')
+                self.assertEqual(relay.selectors, ['vatatis EGLL'])
+
+    async def test_partial_keeps_bulletin_and_failed_selector_status(self):
+        for reply, status in (
+            (TimeoutError(), 'TIMEOUT'),
+            ('error {invalid logon}', 'AUTH FAILED'),
+            (urllib.error.HTTPError('https://example.invalid', 429, '', {}, None), 'RATE LIMITED'),
+            ('ok {unrelated content}', 'MALFORMED'),
+            ('ok {NO ATIS AVAILABLE}', 'NO DATA'),
+        ):
+            with self.subTest(status=status):
+                service, relay = self.service({'vatatis EGLL': 'ok {NO ATIS}', 'vatatis EGLL_A': ARRIVAL,
+                                               'vatatis EGLL_D': reply})
+                result = await service.lookup(self.query('BOTH', 'VATSIM ONLY'))
+                self.assertEqual(relay.selectors, ['vatatis EGLL', 'vatatis EGLL_A', 'vatatis EGLL_D'])
+                self.assertEqual(result.status, 'PARTIAL ATIS')
+                self.assertEqual(result.attempts, (('VATSIM', 'PARTIAL ATIS'),))
+                self.assertEqual(result.selector_attempts, (('EGLL', 'NO DATA'), ('EGLL_A', 'OK'), ('EGLL_D', status)))
+                self.assertEqual([(r.kind, r.station, r.text) for r in result.reports],
+                                 [('ARRIVAL', 'EGLL_A_ATIS', ARRIVAL[4:-1])])
+
+    async def test_failed_followup_to_opposite_direction_is_reported(self):
+        service, _ = self.service({'vatatis EGLL': ARRIVAL, 'vatatis EGLL_D': TimeoutError()})
+        result = await service.lookup(self.query('DEPARTURE', 'VATSIM ONLY'))
+        self.assertEqual(result.status, 'TIMEOUT')
+        self.assertFalse(result.reports)
+        self.assertEqual(result.selector_attempts, (('EGLL', 'OK'), ('EGLL_D', 'TIMEOUT')))
 
     async def test_correlated_envelopes_for_observed_no_data(self):
         for reply in (
@@ -268,12 +327,18 @@ class InteropTests(IsolatedAsyncioTestCase):
     async def test_partial_then_combined_keeps_provenance(self):
         separate = 'ok {EGLL ARRIVAL ATIS A 1130Z. ORIGINAL ARRIVAL}'
         combined = real_report('COMBINED', NOW)
-        service, _ = self.service({'vatatis EGLL': separate}, RealFixture(combined))
+        service, _ = self.service({'vatatis EGLL': separate, 'vatatis EGLL_D': TimeoutError()}, RealFixture(combined))
         result = await service.lookup(self.query())
         self.assertEqual([(report.provider, report.kind) for report in result.reports],
                          [('VATSIM', 'ARRIVAL'), ('ATIS.INFO', 'COMBINED')])
-        self.assertNotEqual(result.status, 'PARTIAL ATIS')
-        service, _ = self.service({'vatatis EGLL': separate})
+        self.assertEqual(result.status, 'VATSIM UNVERIFIED')
+        self.assertEqual(result.selector_attempts, (('EGLL', 'OK'), ('EGLL_D', 'TIMEOUT')))
+        stale = real_report('COMBINED', NOW - timedelta(minutes=121))
+        service, _ = self.service({'vatatis EGLL': separate, 'vatatis EGLL_D': TimeoutError()}, RealFixture(stale))
+        result = await service.lookup(self.query())
+        self.assertEqual(result.status, 'PARTIAL ATIS')
+        self.assertEqual(result.attempts, (('VATSIM', 'PARTIAL ATIS'), ('ATIS.INFO', 'STALE')))
+        service, _ = self.service({'vatatis EGLL': separate, 'vatatis EGLL_D': 'ok {NO ATIS}'})
         self.assertEqual((await service.lookup(self.query())).status, 'PARTIAL ATIS')
         service, _ = self.service({}, RealFixture(real_report('ARRIVAL', NOW),
                                                  real_report('COMBINED', NOW - timedelta(minutes=30))))
@@ -358,15 +423,76 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         self.assertIn('REQUEST STATIONS AGAIN', frame(self.session))
         self.assertEqual(self.relay.selectors, ['vatatis EGLL', 'vatatis EGLL_A', 'vatatis EGLL_D'])
 
+    async def test_partial_arrival_and_departure_timeout_display_and_inbox(self):
+        self.relay.replies.update({'vatatis EGLL': ARRIVAL, 'vatatis EGLL_D': TimeoutError()})
+        self.session.key(11)
+        await self.drain()
+        self.assertIn('PARTIAL ATIS', frame(self.session))
+        self.session.key(9)
+        self.assertIn('1/2', frame(self.session))
+        self.session.key(29)
+        rows = frame(self.session).splitlines()
+        self.assertIn('VATSIM SELECTORS', rows[1])
+        self.assertEqual(rows[2].split(), ['EGLL', 'OK'])
+        self.assertEqual(rows[4].split(), ['EGLL_D', 'TIMEOUT'])
+        self.session.key(28)
+        self.assertIn('PARTIAL ATIS', frame(self.session))
+
+        record = self.link.history[-1]
+        self.assertEqual(record['body'], ARRIVAL[4:-1])
+        self.assertEqual(record['weather']['station'], 'EGLL_A_ATIS')
+        self.assertEqual(record['weather']['selector_attempts'], {'EGLL': 'OK', 'EGLL_D': 'TIMEOUT'})
+        saved = json.loads((self.root/'history.json').read_text())
+        self.assertEqual(saved[-1]['weather'], record['weather'])
+        self.session.cdu.open_message(record)
+        review = frame(self.session)
+        self.assertIn('EGLL_D TIMEOUT', review)
+        self.assertIn('VATSIM SELECTORS', review)
+
+    async def test_connection_generation_changes_during_directional_exchange(self):
+        self.relay.replies.update({'vatatis EGLL': 'ok {NO ATIS}', 'vatatis EGLL_A': ARRIVAL})
+        entered, release = asyncio.Event(), Event()
+        loop = asyncio.get_running_loop()
+        original_exchange = self.link.exchange
+
+        def delayed_exchange(code, owner, kind, peer, packet):
+            result = original_exchange(code, owner, kind, peer, packet)
+            if packet == 'vatatis EGLL_A':
+                loop.call_soon_threadsafe(entered.set)
+                if not release.wait(timeout=3):
+                    raise RuntimeError('Directional test fixture did not resume')
+            return result
+
+        self.link.exchange = delayed_exchange
+        self.session.key(11)
+        try:
+            async with asyncio.timeout(1):
+                await entered.wait()
+            self.link.clear_connection()
+            self.link.active, self.link.status = 'TEST42', 'CONNECTED'
+        finally:
+            release.set()
+        await self.drain()
+        self.assertEqual(self.relay.selectors, ['vatatis EGLL', 'vatatis EGLL_A'])
+        self.assertFalse(self.link.history)
+        self.assertEqual(self.link.weather.outcome.selector_attempts, ())
+        self.assertNotIn('SOURCES>', frame(self.session))
+
     def test_weather_config_saves_default_off_opt_in_and_reports_provider_state(self):
         self.link.clear_connection()
         self.session.config()
         for code in (2, 10, 10):
             self.session.key(code)
-        page = frame(self.session)
-        self.assertIn('ATIS.GURU', page)
-        self.assertIn('ACCESS UNVERIFIED', page)
+        rows = frame(self.session).splitlines()
+        self.assertEqual(rows[2].split(), ['<ON', 'ACCESS', 'VERIFIED'])
+        self.assertEqual(rows[4].split(), ['<OFF', 'DISABLED'])
+        self.assertEqual(rows[6].split(), ['<OFF', 'DISABLED'])
+        self.session.key(1)
+        self.assertEqual(frame(self.session).splitlines()[2].split(), ['<OFF', 'DISABLED'])
+        self.session.key(1)
         self.session.key(2)
+        self.assertEqual(frame(self.session).splitlines()[4].split(), ['<ON', 'ACCESS', 'UNVERIFIED'])
+        self.assertEqual(frame(self.session).splitlines()[6].split(), ['<OFF', 'DISABLED'])
         self.assertIn('STAGED CHANGES', frame(self.session))
         self.session.key(6)
         self.assertIn('<REAL WX OFF', frame(self.session))

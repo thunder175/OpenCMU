@@ -4,7 +4,7 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.8.7b.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline: v0.8.7c.** Source is MIT-licensed. The project remains a private alpha during release review.
 
 ## Capabilities and status
 
@@ -36,7 +36,7 @@ SoftCDU uses Python's standard library and Tk. Hardware and the complete regress
 
 Open CONFIG to choose Generic, Pagani Air Cargo or Custom. Airline changes apply after restart. Generic TELEX works with a manually entered recipient, and the Pagani parser is optional. See the [portable airline profile schema](docs/AIRLINE_PROFILE.md) and [page fidelity matrix](docs/PAGE_FIDELITY.md). Generate a local offline atlas with `python tools/build_page_atlas.py`, or open `docs/opencmu-page-atlas.html` from the deployment ZIP.
 
-D-ATIS AUTO checks VATSIM first and can resolve arrival and departure selectors after a verified no-data reply. The CDU shows individual provider outcomes. Real-world provider settings are staged at the provider level. Live ATIS.info and ATIS.guru remain gated pending supported access and usage terms. See [weather policies, provider evidence and diagnostics](docs/WEATHER_PROVIDERS.md).
+D-ATIS AUTO checks VATSIM first and can request a missing arrival or departure bulletin after a one-direction or verified no-data reply. ATIS SOURCES and inbox review retain individual selector outcomes. The CDU shows staged provider preferences and live access capability. Live ATIS.info and ATIS.guru remain gated pending supported access and usage terms. See [weather policies, provider evidence and diagnostics](docs/WEATHER_PROVIDERS.md).
 
 ## Architecture
 

@@ -1,4 +1,10 @@
 # Changelog
+## 0.8.7c alpha — directional weather interoperability
+
+- Complete arrival and departure lookups when the initial VATSIM bulletin covers only one direction. A usable combined bulletin satisfies either direction or BOTH without another request.
+- Keep each selector outcome in ATIS SOURCES and inbox metadata. Preserve a usable bulletin when the other selector fails.
+- Show staged provider preferences alongside live access capability. Providers with the preference off show DISABLED.
+
 ## 0.8.7b alpha — weather interoperability and dynamic providers
 
 - Decode ATIS-specific Hoppie framing with correlated request echoes, nested envelopes and validated station lists. Classify the observed KIAD wording as no data and resolve eligible directional selectors through the shared request worker.
