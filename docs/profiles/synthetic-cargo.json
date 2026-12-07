@@ -1,0 +1,17 @@
+{
+  "schema": "opencmu-airline-profile",
+  "version": 1,
+  "airline": {
+    "preset": "custom",
+    "name": "Synthetic Cargo",
+    "icao_prefix": "SYN",
+    "load_control": "",
+    "dispatch": "",
+    "operations": "",
+    "maintenance": "",
+    "loadsheet_request": "",
+    "loadsheet_format": "",
+    "services": [],
+    "templates": {"telex": "SIMULATION CHECK\nPLEASE CONFIRM"}
+  }
+}

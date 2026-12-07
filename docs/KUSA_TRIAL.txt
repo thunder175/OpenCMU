@@ -1,4 +1,5 @@
-Repository layout note: Windows batch launchers are in launchers/. In a packaged runtime ZIP they are at the root. See docs/INSTALL.md.
+Current desktop startup: open Start_OpenCMU.bat and select Live Simulation → KUSA probe under Advanced options.
+See INSTALL.md for command-line equivalents. The original procedure follows.
 
 OpenCMU 0.7.4c — experimental KUSA logon probe (FLIGHT SIMULATION ONLY)
 Extract separately. Run Start_KUSA_Trial.bat. Normal live and controlled-peer launchers

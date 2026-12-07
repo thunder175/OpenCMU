@@ -1,4 +1,17 @@
 # Changelog
+## 0.8.6a alpha — unified desktop startup and configuration consistency
+
+- Standardize Pagani preset defaults across CDU selection, legacy settings and portable import. Use PGI as the default network filing prefix and preserve explicit overrides and manual dispatch.
+- Require a paginated before/after review of staged airline configuration before saving.
+- Reference BlueBird v1.01 for supplementary AOC formatting. Align the ACARS message list and review header and clarify fixed D-ATIS settings.
+- Add the unified Windows launcher, four desktop startup modes, isolated Development Lab fixtures, and a searchable offline atlas. Package one primary desktop launcher.
+
+## 0.8.6 alpha — Pegasus interface and configurable airlines
+
+- Align offline ATC request navigation with the Pegasus Section 17 LSK positions and fix clipping in loadsheet section navigation.
+- Add a shared CONFIG index, staged airline editing with explicit save, optional PAC parsing, local message templates, and portable profile import/export.
+- Publish the CDU page fidelity matrix and deterministic offline atlas with display and navigation regressions.
+
 ## 0.8.4 alpha — experimental CPDLC response validation
 
 - Add a separate response-validation profile for explicitly allowlisted, consenting simulation test peers. Keep manual and KUSA modes response-disabled and preserve the existing controlled-peer trial.

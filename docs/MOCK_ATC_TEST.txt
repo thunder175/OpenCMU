@@ -1,4 +1,5 @@
-Repository layout note: Windows batch launchers are in launchers/. In a packaged runtime ZIP they are at the root. See docs/INSTALL.md.
+Current desktop startup: open Start_OpenCMU.bat and select Development Lab → Mock ATC under Advanced options.
+See INSTALL.md for command-line equivalents. The original procedure follows.
 
 OpenCMU 0.7.3 — offline transport test
 =====================================

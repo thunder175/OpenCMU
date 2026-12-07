@@ -80,6 +80,10 @@ def exercise_integrated():
             app.menu(); app.key(12); assert app.native_page=='MENU'
             app.key(11); assert app.native_page=='SETTINGS'
             app.menu(); app.key(10); assert app.cdu.screen=='SYSTEM CONFIG'
+            app.key(10); app.key(2); app.key(11)
+            assert app.cdu.screen == 'CONFIG SAVE'
+            app.key(12)
+            assert app.cdu.screen == 'SYSTEM CONFIG' and not (Path(path)/'config.json').exists()
             app.key(1); assert app.cdu.screen=='STATUS'
             app.key(6); app.key(6); assert app.cdu.mode==0 and app.overlay.enabled
             app.key(2); assert app.cdu.screen=='HOME'
@@ -111,7 +115,7 @@ def exercise_atc():
             assert app.msg.cget('fg')!='#ffc45b'
             app.menu(); app.key(2); assert app.cdu.atc.service.active
             app.menu(); app.key(3); assert app.cdu.atc.screen=='INDEX'
-            app.key(7); app.key(7); app.key(11)
+            app.key(2); app.key(7); app.key(11)
             assert app.cdu.atc.screen == 'VERIFY REQUEST'
             app.key(11); app.key(7)
             assert app.cdu.atc.selected.status == 'PENDING'
@@ -268,5 +272,224 @@ def exercise_response_validation():
     print('CPDLC RESPONSE VALIDATION GUI MOCK PASS')
 
 
+def exercise_offline_config():
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    with tempfile.TemporaryDirectory() as path:
+        root = tk.Tk()
+        app = Emulator(root, loop, Path(path))
+        try:
+            app.key(10)
+            app.key(10)
+            app.key(2)
+            app.key(11)
+            assert app.cdu.screen == 'CONFIG SAVE'
+            assert not (Path(path)/'config.json').exists()
+            while app.cdu.page + 1 < len(app.cdu.config.review_pages()):
+                app.key(29)
+            app.key(11)
+            assert app.cdu.config.restart_required
+            assert app.link.loadsheet is None
+            app.key(6)
+            app.key(6)
+            assert app.cdu.screen == 'SYSTEM MENU'
+        finally:
+            app.close()
+            loop.run_until_complete(loop.shutdown_default_executor())
+            loop.close()
+        root = tk.Tk()
+        reopened = Emulator(root, asyncio.new_event_loop(), Path(path))
+        try:
+            assert reopened.link.loadsheet.structured
+            assert reopened.link.loadsheet.profile.load_control == 'PACLD'
+        finally:
+            reopened.close()
+            reopened.loop.run_until_complete(reopened.loop.shutdown_default_executor())
+            reopened.loop.close()
+    print('OFFLINE CDU CONFIG GUI PASS')
+
+
+def exercise_development_startup_and_fixtures():
+    import json
+    from unittest.mock import patch
+    from opencmu.interfaces.startup import CONFIG, LAB, LIVE, PREVIEW, StartupSelector
+    from opencmu.services.hoppie import http_exchange
+
+    with tempfile.TemporaryDirectory(prefix='OpenCMU profile with spaces ') as folder:
+        settings = Path(folder)/'Private Settings'
+        settings.mkdir()
+        private = settings/'config.json'
+        private.write_text(json.dumps({'mode': 'live', 'simbrief': {'username': 'PRIVATE TEST'},
+                                       'airline': {'preset': 'pagani-air-cargo'}}))
+        (settings/'credentials.json').write_text('{"hoppie_code":"PRIVATE-FAKE"}')
+        original = private.read_bytes()
+        root = tk.Tk()
+        root.withdraw()
+        selector = StartupSelector(root, settings)
+        assert selector.mode.get() == LAB
+        selector.show_advanced.set(True)
+        for mode in (LIVE, PREVIEW, CONFIG, LAB):
+            selector.mode.set(mode)
+            selector.refresh()
+        selector.transport.set('Response Validation Mock')
+        selector.start()
+        assert selector.result.mode == LAB
+        root.destroy()
+
+        def run(path, transport, scenarios, airline=None):
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            window = tk.Tk()
+            app = Emulator(window, loop, path, profile_root=settings, development=transport, dev_airline=airline)
+
+            def wait(predicate):
+                deadline = time.monotonic()+2
+                while not predicate() and time.monotonic() < deadline:
+                    window.update()
+                    time.sleep(.01)
+                assert predicate()
+                window.update()
+
+            try:
+                assert 'OFFLINE' in window.title() and not app.live
+                assert app.link.exchange is not http_exchange
+                assert app.session.flight.simbrief.params == {'userid': '1'}
+                assert app.session.flight.simbrief.path.parent == path
+                scenarios(app, wait)
+            finally:
+                app.close()
+                loop.run_until_complete(loop.shutdown_default_executor())
+                loop.close()
+
+        def pac_and_atc(app, wait):
+            app.mode(2)
+            app.cdu.go('INIT')
+            app.key(11)
+            app.lab.fetch_ofp()
+            wait(lambda: app.session.flight.simbrief.task.done())
+            app.key(11)
+            app.key(11)
+            assert app.cdu.fields['flight'] == 'PGI42'
+            app.cdu.go('STATUS')
+            app.key(11)
+            wait(lambda: not app.link.busy)
+            app.cdu.go('LOADSHEET')
+            app.key(7)
+            app.key(7)
+            wait(lambda: not app.link.busy)
+            assert app.link.loadsheet.status == 'REQUESTED'
+            app.lab.pac_sheet()
+            app.lab.revised()
+            app.lab.conflicting_sheet()
+            assert app.link.loadsheet.reply_status == 'EDITION CONFLICT'
+            assert app.link.loadsheet.latest_valid(app.cdu.fields, app.session.flight.adopted).result.sheet.edition == 1
+            app.lab.no_flight()
+            assert app.link.loadsheet.reply_status == 'NO PAC FLIGHT FOUND'
+            app.lab.weather()
+            app.lab.telex()
+            assert any(record['kind'] == 'INFO' for record in app.link.history)
+
+            app.mode(1)
+            app.cdu.scratch = 'OCMUT1'
+            app.key(1)
+            app.key(7)
+            app.key(11)
+            wait(lambda: not app.link.busy)
+            app.lab.accept()
+            wait(lambda: not app.link.busy)
+            app.lab.multiple()
+            wait(lambda: not app.link.busy)
+            service = app.cdu.atc.service
+            assert len(service.pending) == 3
+            app.lab.replay()
+            wait(lambda: not app.link.busy)
+            assert service.duplicates == 1
+            app.lab.conflict()
+            wait(lambda: not app.link.busy)
+            assert any(message.status == 'CONFLICT' for message in service.messages)
+            app.lab.interrupt()
+            wait(lambda: not app.link.busy)
+            assert service.state == 'RECOVERY REQUIRED'
+            app.lab.interrupt()
+            wait(lambda: not app.link.busy)
+            assert service.can_confirm_closure
+            app.lab.close_peer()
+            assert service.confirm_peer_closed()
+            assert service.connect('OCMUT2', 'PGI42')
+            wait(lambda: not app.link.busy)
+            app.lab.reject()
+            wait(lambda: not app.link.busy)
+            assert service.state == 'LOGON REJECTED'
+
+        def raw_loadsheet(app, wait):
+            app.mode(2)
+            app.cdu.fields['flight'] = 'SIM42'
+            app.cdu.go('STATUS')
+            app.key(11)
+            wait(lambda: not app.link.busy)
+            app.cdu.go('LOADSHEET')
+            app.key(7)
+            app.key(7)
+            wait(lambda: not app.link.busy)
+            app.lab.raw_sheet()
+            app.key(8)
+            assert app.cdu.screen == 'LOADSHEET REVIEW'
+            assert 'SYNTHETIC RAW LOADSHEET' in app.cdu.loadsheet_review['body']
+            app.key(11)
+            assert app.link.loadsheet.status == 'RECEIVED'
+
+        def fresh(app, wait):
+            assert not app.link.history and not app.link.active
+            assert app.session.flight.adopted is None
+            assert not app.session.flight.simbrief.path.exists()
+
+        with (patch('urllib.request.urlopen', side_effect=AssertionError('External OFP attempted')),
+              patch('urllib.request.OpenerDirector.open', side_effect=AssertionError('External relay attempted'))):
+            run(Path(folder)/'First Fixture', 'Response Validation Mock', pac_and_atc)
+            run(Path(folder)/'Reset Fixture', 'Protocol Lab', fresh)
+            run(Path(folder)/'Raw Fixture', 'Local ATC', raw_loadsheet, 'Raw loadsheet fixture')
+        assert private.read_bytes() == original
+        assert (settings/'credentials.json').read_text() == '{"hoppie_code":"PRIVATE-FAKE"}'
+        assert not (settings/'simbrief_ofp.json').exists()
+    print('UNIFIED STARTUP, ISOLATED DEVELOPMENT FIXTURES AND RESET GUI PASS')
+
+
+def exercise_archive_desktop():
+    import contextlib
+    import io
+    import subprocess
+    import sys
+    from zipfile import ZipFile
+    from tools import build_release
+
+    with tempfile.TemporaryDirectory(prefix='OpenCMU archive with spaces ') as folder:
+        root = Path(folder)
+        with contextlib.redirect_stdout(io.StringIO()):
+            archive_path = build_release.main(root)
+        extracted = root/'Extracted Runtime'
+        with ZipFile(archive_path) as archive:
+            archive.extractall(extracted)
+        smoke = """
+import runpy
+from unittest.mock import patch
+import opencmu.interfaces.softcdu as desktop
+
+Original = desktop.Emulator
+class Smoke(Original):
+    def __init__(self, root, loop, path, **options):
+        super().__init__(root, loop, path, **options)
+        assert self.lab and not self.live
+        assert self.cdu.screen == 'SYSTEM MENU'
+        assert self.session.flight.simbrief.params == {'userid': '1'}
+        root.after(40, self.close)
+
+with patch.object(desktop, 'Emulator', Smoke):
+    runpy.run_path('softcdu.py', run_name='__main__')
+"""
+        subprocess.run([sys.executable, '-c', smoke, '--development-lab',
+                        '--settings-dir', str(root/'Private Settings')], cwd=extracted, check=True, timeout=15)
+    print('EXTRACTED ARCHIVE DESKTOP GUI PASS')
+
+
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_trial(); exercise_response_validation()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_trial(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop()

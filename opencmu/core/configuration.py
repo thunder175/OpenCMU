@@ -40,3 +40,49 @@ def trusted_https_context(root=ROOT):
             context.load_verify_locations(cafile=str(bundle))
             break
     return context
+
+
+def settings_snapshot(root):
+    """Read a writable settings snapshot, preserving its original bytes for conflict checks."""
+    if root is None:
+        raise ValueError('SETTINGS UNAVAILABLE')
+    try:
+        raw = (Path(root) / 'config.json').read_bytes()
+    except FileNotFoundError:
+        return None, {}
+    try:
+        values = json.loads(raw.decode('utf-8-sig'))
+        if isinstance(values, dict):
+            return raw, values
+    except ValueError:
+        pass
+    raise ValueError('CHECK CONFIG FILE')
+
+
+def save_airline(root, previous, profile):
+    """Atomically save only airline fields, preserving unrelated configuration."""
+    import tempfile
+
+    raw, settings = settings_snapshot(root)
+    if raw != previous:
+        raise ValueError('REOPEN CONFIG TO UPDATE')
+    airline = settings.get('airline', {})
+    if not isinstance(airline, dict):
+        raise ValueError('CHECK AIRLINE CONFIG')
+    settings['airline'] = {**airline, **profile}
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=root, delete=False) as stream:
+            temp = Path(stream.name)
+            json.dump(settings, stream, ensure_ascii=True, indent=2)
+            stream.write('\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        if settings_snapshot(root)[0] != previous:
+            raise ValueError('REOPEN CONFIG TO UPDATE')
+        os.replace(temp, root / 'config.json')
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)

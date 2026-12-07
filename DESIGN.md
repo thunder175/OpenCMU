@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.4
+# OpenCMU design history through v0.8.6a
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -261,3 +261,27 @@ EasyCPDLC-Modernized at [6e6d141](https://github.com/fresH229a/EasyCPDLC-Moderni
 The received MIN distinguishes current dialogues. A byte-equivalent decoded repeat is ignored. A conflicting packet quarantines the affected pending dialogue and invalidates any confirmation. The same-session checks are repeated after the link pacing delay, before an exchange begins. A send already in progress cannot be recalled. Session reset or a failed poll invalidates response eligibility even if a later poll restores the link. Active and archived records are in memory. Message IDs are never reused within a launch and the existing range 1–63 reserves 63 for termination. The codec lacks a unique session identity across launches, so a fresh pilot callsign and coordinated queue handling are essential. Prior-session packets with other references cannot update a current dialogue.
 
 Unsupported external functionality includes automatic handoff and data authority, arbitrary CPDLC message elements or free text, structured external requests, peer delivery receipts, generic remote closure receipts, and any FMC or aircraft action. A handoff or end notice asks the pilot to check with the peer. Offline structured requests and legacy profiles retain their existing behavior.
+
+### v0.8.6 interface fidelity and airline configuration
+
+A shared Python configuration index uses the existing CONFIG entry points. Unsupported aircraft, display and account edits are labeled unavailable. Airline settings are staged in the CDU, validated, confirmed and atomically saved outside active sessions. The running Session retains its configuration until restart. The persistence path preserves unknown keys and refuses malformed settings or a changed snapshot. It never reads or writes the credentials file.
+
+The aircraft-independent registry uses the existing airline config object and supports generic, Pagani and custom profiles. Legacy address overrides infer services when none are declared. Custom parser selection is limited to the built-in PAC parser or raw TELEX. Templates prefill empty pilot drafts only. Portable profile files have an explicit allowlist of data fields and carry no response permissions.
+
+The atlas invokes the shared renderer with deterministic clocks, synthetic records and an exchange function that fails if called. The fidelity matrix records source figure numbers, simplified behavior and unsupported controls. Section 17 of the supplied Pegasus excerpt is the ATC reference. The BlueBird guide was unavailable during the initial audit. The v0.8.6a reference follow-up records the subsequent comparison. Earlier operational and hardware acceptance requirements still apply.
+
+### v0.8.6a desktop startup and consistency
+
+Pagani settings resolve under the same registry defaults for legacy configuration, CDU selection and portable import. The default filing prefix is PGI. PAC is Pagani's internal website prefix. The prefix remains advisory and explicit overrides survive. The reference is Pagani's implementations of filing_icao, site_flight_number and atc_callsign at [9016ff2](https://github.com/joemcf09/pac-acars/blob/9016ff2ac20bf89d2fa0a90f59479259509346ae/app.py#L1251-L1284).
+
+Shared CONFIG reviews before/after field values over several pages. Each page must render before SAVE. Switching out of CONFIG discards uncommitted edits. A saved profile applies on restart, while the current session retains its active snapshot. Save uses the existing active-session and configuration conflict guards.
+
+The desktop startup selector always defaults to Development Lab. Transport and fixture airline preferences are the only remembered selector values. Live is a launch-time choice and requires consent before credential access. Opening the application never connects it. Configuration uses the same CDU and save path, and the desktop Session menu returns to startup.
+
+The Development Lab composes Local ATC, Mock ATC, Protocol Lab or the existing response-validation stack with a fixture exchange. Synthetic SimBrief uses the same normalization, review and adopt flow with a temporary cache and no private account. A lab reset recreates runtime state without touching private settings or history. The response-validation mock marks its link OFFLINE FIXTURE and exercises the real queue, parser, dispatch and recovery transitions. The optional scenario menu is desktop-only and absent from live sessions. Simulated station closure still requires the appropriate CDU confirmation.
+
+The release explicitly includes Start_OpenCMU.bat and excludes the historical desktop wrappers. The atlas has local category and state filters, search and per-frame links. Automatic v0.8.5 handoffs were deferred. Existing hardware transport, native FMC routing and live CPDLC permissions remain unchanged.
+
+### AOC reference follow-up
+
+The supplied BlueBird 757 ACARS User and Training Guide v1.01 supplements the Pegasus Section 17 review. BlueBird figures 03–04 inform the aligned ACARS message list and review header. Figure 39 informs the placement of the fixed weather source and single-report indication. The matrices and atlas record other applicable figures and intentional deviations. The underlying weather, TELEX, loadsheet, SimBrief and CPDLC behavior keeps its existing scope.
