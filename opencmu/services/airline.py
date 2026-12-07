@@ -1,5 +1,5 @@
 """Aircraft-independent AOC addressing and raw loadsheet review."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from .loadsheet.models import Parser, ParseResult, SourceMessage
 from .loadsheet.pagani import parse as parse_pagani
@@ -15,6 +15,66 @@ def station(value):
     return value if CALLSIGN.fullmatch(value) else ''
 
 
+SERVICES = ('loadsheet', 'dispatch', 'operations', 'maintenance')
+TEMPLATES = ('telex', 'dispatch', 'operations', 'maintenance')
+PROFILE_FIELDS = ('name', 'icao_prefix', 'load_control', 'dispatch', 'operations', 'maintenance',
+                  'loadsheet_request', 'loadsheet_format', 'services', 'templates')
+PROFILE_REGISTRY = {
+    'generic': {'name': 'Generic'},
+    'pagani-air-cargo': {'name': 'Pagani Air Cargo', 'icao_prefix': 'PAC', 'load_control': 'PACLD',
+                        'loadsheet_request': 'REQ LS', 'loadsheet_format': 'pagani'},
+    'custom': {'name': 'Custom'},
+}
+
+
+def profile_values(config):
+    """Read legacy overrides and infer services only when the list is absent."""
+    preset = config.get('preset', 'custom')
+    preset = preset if isinstance(preset, str) and preset in PROFILE_REGISTRY else 'custom'
+    values = {**dict.fromkeys(PROFILE_FIELDS, ''), **PROFILE_REGISTRY[preset]}
+    values.update({name: config[name] for name in PROFILE_FIELDS if name in config})
+    if 'services' not in config:
+        values['services'] = [service for service in SERVICES
+                              if (values['load_control'] and values['loadsheet_request']
+                                  if service == 'loadsheet' else values[service])]
+    if 'templates' not in config:
+        values['templates'] = {}
+    return {'preset': preset, **values}
+
+
+def validate_profile(config):
+    """Validate an expanded profile without interpreting any text as code."""
+    for key, limit in {'name': 24, 'loadsheet_request': 80}.items():
+        value = config.get(key)
+        if (not isinstance(value, str) or len(value) > limit
+                or any(not 32 <= ord(char) <= 126 for char in value)
+                or (key == 'name' and not value.strip())):
+            raise ValueError('CHECK ' + key.replace('_', ' ').upper())
+    prefix = config.get('icao_prefix')
+    if not isinstance(prefix, str) or (prefix and not re.fullmatch('[A-Z]{3}', prefix)):
+        raise ValueError('CHECK ICAO PREFIX')
+    for key in ('load_control', 'dispatch', 'operations', 'maintenance'):
+        value = config.get(key)
+        if not isinstance(value, str) or (value and not CALLSIGN.fullmatch(value)):
+            raise ValueError('CHECK ' + key.replace('_', ' ').upper())
+    if config.get('loadsheet_format') not in ('', *LOADSHEET_PARSERS):
+        raise ValueError('CHECK PARSER')
+    services = config.get('services')
+    if not isinstance(services, list) or any(service not in SERVICES for service in services):
+        raise ValueError('CHECK SERVICES')
+    if len(services) != len(set(services)):
+        raise ValueError('DUPLICATE SERVICE')
+    templates = config.get('templates')
+    if not isinstance(templates, dict) or any(
+        key not in TEMPLATES or not isinstance(value, str) or not value.strip() or len(value) > 120
+        or len(value.split('\n')) > 5
+        or any(len(line) > 24 or any(not 32 <= ord(char) <= 126 for char in line)
+               for line in value.split('\n'))
+        for key, value in templates.items()
+    ):
+        raise ValueError('CHECK MESSAGE TEMPLATES')
+
+
 @dataclass(frozen=True)
 class AirlineProfile:
     name: str
@@ -24,21 +84,42 @@ class AirlineProfile:
     maintenance: str
     operations: str
     loadsheet_format: str = ''
+    icao_prefix: str = ''
+    services: tuple[str, ...] = ()
+    templates: dict[str, str] = field(default_factory=dict)
+    preset: str = 'custom'
 
     @classmethod
     def from_settings(cls, settings):
         config = settings.get('airline')
         if not isinstance(config, dict):
             return None
-        pagani = config.get('preset') == 'pagani-air-cargo'
-        request = config.get('loadsheet_request', 'REQ LS' if pagani else '')
+        values = profile_values(config)
+        # Existing private files accepted lowercase stations and ignored bad optional fields.
+        for key in ('load_control', 'dispatch', 'operations', 'maintenance'):
+            values[key] = station(values[key])
+        name = ''.join(char for char in str(values['name']) if 32 <= ord(char) <= 126)[:24]
+        values['name'] = name.strip() or PROFILE_REGISTRY[values['preset']]['name']
+        request = values['loadsheet_request']
         if not isinstance(request, str) or not re.fullmatch(r'[ -~]{1,80}', request) or not request.strip():
-            request = ''
-        name = config.get('name', 'Pagani Air Cargo' if pagani else 'Airline')
-        format_name = config.get('loadsheet_format', 'pagani' if pagani else '')
-        return cls(str(name)[:24], station(config.get('load_control', 'PACLD' if pagani else '')),
-                   request, station(config.get('dispatch')), station(config.get('maintenance')),
-                   station(config.get('operations')), format_name if isinstance(format_name, str) else '')
+            values['loadsheet_request'] = ''
+        if values['loadsheet_format'] not in ('', *LOADSHEET_PARSERS):
+            values['loadsheet_format'] = ''
+        prefix = values['icao_prefix']
+        values['icao_prefix'] = prefix.upper() if isinstance(prefix, str) and re.fullmatch('[A-Za-z]{3}', prefix) else ''
+        services = values['services']
+        values['services'] = list(dict.fromkeys(x for x in services if x in SERVICES)) if isinstance(services, list) else []
+        if 'services' not in config and values['preset'] != 'generic' and 'dispatch' not in values['services']:
+            # Legacy airline configs exposed manual dispatch even without a preset recipient.
+            values['services'].append('dispatch')
+        try:
+            validate_profile(values)
+        except ValueError:
+            values['templates'] = {}
+        return cls(**{**values, 'services': tuple(values['services'])})
+
+    def has_service(self, service):
+        return service in self.services
 
 
 @dataclass(eq=False)

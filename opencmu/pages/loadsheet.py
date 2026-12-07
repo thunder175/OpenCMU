@@ -78,7 +78,7 @@ class LoadsheetPages:
         if c.screen == 'PAC SECTIONS':
             if 1 <= code <= 5:
                 c.go('PAC ' + SECTIONS[code-1])
-            elif code == 7:
+            elif code == 8:
                 c.go('PAC RAW MESSAGE')
             return
         if c.screen == 'PAC EDITIONS':
@@ -117,7 +117,7 @@ class LoadsheetPages:
         if c.screen == 'PAC SECTIONS':
             f.heading('LOADSHEET SECTIONS')
             for i, section in enumerate(SECTIONS[:-1], 1):
-                f.pair(i*2, '<' + section, 'RAW MESSAGE>' if i == 1 else '')
+                f.pair(i*2, '<' + section, 'RAW MESSAGE>' if i == 2 else '')
             return
         lines = [] if c.screen == 'PAC EDITIONS' else self.lines(c)
         editions = self.editions(c) if c.screen == 'PAC EDITIONS' else []

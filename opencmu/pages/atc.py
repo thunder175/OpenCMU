@@ -7,7 +7,7 @@ from ..services.atc_interface import ATCService
 from ..services.cpdlc_codec import response_wire_text
 from ..services.structured_atc import RequestReply, normalize_request
 
-REQUEST_KEYS = {1: 'ALTITUDE', 2: 'SPEED', 3: 'ROUTE', 7: 'VOICE'}
+REQUEST_KEYS = {1: 'ALTITUDE', 2: 'SPEED', 4: 'ROUTE', 7: 'VOICE'}
 REQUEST_FIELDS = {'ALTITUDE': 'ALTITUDE / FL', 'SPEED': 'SPEED / MACH', 'ROUTE': 'ROUTE'}
 
 class ATCPages:
@@ -140,7 +140,7 @@ class ATCPages:
             if code==5: self.go('LOGON')
             elif code==4: self.log_scope='CURRENT'; self.go('LOG')
             elif code==1: self.log_scope='ARCHIVE'; self.go('LOG')
-            elif code == 7 and svc.request_ready:
+            elif code == 2 and svc.request_ready:
                 self.clear_request()
                 self.go('REQUEST')
             elif code==3 and svc.active and not external: self.go('TEST SCENARIOS')
@@ -362,7 +362,8 @@ class ATCPages:
             f.pair(12,'<ATC INDEX','')
         elif s=='INDEX':
             f.heading('ATC INDEX')
-            f.pair(2,'<ARCHIVE', 'REQUEST>' if svc.request_ready else '')
+            f.pair(2, '<ARCHIVE')
+            if svc.request_ready: f.pair(4, '<REQUEST')
             f.pair(8,'<LOG'); f.pair(10,'<LOGON/STATUS','TEST MSG>' if svc.active and not external else '')
             if svc.active and not external: f.pair(6,'<TEST CASES','FREE TEXT>')
             if svc.storage_error: f.put(4,'LOG STORAGE ERROR',size=1)
@@ -374,7 +375,7 @@ class ATCPages:
             if svc.request_ready:
                 f.pair(2, '<ALTITUDE', 'VOICE CONTACT>')
                 f.pair(4, '<SPEED')
-                f.pair(6, '<ROUTE')
+                f.pair(8, '<ROUTE')
             else:
                 f.center(6, 'REQUESTS UNAVAILABLE', 1)
             f.pair(12, '<ATC INDEX')

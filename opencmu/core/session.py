@@ -15,9 +15,9 @@ class Session:
         self.settings = read_settings(root) if root is not None else {}
         self.flight = FlightPages(SimBrief(root, self.settings.get("simbrief"), wake)) if root is not None else None
         airline = AirlineProfile.from_settings(self.settings)
-        if airline and airline.load_control and airline.loadsheet_request:
+        if airline and airline.has_service('loadsheet') and airline.load_control and airline.loadsheet_request:
             self.link.loadsheet = Loadsheet(airline)
-        self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, atc_service=atc_service if atc_service is not None else
+        self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 
     def key(self,code):
@@ -29,6 +29,7 @@ class Session:
     def menu(self):
         self.select(SYSTEM_MENU)
         # MENU from settings or link-status always returns to system root.
+        self.cdu.config.discard()
         self.cdu.screen = 'SYSTEM MENU'
         self.cdu.stack = []
         self.cdu.scratch = self.cdu.notice = ''

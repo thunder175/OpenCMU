@@ -4,7 +4,7 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.8.4.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline: v0.8.6.** Source is MIT-licensed. The project remains a private alpha during release review.
 
 ## Capabilities and status
 
@@ -30,6 +30,10 @@ OpenCMU brings simulated airline operational communications (AOC), ACARS and exp
 Use Python 3 with Tkinter (the local regression environment uses Python 3.13). From the repository root, `python softcdu.py` launches offline. On Windows, double-click `launchers/Start_SoftCDU.bat`. For other profiles, installation, certificate verification and hardware deployment, see [installation](docs/INSTALL.md). Hardware and regression tests require `websockets` (see `requirements.txt`). Do not put the application package inside the MobiFlight Scripts directory.
 
 See the [interoperability capability matrix and coordinated peer procedure](docs/INSTALL.md#v084-experimental-cpdlc-response-validation).
+
+## CDU pages and airline profiles
+
+Open CONFIG to choose Generic, Pagani Air Cargo or Custom. Airline changes apply after restart. Generic TELEX works with a manually entered recipient, and the Pagani parser is optional. See the [portable airline profile schema](docs/AIRLINE_PROFILE.md) and [page fidelity matrix](docs/PAGE_FIDELITY.md). Generate a local offline atlas with `python tools/build_page_atlas.py`, or open `docs/opencmu-page-atlas.html` from the deployment ZIP.
 
 ## Architecture
 

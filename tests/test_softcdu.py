@@ -111,7 +111,7 @@ def exercise_atc():
             assert app.msg.cget('fg')!='#ffc45b'
             app.menu(); app.key(2); assert app.cdu.atc.service.active
             app.menu(); app.key(3); assert app.cdu.atc.screen=='INDEX'
-            app.key(7); app.key(7); app.key(11)
+            app.key(2); app.key(7); app.key(11)
             assert app.cdu.atc.screen == 'VERIFY REQUEST'
             app.key(11); app.key(7)
             assert app.cdu.atc.selected.status == 'PENDING'
@@ -268,5 +268,40 @@ def exercise_response_validation():
     print('CPDLC RESPONSE VALIDATION GUI MOCK PASS')
 
 
+def exercise_offline_config():
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    with tempfile.TemporaryDirectory() as path:
+        root = tk.Tk()
+        app = Emulator(root, loop, Path(path))
+        try:
+            app.key(10)
+            app.key(10)
+            app.key(2)
+            app.key(11)
+            assert app.cdu.screen == 'CONFIG SAVE'
+            assert not (Path(path)/'config.json').exists()
+            app.key(11)
+            assert app.cdu.config.restart_required
+            assert app.link.loadsheet is None
+            app.key(6)
+            app.key(6)
+            assert app.cdu.screen == 'SYSTEM MENU'
+        finally:
+            app.close()
+            loop.run_until_complete(loop.shutdown_default_executor())
+            loop.close()
+        root = tk.Tk()
+        reopened = Emulator(root, asyncio.new_event_loop(), Path(path))
+        try:
+            assert reopened.link.loadsheet.structured
+            assert reopened.link.loadsheet.profile.load_control == 'PACLD'
+        finally:
+            reopened.close()
+            reopened.loop.run_until_complete(reopened.loop.shutdown_default_executor())
+            reopened.loop.close()
+    print('OFFLINE CDU CONFIG GUI PASS')
+
+
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_trial(); exercise_response_validation()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_trial(); exercise_response_validation(); exercise_offline_config()

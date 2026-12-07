@@ -28,7 +28,7 @@ class DemoLink(Link):
 
 
 class Emulator:
-    def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, trial_peer=None, kusa_trial=False, manual_cpdlc=False, response_config=None):
+    def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, trial_peer=None, kusa_trial=False, manual_cpdlc=False, response_config=None, profile_root=None):
         if (mock_atc or protocol_lab) and (live or atc_history) or (mock_atc and protocol_lab): raise ValueError('Mock ATC is offline and temporary only')
         if trial_peer and (not live or mock_atc or protocol_lab or atc_history or integrated_preview): raise ValueError('Live trial requires separate live SoftCDU session')
         if kusa_trial and trial_peer!='KUSA': raise ValueError('KUSA trial requires KUSA peer')
@@ -64,7 +64,7 @@ class Emulator:
         elif mock_atc:
             service = MockNetworkATC(structured_requests=True)
         self.session = Session(self.wake, link=self.link, atc_history=atc_history,
-                               atc_service=service, structured_requests=not live, profile_root=ROOT)
+                               atc_service=service, structured_requests=not live, profile_root=profile_root or path)
         self.cdu = self.session.cdu
         self.session.menu()
         if integrated_preview: self.session.select(0)
@@ -273,7 +273,7 @@ def main():
     loop=asyncio.new_event_loop(); asyncio.set_event_loop(loop)
     try:
         with tempfile.TemporaryDirectory(prefix='opencmu_session_') as path:
-            Emulator(root,loop,Path(path),live=args.live,credential=credential,integrated_preview=args.preview_integrated,atc_history=ROOT / 'softcdu_atc_history.json' if args.persist_atc else None,mock_atc=args.mock_atc,protocol_lab=args.protocol_lab,trial_peer=trial_peer,kusa_trial=args.kusa_trial,manual_cpdlc=args.manual_cpdlc,response_config=config if args.response_validation else None)
+            Emulator(root,loop,Path(path),live=args.live,credential=credential,integrated_preview=args.preview_integrated,atc_history=ROOT / 'softcdu_atc_history.json' if args.persist_atc else None,mock_atc=args.mock_atc,protocol_lab=args.protocol_lab,trial_peer=trial_peer,kusa_trial=args.kusa_trial,manual_cpdlc=args.manual_cpdlc,response_config=config if args.response_validation else None,profile_root=ROOT)
             root.deiconify(); root.mainloop()
     finally:
         # A request already in progress may complete before process shutdown.

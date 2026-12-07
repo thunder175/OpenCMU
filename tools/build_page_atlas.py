@@ -1,0 +1,351 @@
+"""Render a deterministic 24×14 page atlas from synthetic, offline sessions."""
+import argparse
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from html import escape
+import json
+from pathlib import Path
+import re
+import sys
+import tempfile
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from opencmu import __version__
+from opencmu.core.session import Session
+from opencmu.display.renderer import COLS, ROWS
+from opencmu.pages.catalog import MENUS
+from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
+from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
+from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
+from opencmu.services.cpdlc_lab import ProtocolLabATC
+from opencmu.services.hoppie import Link
+from opencmu.services.live_atc import LiveATC
+from opencmu.services.simbrief import normalize_ofp
+from opencmu.services.virtual_atc import VirtualATC
+
+ACARS_SCREENS = (set(MENUS) | {target for menu in MENUS.values() for _, target in menu.values()}
+                | FLIGHT_SCREENS | LOADSHEET_SCREENS
+                | {'LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW', 'DISPATCH', 'DETAIL', 'EDITOR'})
+ATC_REFERENCES = {
+    'LOGON': ('17-1 to 17-8', '1L facility and 2L flight number. OpenCMU relay, service and recovery states; no ADS or tail-number prerequisite.'),
+    'INDEX': ('17-20', 'REQUEST 2L, LOG 4L and LOGON/STATUS 5L. Archive and test actions are OpenCMU extensions.'),
+    'LOG': ('17-51', 'Right LSK opens a displayed message. Local five-row list and archive preserve session scope.'),
+    'UPLINK': ('17-21, 17-22, 17-37', 'UTC heading, pagination and review. Simplified response actions; no FMC load, print or armed reports.'),
+    'VERIFY RESPONSE': ('17-25', 'Explicit confirmation. Simulated response categories and peer reference are OpenCMU-specific.'),
+    'REQUEST': ('17-30', 'Altitude 1L, speed 2L and route 4L. Voice shortcut retained. Unsupported request elements are omitted.'),
+    'ALTITUDE': ('17-31', 'One value at 1L; no position-derived climb/descent or combined reasons.'),
+    'SPEED': ('17-32', 'One IAS or Mach entry at 1L. OpenCMU offline validation ranges apply.'),
+    'ROUTE': ('17-34', 'One synthetic route field; no FMC procedures, transitions or loading.'),
+    'VOICE': ('17-28, 17-29', 'Voice action uses an offline request entry before verification.'),
+    'VERIFY REQUEST': ('17-36', 'Pilot review followed by SEND at 5R. Local synthetic requests only.'),
+}
+ATC_SCREENS = (set(ATC_REFERENCES) - {'ALTITUDE', 'SPEED', 'ROUTE', 'VOICE'} | {
+    'REQUEST ENTRY', 'VERIFY LOGON', 'TRIAL RESET', 'PEER CLOSE VERIFY', 'LAB RESET', 'TEST SCENARIOS',
+    'FREE TEXT', 'VERIFY TEXT', 'END VERIFY',
+})
+FIELD_CONTROLS = {
+    ('ACARS', 'STATUS'): ('1L callsign', '5R connect/disconnect'),
+    ('CONFIG', 'STATUS'): ('1L callsign', '5R connect/disconnect'),
+    ('ACARS', 'INIT'): ('1L flight', '2L origin', '2R destination', '3L alternate'),
+    ('ACARS', 'METAR'): ('1L airport',),
+    ('ACARS', 'TAF'): ('1L airport',),
+    ('ACARS', 'ATIS'): ('1L airport',),
+    ('ACARS', 'TELEX'): ('1L recipient',),
+    ('ACARS', 'DISPATCH'): ('1L recipient',),
+    ('ACARS', 'OPS COMMS'): ('1L recipient',),
+    ('ACARS', 'MX COMMS'): ('1L recipient',),
+    ('ACARS', 'EDITOR'): ('1L–4L text entry', 'PREV/NEXT editor pages'),
+    ('ACARS', 'DETAIL'): ('PREV/NEXT review pages',),
+    ('ATC', 'LOGON'): ('1L station where enabled', '2L flight in local/lab mode'),
+    ('ATC', 'UPLINK'): ('PREV/NEXT message pages',),
+    ('ATC', 'ALTITUDE'): ('1L altitude',),
+    ('ATC', 'SPEED'): ('1L speed',),
+    ('ATC', 'ROUTE'): ('1L route',),
+}
+FIXED_UTC = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
+BODY = 'SIMULATION TEST MESSAGE / SYNTHETIC DATA ONLY'
+
+# Original synthetic PAC example. It is not copied from any manual or airline.
+SHEET = ('LOADSHEET FINAL 1200Z EDNO 3 PAC42/07DEC KJFK KORD B763 N000SIM CREW 3 '
+         'ZFW 200000 MAX 240000 TOF 40000 TOW 240000 MAX 300000 TIF 28000 '
+         'LAW 212000 MAX 260000 PAYLOAD 40000 LB WEIGHTS IN LB -- PAC LOAD CONTROL --')
+
+
+class FixedClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return FIXED_UTC.astimezone(tz) if tz is not None else FIXED_UTC.replace(tzinfo=None)
+
+
+def no_exchange(*args):
+    raise AssertionError('The page atlas cannot use a network exchange')
+
+
+@dataclass(frozen=True)
+class Page:
+    system: str
+    screen: str
+    state: str
+    cells: tuple
+    figure: str
+    notes: str
+    controls: tuple
+    audit: tuple
+
+
+def text_rows(cells):
+    return tuple(''.join(cell[0] if cell else ' ' for cell in cells[i:i+COLS])
+                 for i in range(0, len(cells), COLS))
+
+
+def prompts(cells):
+    controls = []
+    for i, line in enumerate(text_rows(cells)[2:13:2], 1):
+        if line.startswith('<'):
+            label = re.split(r'\s{2,}', line[1:].rstrip(), maxsplit=1)[0]
+            controls.append(f'{i}L {label}')
+        if line.endswith(('>', '*')):
+            label = re.split(r'\s{2,}', line[:-1].strip())[-1]
+            controls.append(f'{i}R {label}')
+    return controls
+
+
+def capture(session, system, screen, state='', *, controls=(), variant=None):
+    """Use the production renderer and record writes clipped or overwritten."""
+    from opencmu.display.renderer import Frame
+
+    flaws = {}
+    put, pair, center, heading = Frame.put, Frame.pair, Frame.center, Frame.heading
+
+    def note(frame, row, message):
+        flaws.setdefault(frame, []).append((row, message))
+
+    def check_put(frame, row, value, at=0, size=0, color='g'):
+        value = str(value)
+        if at < 0 or at+len(value.rstrip()) > COLS:
+            note(frame, row, f'clipped {value!r}')
+        for col, char in enumerate(value, at):
+            if 0 <= col < COLS and char != ' ' and frame.grid[row][col] and frame.grid[row][col][0] != char:
+                note(frame, row, f'overlap at column {col+1}')
+                break
+        return put(frame, row, value, at, size, color)
+
+    def check_pair(frame, row, left='', right='', size=0):
+        if len(str(left)) + len(str(right)) > COLS:
+            note(frame, row, f'paired labels {left!r} / {right!r}')
+        return pair(frame, row, left, right, size)
+
+    def check_center(frame, row, value, size=0, color='g'):
+        if len(str(value)) > COLS:
+            note(frame, row, f'clipped {value!r}')
+        return center(frame, row, value, size, color)
+
+    def check_heading(frame, value, page=''):
+        flaws[frame] = [item for item in flaws.get(frame, ()) if item[0] != 0]
+        if len(value) + (len(page)+1 if page else 0) > COLS:
+            note(frame, 0, f'clipped heading {value!r}')
+        return heading(frame, value, page)
+
+    with (patch.object(Frame, 'put', check_put), patch.object(Frame, 'pair', check_pair),
+          patch.object(Frame, 'center', check_center), patch.object(Frame, 'heading', check_heading)):
+        cells = tuple(json.loads(session.render())['Data'])
+    if system == 'ATC':
+        figure, notes = ATC_REFERENCES.get(variant or screen, ('', 'OpenCMU simulator extension.'))
+    elif system == 'CONFIG':
+        figure, notes = '', 'OpenCMU configuration. Editable airline settings apply after restart.'
+    elif screen in LOADSHEET_SCREENS or screen.startswith('LOADSHEET'):
+        figure, notes = '', 'Airline-specific review; exact BlueBird placement unverified.'
+    else:
+        figure, notes = '', 'OpenCMU airline workflow; exact BlueBird placement unverified.'
+    name = variant or screen
+    controls = (*prompts(cells), *FIELD_CONTROLS.get((system, name), ()), *controls)
+    return Page(system, name, state, cells, figure, notes, controls,
+                tuple(item for group in flaws.values() for item in group))
+
+
+def build_pages():
+    pages = []
+    with (tempfile.TemporaryDirectory() as folder,
+          patch('opencmu.core.cdu.datetime', FixedClock),
+          patch('opencmu.services.virtual_atc.datetime', FixedClock),
+          patch('opencmu.services.hoppie.datetime', FixedClock)):
+        root = Path(folder)
+        (root/'config.json').write_text(json.dumps({'airline': {'preset': 'pagani-air-cargo',
+                                                               'dispatch': 'SIMDISP'}}))
+        link = Link(lambda: None, root=root, exchange=no_exchange)
+        session = Session(lambda: None, link=link, structured_requests=True)
+        c = session.cdu
+        session.menu()
+        pages.append(capture(session, 'CONFIG', 'SYSTEM MENU'))
+        session.key(10)
+        pages.append(capture(session, 'CONFIG', 'SYSTEM CONFIG'))
+        for code, (_, target) in INDEX.items():
+            session.key(code)
+            assert c.screen == target
+            pages.append(capture(session, 'CONFIG', target))
+            if target == 'CONFIG AIRLINE':
+                for key, child in ((1, 'CONFIG FIELDS'), (2, 'CONFIG REQUEST'), (3, 'CONFIG TEMPLATES')):
+                    session.key(key)
+                    assert c.screen == child
+                    controls = (tuple(f'{key if key <= 6 else key-6}{"L" if key <= 6 else "R"} {label}'
+                                      for key, (label, _) in EDIT.items()) if child == 'CONFIG FIELDS' else
+                                ('1L–4L request parts',) if child == 'CONFIG REQUEST' else ())
+                    pages.append(capture(session, 'CONFIG', child, controls=controls))
+                    if child == 'CONFIG TEMPLATES':
+                        session.key(1)
+                        pages.append(capture(session, 'CONFIG', 'CONFIG TEMPLATE', controls=('1L–5L template lines',)))
+                        session.key(6)
+                    session.key(6)
+            if target == 'CONFIG PROFILES':
+                session.key(1)
+                session.key(11)
+                pages.append(capture(session, 'CONFIG', 'CONFIG SAVE', 'staged'))
+                session.key(6)
+                session.key(12)
+            else:
+                session.key(6)
+            assert c.screen == 'SYSTEM CONFIG'
+        session.select(2)
+        c.fields.update(flight='PAC42', origin='KJFK', destination='KORD', alternate='KMDW')
+        c.flight_pages.adopted = c.flight_pages.review = normalize_ofp({
+            'atc': {'callsign': 'PAC42'}, 'origin': {'icao_code': 'KJFK'},
+            'destination': {'icao_code': 'KORD'}, 'alternate': {'icao_code': 'KMDW'},
+            'aircraft': {'icaocode': 'B763'}, 'params': {'units': 'kgs'},
+            'weights': {'payload': '18144', 'est_zfw': '91000'},
+            'fuel': {'plan_ramp': '19000', 'enroute_burn': '12700'},
+        })
+        c.flight_pages.simbrief.plan = c.flight_pages.review
+        link.active, link.status = 'PAC42', 'DEMO ONLINE'
+        loadsheet = link.loadsheet
+        loadsheet.identity = ('PAC42', 'demo')
+        loadsheet.status = 'REQUESTED'
+        c.screen = 'LOADSHEET'
+        pages.append(capture(session, 'ACARS', c.screen, 'pending'))
+        link.receive([('PACLD', 'telex', SHEET), ('SIMDISP', 'telex', BODY)])
+        link.record('TX', 'SIMDISP', 'TELEX', BODY)
+        edition = loadsheet.latest_reply_edition
+        c.pac_pages.entry = edition
+        c.loadsheet_review = loadsheet.latest_received
+        c.editor_parent = 'TELEX'
+        c.selected = link.history[-2]
+        for name in sorted(ACARS_SCREENS):
+            c.screen, c.page, c.detail = name, 0, 0
+            visit = capture(session, 'ACARS', name, 'populated')
+            pages.append(visit)
+            page_match = re.search(r'1/(\d+)\s*$', text_rows(visit.cells)[0])
+            if page_match and int(page_match[1]) > 1:
+                c.page = c.detail = int(page_match[1])-1
+                pages.append(capture(session, 'ACARS', name, 'last page'))
+        edition.reviewed = True
+        loadsheet.accept_edition(edition, c.fields, c.flight_pages.adopted)
+        c.screen, c.page = 'LOADSHEET', 0
+        pages.append(capture(session, 'ACARS', c.screen, 'accepted'))
+        link.clear_connection()
+        c.screen = 'STATUS'
+        pages.append(capture(session, 'ACARS', c.screen, 'empty link'))
+        c.flight_pages.invalidate()
+        c.screen = 'FUEL DATA'
+        pages.append(capture(session, 'ACARS', c.screen, 'stale OFP'))
+        c.screen = 'TELEX'
+        c.notice = 'ENTER RECIPIENT'
+        pages.append(capture(session, 'ACARS', c.screen, 'missing address'))
+        c.notice = ''
+
+        local = VirtualATC(structured_requests=True)
+        lab = ProtocolLabATC(structured_requests=True)
+        link.mode, link.active, link.status = 'live', 'PAC42', 'LINK READY'
+        trial = LiveATC(link, validation_peers=['OCMUT1'])
+        session.select(1)
+        atc = c.atc
+        local.connect('DEMO', 'PAC42')
+        uplink = local.record('RX', BODY, response_required=True)
+        lab.connect('DEMO', 'PAC42')
+        lab.accept(True)
+        trial.station = trial.peer = 'OCMUT1'
+        trial.flight = link.active
+        trial.logon_id = trial.session_id = 1
+        trial.state, trial.active = 'LOGON ACCEPTED', True
+        trial.receive('PAC42', 'OCMUT1', '/data2/20/1/AN/' + BODY)
+        for name in sorted(ATC_SCREENS):
+            atc.service = trial if name in ('VERIFY LOGON', 'TRIAL RESET', 'PEER CLOSE VERIFY') else lab if name == 'LAB RESET' else local
+            atc.go(name)
+            atc.station = 'DEMO'
+            atc.selected = uplink
+            atc.response = 'WILCO'
+            atc.logon_confirmation = ('OCMUT1', 'PAC42', trial.connection_generation)
+            if name == 'LOG':
+                atc.log_scope = 'CURRENT'
+            if name == 'VERIFY REQUEST':
+                atc.request_draft = local.prepare_request('ALTITUDE', 'FL320')
+                atc.request_session = local.session_id
+            if name == 'REQUEST ENTRY':
+                for kind, entry in (('ALTITUDE', 'FL320'), ('SPEED', '250'), ('ROUTE', 'DCT ABC'), ('VOICE', '')):
+                    atc.request_kind, atc.request_entry, atc.request_session = kind, entry, local.session_id
+                    pages.append(capture(session, 'ATC', name, 'populated', variant=kind))
+                continue
+            pages.append(capture(session, 'ATC', name))
+        atc.service = local
+        atc.log_scope = 'ARCHIVE'
+        atc.go('LOG')
+        pages.append(capture(session, 'ATC', 'LOG', 'empty archive'))
+        atc.service = trial
+        atc.station = 'OCMUT1'
+        for state in ('LOGON SENDING', 'LOGON RELAYED', 'LOGON ACCEPTED', 'LOGON REJECTED',
+                      'UNAVAILABLE', 'RECOVERY REQUIRED', 'UNCERTAIN'):
+            trial.state = 'LOGON ACCEPTED' if state == 'UNAVAILABLE' else state
+            trial.service_availability = {'UNAVAILABLE': 'UNAVAILABLE',
+                                          'LOGON ACCEPTED': 'AVAILABLE'}.get(state, 'UNKNOWN')
+            atc.go('LOGON')
+            pages.append(capture(session, 'ATC', 'LOGON', state))
+        trial.state, trial.service_availability = 'LOGON ACCEPTED', 'AVAILABLE'
+        atc.open(trial.messages[-1])
+        pages.append(capture(session, 'ATC', 'UPLINK', 'validation'))
+        c.atc.key(c, 5)
+        pages.append(capture(session, 'ATC', 'VERIFY RESPONSE', 'validation'))
+        session.menu()
+        (root/'config.json').write_text('{invalid JSON')
+        session.key(10)
+        session.key(7)
+        pages.append(capture(session, 'CONFIG', 'CONFIG AIRLINE', 'invalid settings'))
+    return pages
+
+
+def html_atlas(pages):
+    cards = []
+    for page in pages:
+        cells = ''.join(f'<span class="{escape(cell[1])} {"small" if cell[2] else ""}">{escape(cell[0])}</span>'
+                        if cell else '<span> </span>' for cell in page.cells)
+        meta = f'Pegasus Fig. {page.figure} · ' if page.figure else ''
+        controls = ' · '.join(page.controls) or 'No action shown in this state'
+        cards.append(f'<article><h2>{escape(page.system)} · {escape(page.screen)}</h2>'
+                     f'<p>{escape(page.state)}</p><div class="cdu">{cells}</div>'
+                     f'<p>{escape(controls)}</p><p>{escape(meta + page.notes)}</p></article>')
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            f'<title>OpenCMU {escape(__version__)} CDU Page Atlas</title><style>'
+            'body{background:#141917;color:#e5ede8;font:16px system-ui;margin:2rem}main{display:grid;'
+            'grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr));gap:1rem}'
+            'article{background:#202924;padding:1rem;border:1px solid #415148;border-radius:8px}'
+            'h2{font-size:1rem;margin:0}p{font-size:.85rem;color:#bac8c0}.cdu{display:grid;'
+            'grid-template-columns:repeat(24,1ch);grid-template-rows:repeat(14,1.25em);'
+            'font:clamp(.68rem,2.8vw,.95rem) monospace;white-space:pre;background:#070b08;'
+            'padding:.8rem;width:max-content;color:#a4e3ab}.small{font-size:.8em}.a{color:#ffbf67}'
+            '</style><body><h1>OpenCMU CDU page atlas</h1>'
+            '<p>Synthetic offline states using the shared 24 × 14 logical renderer.</p>'
+            '<main>' + ''.join(cards) + '</main></body></html>\n')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', nargs='?', type=Path, default=ROOT/'dist'/'opencmu-page-atlas.html')
+    args = parser.parse_args()
+    pages = build_pages()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(html_atlas(pages), encoding='utf-8')
+    print(f'{args.output} ({len(pages)} frames)')
+
+
+if __name__ == '__main__':
+    main()

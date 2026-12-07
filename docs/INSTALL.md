@@ -1,4 +1,4 @@
-# Installation — v0.8.4 repository baseline
+# Installation — v0.8.6 repository baseline
 
 ## Desktop
 
@@ -178,3 +178,13 @@ SoftCDU requires `python softcdu.py --live --response-validation`. The captain C
 - Verify MSG annunciation from the mock or coordinated peer while displaying native FMC, AOC and ATC. Verify review and confirmation on the hardware, including PREV/NEXT, LSK selection after list updates, displayed peer and uplink MIN, STANDBY and final relay indications, and the read-only archive.
 - Verify SimBrief OFP adoption and a structured PAC loadsheet remain available through peer closure and the next CPDLC logon. Verify generic TELEX and weather remain available and native FMC data stays untouched.
 - Record simulator, aircraft, hardware and runtime revisions. Physical display acknowledgement is unavailable. A rendered list snapshot tracks the runtime frame, while hardware delivery can lag. Independent physical and external interoperability acceptance remain pending.
+
+### v0.8.6 offline configuration acceptance
+
+1. Launch SoftCDU offline and open CONFIG. Check all ten entries and 6L return. Use ACARS LINK for existing link setup and FLT PLANNING for the existing flight-init shortcut.
+2. At PROFILES, stage Generic, Pagani Air Cargo or Custom. AIRLINE contains addresses, ICAO prefix, request text, parser and templates. AOC OPTIONS toggles enabled services and indicates missing addresses or request text. Use the scratchpad and LSKs to transfer values. Use VERIFY and SAVE to persist, or DISCARD to leave settings intact.
+3. Confirm RESTART REQUIRED, then restart. Verify Generic offers no default addresses, Pagani provides PACLD and REQ LS, and a custom loadsheet can use raw TELEX. Check that an empty recipient stays empty and no template transmits without the ordinary send confirmation. Attempt a save with ACARS connected or a locked ATC session and verify it is blocked.
+4. Use `tools/airline_profile.py` to export to a new local file and import a synthetic profile with the application closed. Verify only airline values are transferred. See the [airline schema](AIRLINE_PROFILE.md).
+5. Open `docs/opencmu-page-atlas.html` from the ZIP, or build it from a source checkout with `python tools/build_page_atlas.py`. Compare offline states and known deviations with the [page fidelity matrix](PAGE_FIDELITY.md).
+
+No hardware setup change is needed for this milestone. The existing overlay, bridge, native FMC routing and MobiFlight mappings stay compatible. The earlier physical acceptance procedures remain applicable.

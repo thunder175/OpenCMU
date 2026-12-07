@@ -13,14 +13,16 @@ CALL = lambda s: bool(re.fullmatch(r'[A-Z0-9]{1,8}',s))
 
 from ..pages.catalog import MENUS, TITLES
 from ..pages.system import SYSTEM_MENU, render_menu
+from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
 
 class CDU:
-    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None):
+    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None):
         self.flight_pages = flight_pages
         self.airline = airline
+        self.config = ConfigPages(config_root)
         self.loadsheet_review = None
         self.pac_pages = LoadsheetPages()
         self.loadsheet_confirm = False
@@ -32,9 +34,13 @@ class CDU:
         self.drafts={k:['']*5 for k in ('TELEX','OPS COMMS','MX COMMS')}
         self.recipients={k:'' for k in self.drafts}
         if airline:
-            self.drafts['DISPATCH'] = [''] * 5
-            self.recipients.update({'OPS COMMS': airline.operations, 'MX COMMS': airline.maintenance,
-                                    'DISPATCH': airline.dispatch})
+            if airline.has_service('operations'):
+                self.recipients['OPS COMMS'] = airline.operations
+            if airline.has_service('maintenance'):
+                self.recipients['MX COMMS'] = airline.maintenance
+            if airline.has_service('dispatch'):
+                self.drafts['DISPATCH'] = [''] * 5
+                self.recipients['DISPATCH'] = airline.dispatch
         self.editor_parent='TELEX'; self.edit_lines=['']*5
         self.list_snapshot=[]
 
@@ -46,6 +52,7 @@ class CDU:
             self.atc.enter()
             return
         if self.mode!=mode:
+            self.config.discard()
             self.mode=mode; self.screen='SYSTEM MENU' if mode==SYSTEM_MENU else 'ATC HOME' if mode==1 else 'HOME'; self.stack=[]
             self.scratch=self.notice=''; self.confirm=None; self.page=self.detail=0; self.selected=None
             self.list_snapshot=[]
@@ -129,20 +136,15 @@ class CDU:
         if code != 7:
             self.loadsheet_confirm = False
         if not self.mode: return
-        if self.screen == 'SYSTEM CONFIG' and self.mode == 2:
-            if code == 1: self.go('STATUS')
-            elif code == 6: self.back()
+        if self.mode == SYSTEM_MENU and self.screen == 'SYSTEM MENU':
+            if code == 2: self.select(2)
+            elif code == 3: self.select(1)
+            elif code == 10: self.go('SYSTEM CONFIG')
             return
-        if self.mode == SYSTEM_MENU:
-            if self.screen == 'SYSTEM MENU':
-                if code == 2: self.select(2)
-                elif code == 3: self.select(1)
-                elif code == 10: self.go('SYSTEM CONFIG')
-                return
-            if self.screen == 'SYSTEM CONFIG':
-                if code == 1: self.go('STATUS')
-                elif code == 6: self.back()
-                return
+        if self.screen in CONFIG_SCREENS and 1 <= code <= 12:
+            self.notice = ''
+            self.config.key(self, code)
+            return
         if self.mode==1 and code==71 and self.notice:
             self.notice=''; return
         self.notice=''
@@ -193,7 +195,7 @@ class CDU:
         if s == 'PREFLIGHT' and code == 4 and getattr(self.link, 'loadsheet', None):
             self.go('LOADSHEET')
             return
-        if s == 'COMMS' and code == 7 and self.airline:
+        if s == 'COMMS' and code == 7 and 'DISPATCH' in self.drafts:
             self.go('DISPATCH')
             return
         if s in PAC_SCREENS:
@@ -222,6 +224,12 @@ class CDU:
                 elif self.act('weather',{'METAR':'metar','TAF':'taf','ATIS':'vatatis'}[s],airport): self.back()
         elif s in self.drafts:
             if code==1: self.recipients[s]=self.transfer(self.recipients[s],CALL,8)
+            elif code == 2 and self.message_template(s):
+                if any(self.drafts[s]):
+                    self.notice = 'CLEAR DRAFT FIRST'
+                else:
+                    lines = self.message_template(s).split('\n')
+                    self.drafts[s] = lines + [''] * (5 - len(lines))
             elif code==8:
                 self.editor_parent=s; self.edit_lines=self.drafts[s].copy(); self.go('EDITOR')
             elif code==11:
@@ -290,10 +298,17 @@ class CDU:
             else:
                 self.notice = 'CHECK CURRENT REPLY'
 
+    def message_template(self, screen):
+        key = {'TELEX': 'telex', 'OPS COMMS': 'operations', 'MX COMMS': 'maintenance',
+               'DISPATCH': 'dispatch'}.get(screen)
+        return self.airline.templates.get(key, '') if self.airline else ''
+
     def render(self):
         if self.mode==1: return self.atc.render(self)
-        if self.screen in ('SYSTEM MENU','SYSTEM CONFIG'):
-            return render_menu(self.screen=='SYSTEM CONFIG').encode()
+        if self.screen == 'SYSTEM MENU':
+            return render_menu().encode()
+        if self.screen in CONFIG_SCREENS:
+            return self.config.render(self).encode()
         frame=Frame()
         grid=frame.grid
         put,pair,center,heading=frame.put,frame.pair,frame.center,frame.heading
@@ -358,7 +373,7 @@ class CDU:
                 pair(2*i,'<'+l[0] if l else '',r[0]+'>' if r else '')
             if s == 'PREFLIGHT' and getattr(self.link, 'loadsheet', None):
                 put(8, '<LOADSHEET')
-            if s == 'COMMS' and self.airline:
+            if s == 'COMMS' and 'DISPATCH' in self.drafts:
                 pair(2, '<IN RANGE', 'DISPATCH>')
         elif s=='INIT':
             heading('ACARS INIT FLIGHT',f'{self.page+1}/2')
@@ -387,7 +402,7 @@ class CDU:
             elif not self.link.active: center(9,'CONNECT LINK FIRST',1)
         elif s in self.drafts:
             label(1,' RECVR CLSGN'); pair(2,self.recipients[s] or '[        ]')
-            pair(4,'','ENTR TXT>')
+            pair(4,'<TEMPLATE' if self.message_template(s) and not any(self.drafts[s]) else '', 'ENTR TXT>')
             for i,line in enumerate(self.drafts[s]): put(5+i,line)
             if self.link.active and not self.link.busy and self.recipients[s] and any(self.drafts[s]): pair(10,'','CONFIRM*' if self.confirm else 'SEND*')
         elif s=='EDITOR':

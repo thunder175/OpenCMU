@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.4
+# OpenCMU design history through v0.8.6
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -261,3 +261,11 @@ EasyCPDLC-Modernized at [6e6d141](https://github.com/fresH229a/EasyCPDLC-Moderni
 The received MIN distinguishes current dialogues. A byte-equivalent decoded repeat is ignored. A conflicting packet quarantines the affected pending dialogue and invalidates any confirmation. The same-session checks are repeated after the link pacing delay, before an exchange begins. A send already in progress cannot be recalled. Session reset or a failed poll invalidates response eligibility even if a later poll restores the link. Active and archived records are in memory. Message IDs are never reused within a launch and the existing range 1–63 reserves 63 for termination. The codec lacks a unique session identity across launches, so a fresh pilot callsign and coordinated queue handling are essential. Prior-session packets with other references cannot update a current dialogue.
 
 Unsupported external functionality includes automatic handoff and data authority, arbitrary CPDLC message elements or free text, structured external requests, peer delivery receipts, generic remote closure receipts, and any FMC or aircraft action. A handoff or end notice asks the pilot to check with the peer. Offline structured requests and legacy profiles retain their existing behavior.
+
+### v0.8.6 interface fidelity and airline configuration
+
+A shared Python configuration index uses the existing CONFIG entry points. Unsupported aircraft, display and account edits are labeled unavailable. Airline settings are staged in the CDU, validated, confirmed and atomically saved outside active sessions. The running Session retains its configuration until restart. The persistence path preserves unknown keys and refuses malformed settings or a changed snapshot. It never reads or writes the credentials file.
+
+The aircraft-independent registry uses the existing airline config object and supports generic, Pagani and custom profiles. Legacy address overrides infer services when none are declared. Custom parser selection is limited to the built-in PAC parser or raw TELEX. Templates prefill empty pilot drafts only. Portable profile files have an explicit allowlist of data fields and carry no response permissions.
+
+The atlas invokes the shared renderer with deterministic clocks, synthetic records and an exchange function that fails if called. The fidelity matrix records source figure numbers, simplified behavior and unsupported controls. Section 17 of the supplied Pegasus excerpt is the ATC reference. The BlueBird manual was unavailable, so exact AOC fidelity remains unverified. Earlier operational and hardware acceptance requirements still apply.

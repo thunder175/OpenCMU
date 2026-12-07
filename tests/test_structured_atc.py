@@ -126,8 +126,8 @@ class StructuredRequestTests(unittest.TestCase):
                 session = Session(lambda: None, link=link, atc_service=service, structured_requests=True)
                 session.select(1)
                 self.assertEqual(session.cdu.atc.screen, 'INDEX')
-                self.assertNotIn('REQUEST>', row(session.render(), 2))
-                session.key(7)
+                self.assertNotIn('<REQUEST', row(session.render(), 4))
+                session.key(2)
                 self.assertEqual(session.cdu.atc.screen, 'INDEX')
                 self.assertIsNone(service.prepare_request('VOICE', ''))
                 self.assertTrue(link.actions.empty())
@@ -140,7 +140,7 @@ class StructuredRequestTests(unittest.TestCase):
         session.select(1)
         cdu, pages = session.cdu, session.cdu.atc
 
-        session.key(7)
+        session.key(2)
         self.assertEqual(row(session.render(), 0).strip(), 'ATC REQUEST')
         session.key(1)
         self.assertEqual(row(session.render(), 0).strip(), 'ATC ALTITUDE REQUEST')
@@ -158,7 +158,7 @@ class StructuredRequestTests(unittest.TestCase):
         session.key(11)
         self.assertEqual(len(service.messages), 1)
 
-        session.key(3)
+        session.key(4)
         cdu.scratch = 'DCT ABC'
         session.key(1)
         session.key(11)
@@ -183,7 +183,7 @@ class StructuredRequestTests(unittest.TestCase):
         service.mark_read(service.messages[0])
         session = Session(lambda: None, atc_service=service)
         session.select(1)
-        session.key(7)
+        session.key(2)
         session.key(7)
         session.key(11)
         self.assertEqual(session.cdu.atc.screen, 'VERIFY REQUEST')
