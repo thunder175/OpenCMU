@@ -32,7 +32,7 @@ class CDU:
         self.atc=ATCPages(service=atc_service)
         self.link=link; self.mode=0; self.screen='HOME'; self.stack=[]
         self.scratch=''; self.notice=''; self.confirm=None; self.page=0; self.detail=0
-        self.selected=None; self.reviewed=False
+        self.selected=None
         self.fields=dict(flight='',origin='',destination='',alternate='',station='',metar='',taf='',atis='',recipient='')
         self.drafts={k:['']*5 for k in ('TELEX','OPS COMMS','MX COMMS')}
         self.recipients={k:'' for k in self.drafts}
@@ -85,10 +85,23 @@ class CDU:
         return [m for m in self.messages() if m.get('direction')==direction]
 
     def open_message(self,m):
-        self.selected=m; self.detail=0; self.reviewed=False
-        if m.get('unread'):
-            m['unread']=False; self.link.save()
-        self.go('DETAIL'); self.reviewed=len(self.message_pages())==1
+        self.selected=m; self.detail=0
+        self.go('DETAIL')
+        self.update_message_review(len(self.message_pages()) == 1, opening=True)
+
+    def update_message_review(self, final_page, *, opening=False):
+        message = self.selected
+        if message is None:
+            return
+        changed = False
+        if opening and message.get('unread'):
+            message['unread'] = False
+            changed = True
+        if final_page and not message.get('reviewed'):
+            message['reviewed'] = True
+            changed = True
+        if changed:
+            self.link.save()
 
     def message_pages(self):
         if not self.selected: return [['NO MESSAGE']]
@@ -161,8 +174,12 @@ class CDU:
             self.notice = ''
             self.config.key(self, code)
             return
-        if self.mode==1 and code==71 and self.notice:
-            self.notice=''; return
+        if code == 71 and (self.mode == 1 or self.screen == 'ATIS') and self.notice:
+            self.notice = ''
+            return
+        if (code == 71 and self.screen == 'ATIS' and not self.link.error
+                and self.atis.dismiss_notification(self)):
+            return
         self.notice=''
         if self.mode==1 and (1<=code<=12 or code in (28,29)):
             self.atc.key(self,code); return
@@ -183,8 +200,9 @@ class CDU:
             if self.screen in ('INBOX','OUTBOX'):
                 self.page=max(0,min(self.page+d,max(0,(len(self.list_items())-1)//5)))
             elif self.screen=='DETAIL':
-                self.detail=max(0,min(self.detail+d,len(self.message_pages())-1))
-                if self.detail==len(self.message_pages())-1: self.reviewed=True
+                last_page = len(self.message_pages()) - 1
+                self.detail = max(0, min(self.detail+d, last_page))
+                self.update_message_review(self.detail == last_page)
             elif self.screen in PAC_SCREENS:
                 self.pac_pages.clear_rendered()
                 self.page = max(0, min(self.page + d, self.pac_pages.pages(self) - 1))
@@ -459,7 +477,7 @@ class CDU:
                 stamp = str(m.get('utc') or '')[:6]
                 if re.fullmatch(r'\d{4}Z', stamp):
                     stamp = f'{stamp[:2]}:{stamp[2:]}'
-                review_state = 'VIEWED' if self.reviewed else 'OPEN'
+                review_state = 'VIEWED' if m.get('reviewed') else 'OPENED'
                 label(1, f'{stamp} {self.category(m)}', review_state)
                 if self.weather_category(m):
                     body_row = 2
@@ -475,9 +493,14 @@ class CDU:
         else:
             center(6,'NOT IMPLEMENTED',1); center(8,'SIMULATION ONLY',1)
         # Transient alerts belong in the scratchpad. Preserve entry underneath.
-        notice = self.notice or self.link.error
-        if s == 'ATIS' and not notice and not self.scratch:
-            notice = self.atis.status(self)
-        notice = notice or ('LINK BUSY' if self.link.busy else '')
-        put(13,notice or self.scratch,color='a' if notice else 'g')
+        notice, color = self.notice or self.link.error, 'a'
+        if s == 'ATIS' and not notice:
+            weather_notice = self.atis.notification(self)
+            if weather_notice:
+                notice, color = weather_notice
+            elif not self.link.active and not self.scratch:
+                notice = 'CONNECT LINK FIRST'
+        if not notice and self.link.busy:
+            notice = 'LINK BUSY'
+        put(13, notice or self.scratch, color=color if notice else 'g')
         return frame.encode()

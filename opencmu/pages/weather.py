@@ -28,6 +28,7 @@ class AtisPage:
         self.station_snapshot = ()
 
     def __init__(self):
+        self.dismissed_outcome = None
         self.reset()
 
     @staticmethod
@@ -84,15 +85,29 @@ class AtisPage:
             lab = {'ARRIVAL': 'ARR', 'DEPARTURE': 'DEP', 'UNSPECIFIED': 'TYPE ?'}[station.kind]
             f.pair(2*row, lab, station.ident + '>')
 
-    def status(self, c):
+    def notification_outcome(self, c):
         outcome = outcome_for(c, self.request(c))
-        if not outcome:
-            return '' if c.link.active else 'CONNECT LINK FIRST'
+        # Each pending or completed outcome has a new identity, even for an identical lookup.
+        return None if outcome is self.dismissed_outcome else outcome
+
+    def notification(self, c):
+        outcome = self.notification_outcome(c)
+        if outcome is None:
+            return None
         if outcome.reports:
-            return 'ATIS RECEIVED'
+            return 'ATIS RECEIVED', 'g'
+        if outcome.status == 'ATIS PENDING':
+            return outcome.status, 'g'
         if outcome.status == 'STALE':
-            return 'NO USABLE ATIS'
-        return outcome.status
+            return 'NO USABLE ATIS', 'a'
+        return outcome.status, 'a'
+
+    def dismiss_notification(self, c):
+        outcome = self.notification_outcome(c)
+        if outcome is None:
+            return False
+        self.dismissed_outcome = outcome
+        return True
 
     def key(self, c, code):
         if code == 1:

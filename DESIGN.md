@@ -327,3 +327,7 @@ The D-ATIS request page shows the lookup status and errors in the scratchpad. It
 Use three source categories and two direction preferences. A valid common VATSIM bulletin completes the lookup regardless of issuance age or missing timestamps. A no-data or opposite-direction reply can trigger one preferred-direction query. The real-world provider capability gate and fixed freshness checks apply to real-world sources.
 
 The shared weather decoder removes Hoppie framing before saving METAR, TAF and D-ATIS in ACARS history. Review renders the raw bulletin with receipt time, product and review status. Transport and provenance metadata remain stored separately. This is the final weather feature milestone before v0.8.8.
+
+ACARS review stores unread and fully reviewed as separate history flags. Received messages start NEW, become OLD on explicit open and become VIEWED when the operator reaches the final page. An opened multipage record with no saved review flag shows OPENED until the final page is reached. Rendering leaves both flags alone. VIEWED records local review progress.
+
+On the D-ATIS request page, the scratchpad notification is dismissible independently of the retained lookup outcome. The pending notification gives way to the result, and each request can notify again. CLR reveals any typed entry underneath. The retained outcome still drives contextual station selection and CONFIG diagnostics.

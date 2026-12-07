@@ -57,8 +57,8 @@ AOC_REFERENCES = {
     'PREFLIGHT': ('06', 'Phase navigation with an optional OpenCMU loadsheet shortcut.'),
     'INFLIGHT': ('55', 'Phase navigation and operations shortcut. The diversion form remains unavailable.'),
     'POSTFLIGHT': ('56', 'Phase navigation. Automatic closeout remains unavailable.'),
-    'INBOX': ('03', 'Five selectable rows. Category, UTC and status columns align.'),
-    'DETAIL': ('04', 'The UTC, type and review state sit above the source. No company acknowledgement or print action.'),
+    'INBOX': ('03', 'Five selectable rows. NEW changes to OLD when the message opens.'),
+    'DETAIL': ('04', 'OPENED changes to VIEWED at the final page and is saved as local review progress.'),
     'OUTBOX': ('03', 'Separate OpenCMU sent history uses the list convention. BlueBird has no separate sent page.'),
     'INIT': ('07, 08', 'Flight, origin and destination use the documented entry rows. SimBrief review and adoption are separate.'),
     'FLIGHT LOG': ('34, 35', 'Only a current-flight placeholder with no captured events or prior-flight history.'),
@@ -286,7 +286,7 @@ def build_pages():
         loadsheet.status = 'REQUESTED'
         c.screen = 'LOADSHEET'
         pages.append(capture(session, 'ACARS', c.screen, 'pending'))
-        link.receive([('PACLD', 'telex', SHEET), ('SIMDISP', 'telex', BODY)])
+        link.receive([('PACLD', 'telex', SHEET), ('SIMDISP', 'telex', '\n'.join([BODY] * 5))])
         link.record('TX', 'SIMDISP', 'TELEX', BODY)
         edition = loadsheet.latest_reply_edition
         c.pac_pages.entry = edition
@@ -295,15 +295,22 @@ def build_pages():
         c.recipients['TELEX'] = 'SIMTEST'
         c.drafts['TELEX'][0] = 'SIMULATION TEST DRAFT'
         c.edit_lines[:2] = ['OFFLINE DRAFT LINE ONE', 'OFFLINE DRAFT LINE TWO']
-        c.selected = link.history[-2]
         for name in sorted(ACARS_SCREENS):
             c.screen, c.page, c.detail = name, 0, 0
+            if name == 'DETAIL':
+                c.open_message(link.history[-2])
             visit = capture(session, 'ACARS', name, 'populated')
             pages.append(visit)
             page_match = re.search(r'1/(\d+)\s*$', text_rows(visit.cells)[0])
             if page_match and int(page_match[1]) > 1:
-                c.page = c.detail = int(page_match[1])-1
+                if name == 'DETAIL':
+                    for _ in range(int(page_match[1])-1):
+                        session.key(29)
+                else:
+                    c.page = int(page_match[1])-1
                 pages.append(capture(session, 'ACARS', name, 'last page'))
+            if name == 'DETAIL':
+                c.back()
         c.go('ATIS')
         c.fields['atis'] = 'EGLL'
         session.key(2)
@@ -324,6 +331,8 @@ def build_pages():
         session.key(6)
         fixture_weather.scenario = 'international'
         result = asyncio.run(weather.lookup(weather.last_request))
+        weather.outcome = result
+        pages.append(capture(session, 'ACARS', 'ATIS', 'atis received'))
         report = result.reports[0]
         link.record('RX', report.provider, 'INFO', report.text, weather=report.metadata())
         c.open_message(link.history[-1])
