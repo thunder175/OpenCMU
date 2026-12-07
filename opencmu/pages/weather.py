@@ -7,9 +7,7 @@ def next_value(current, choices):
 
 
 ATIS_STATIONS = 'ATIS STATIONS'
-ATIS_SOURCES = 'ATIS SOURCES'
 STATIONS_PER_PAGE = 5
-SOURCES_PER_PAGE = 3
 TYPE_LABELS = {'DEPARTURE': 'DEP', 'ARRIVAL': 'ARR', 'BOTH': 'BOTH'}
 
 
@@ -19,6 +17,10 @@ def outcome_for(c, request):
             and c.link.request_is_current(weather.request_context)):
         return weather.outcome
     return None
+
+
+def required_stations(outcome):
+    return outcome.stations if outcome and outcome.status == 'SELECT VATSIM STATION' else ()
 
 
 class AtisPage:
@@ -51,8 +53,8 @@ class AtisPage:
         return None
 
     def station_page_count(self, c):
-        outcome = outcome_for(c, self.request(c))
-        return max(1, (len(outcome.stations) + STATIONS_PER_PAGE - 1)//STATIONS_PER_PAGE) if outcome else 1
+        stations = required_stations(outcome_for(c, self.request(c)))
+        return max(1, (len(stations) + STATIONS_PER_PAGE - 1)//STATIONS_PER_PAGE)
 
     def station_key(self, c, code):
         if code in (28, 29):
@@ -64,7 +66,7 @@ class AtisPage:
         request = self.request(c)
         outcome = outcome_for(c, request)
         old_context, old_request, old_page, stations = self.station_snapshot
-        if (not outcome or old_context != c.link.weather.request_context
+        if (not required_stations(outcome) or old_context != c.link.weather.request_context
                 or old_request != request or old_page != c.page):
             c.notice = 'STATION LIST CHANGED'
             return
@@ -74,51 +76,28 @@ class AtisPage:
 
     def render_stations(self, c, f):
         request = self.request(c)
-        outcome = outcome_for(c, request)
+        stations = required_stations(outcome_for(c, request))
         count = self.station_page_count(c)
         c.page = min(c.page, count-1)
         f.heading('VATSIM ATIS STATIONS', f'{c.page+1}/{count}')
-        if not outcome or not outcome.stations:
+        if not stations:
             self.station_snapshot = ()
             f.center(6, 'REQUEST STATIONS AGAIN', size=1)
             return
         start = c.page * STATIONS_PER_PAGE
-        visible = outcome.stations[start:start+STATIONS_PER_PAGE]
+        visible = stations[start:start+STATIONS_PER_PAGE]
         self.station_snapshot = c.link.weather.request_context, request, c.page, visible
         for row, station in enumerate(visible, 1):
             lab = {'ARRIVAL': 'ARR', 'DEPARTURE': 'DEP', 'UNSPECIFIED': 'TYPE ?'}[station.kind]
             f.pair(2*row, lab, station.ident + '>')
 
-    def source_page_count(self, c):
+    def status(self, c):
         outcome = outcome_for(c, self.request(c))
-        count = len(outcome.attempts) if outcome else 0
-        provider_pages = max(1, (count + SOURCES_PER_PAGE - 1) // SOURCES_PER_PAGE)
-        return provider_pages + bool(outcome and outcome.selector_attempts)
-
-    def source_key(self, c, code):
-        c.page = max(0, min(self.source_page_count(c)-1, c.page + (1 if code == 29 else -1)))
-
-    def render_sources(self, c, f):
-        outcome = outcome_for(c, self.request(c))
-        if not outcome or not outcome.attempts:
-            f.center(6, 'REQUEST ATIS FIRST', size=1)
-            return
-        count = self.source_page_count(c)
-        c.page = min(c.page, count-1)
-        if count > 1:
-            f.heading(ATIS_SOURCES, f'{c.page+1}/{count}')
-        if outcome.selector_attempts and c.page == count-1:
-            f.put(1, 'VATSIM SELECTORS', size=1)
-            for index, (selector, status) in enumerate(outcome.selector_attempts):
-                f.pair(2*index+2, selector, status)
-            return
-        start = c.page * SOURCES_PER_PAGE
-        for index, (provider, status) in enumerate(outcome.attempts[start:start+SOURCES_PER_PAGE]):
-            row = 3*index + 1
-            f.put(row, provider, size=1)
-            f.put(row+1, status)
-            if provider in outcome.unknown_coverage:
-                f.put(row+2, 'COVERAGE UNKNOWN', size=1)
+        if not outcome:
+            return '' if c.link.active else 'CONNECT LINK FIRST'
+        if outcome.status in ('AGE UNVERIFIED', 'TYPE UNSPECIFIED', 'VATSIM UNVERIFIED') and outcome.reports:
+            return 'ATIS RECEIVED'
+        return outcome.status
 
     def key(self, c, code):
         if code == 1:
@@ -131,17 +110,9 @@ class AtisPage:
             self.report_type = next_value(self.options(c)[1], TYPES)
         elif code == 8 and self.options(c)[0] in NAMED_POLICIES:
             self.historical = not self.historical
-        elif code == 9 and (outcome := outcome_for(c, self.request(c))) and outcome.attempts:
-            c.go(ATIS_SOURCES)
-        elif code in (4, 10):
-            airport = self.airport(c)
-            outcome = outcome_for(c, self.request(c))
-            if outcome and outcome.stations and code == 10:
-                self.station_snapshot = ()
-                c.go(ATIS_STATIONS)
-            elif outcome and (code == 10 or outcome.stations) and not outcome.reports and outcome.status != 'ATIS PENDING':
-                c.fields['metar'] = airport
-                c.go('METAR')
+        elif code == 10 and required_stations(outcome_for(c, self.request(c))):
+            self.station_snapshot = ()
+            c.go(ATIS_STATIONS)
         elif code == 11:
             airport = self.airport(c)
             if not AIRPORT.fullmatch(airport):
@@ -161,20 +132,11 @@ class AtisPage:
         history = ('HISTORICAL>' if self.historical else 'HISTORY>') if source in NAMED_POLICIES else ''
         f.pair(4, '<' + TYPE_LABELS[kind], history)
         f.put(5, 'UPDATE TYPE', size=1)
-        f.pair(6, 'SINGLE REPORT', 'SOURCES>' if outcome and outcome.attempts else '')
-        if outcome:
-            f.put(7, outcome.status, size=1)
-            if outcome.stations:
-                f.pair(8, '<METAR' if not outcome.reports else '', 'STATIONS>')
-            elif not outcome.reports and outcome.status != 'ATIS PENDING':
-                f.pair(8, '', 'METAR>')
-            if outcome.attempts:
-                if outcome.status != 'AGE UNVERIFIED' and any(report.issued_at is None for report in outcome.reports):
-                    f.put(9, 'AGE UNVERIFIED', size=1)
+        f.put(6, 'SINGLE REPORT')
+        if required_stations(outcome):
+            f.pair(8, '', 'STATIONS>')
         if c.link.active and not c.link.busy and AIRPORT.fullmatch(airport):
             f.pair(10, '', 'SEND*')
-        elif not c.link.active and not outcome:
-            f.center(9, 'CONNECT LINK FIRST', size=1)
 
 
 def weather_metadata(record):

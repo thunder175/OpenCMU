@@ -17,7 +17,7 @@ from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
-from ..pages.weather import ATIS_SOURCES, ATIS_STATIONS, AtisPage, weather_metadata, weather_review
+from ..pages.weather import ATIS_STATIONS, AtisPage, weather_metadata, weather_review
 
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None):
@@ -149,9 +149,6 @@ class CDU:
             return
         if self.screen == ATIS_STATIONS and code in (28, 29):
             self.atis.station_key(self, code)
-            return
-        if self.screen == ATIS_SOURCES and code in (28, 29):
-            self.atis.source_key(self, code)
             return
         if self.screen in CONFIG_SCREENS and (1 <= code <= 12 or code in (28, 29)):
             self.notice = ''
@@ -422,8 +419,6 @@ class CDU:
             self.atis.render(self, frame)
         elif s == ATIS_STATIONS:
             self.atis.render_stations(self, frame)
-        elif s == ATIS_SOURCES:
-            self.atis.render_sources(self, frame)
         elif s in ('METAR','TAF'):
             airport = self.fields[s.lower()] or self.fields['origin']
             label(1, ' ARPT ICAO')
@@ -483,6 +478,9 @@ class CDU:
         else:
             center(6,'NOT IMPLEMENTED',1); center(8,'SIMULATION ONLY',1)
         # Transient alerts belong in the scratchpad. Preserve entry underneath.
-        notice=self.notice or self.link.error or ('LINK BUSY' if self.link.busy else '')
+        notice = self.notice or self.link.error
+        if s == 'ATIS' and not notice and not self.scratch:
+            notice = self.atis.status(self)
+        notice = notice or ('LINK BUSY' if self.link.busy else '')
         put(13,notice or self.scratch,color='a' if notice else 'g')
         return frame.encode()

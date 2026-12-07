@@ -36,7 +36,7 @@ SoftCDU uses Python's standard library and Tk. Hardware and the complete regress
 
 Open CONFIG to choose Generic, Pagani Air Cargo or Custom. Airline changes apply after restart. Generic TELEX works with a manually entered recipient, and the Pagani parser is optional. See the [portable airline profile schema](docs/AIRLINE_PROFILE.md) and [page fidelity matrix](docs/PAGE_FIDELITY.md). Generate a local offline atlas with `python tools/build_page_atlas.py`, or open `docs/opencmu-page-atlas.html` from the deployment ZIP.
 
-D-ATIS AUTO checks VATSIM first. DEP and ARR accept an eligible general bulletin and preserve its reported classification. BOTH remains available for split reports. The WEATHER menu opens the latest D-ATIS from ACARS history, and ATIS SOURCES retains individual selector outcomes. Live ATIS.info and ATIS.guru remain gated pending supported access and usage terms. See [weather policies, provider evidence and diagnostics](docs/WEATHER_PROVIDERS.md).
+D-ATIS AUTO checks VATSIM first. DEP and ARR accept an eligible general bulletin and preserve its reported classification. BOTH remains available for split reports. The WEATHER menu opens the latest D-ATIS from ACARS history. CONFIG → DIAGNOSTICS → ATIS RESULTS shows provider and selector outcomes. Live ATIS.info and ATIS.guru remain gated pending supported access and usage terms. See [weather policies, provider evidence and diagnostics](docs/WEATHER_PROVIDERS.md).
 
 ## Architecture
 
