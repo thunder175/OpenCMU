@@ -28,7 +28,7 @@ from opencmu.services.simbrief import normalize_ofp
 from opencmu.services.virtual_atc import VirtualATC
 from opencmu.services.weather.fixtures import FixtureWeather
 from opencmu.services.weather.manager import Outcome
-from opencmu.services.weather.models import Request
+from opencmu.services.weather.models import Request, Station
 
 ACARS_SCREENS = (set(MENUS) | {target for menu in MENUS.values() for _, target in menu.values()}
                 | FLIGHT_SCREENS | LOADSHEET_SCREENS
@@ -64,6 +64,7 @@ AOC_REFERENCES = {
     'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
     'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
     'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
+    'ATIS STATIONS': ('', 'OpenCMU station resolution, scoped to the exact pending weather request.'),
     'ATIS': ('39, 40', 'Airport 1L, source override 1R, report type 2L and send 5R. OpenCMU adds age-aware review and keeps single-report requests.'),
     'COMMS': ('41', 'Retains the existing recipient shortcuts. OpenCMU can add dispatch and sent history.'),
     'EDITOR': ('42, 43', 'Five lines over two pages. 5R keeps the draft and returns to its parent form.'),
@@ -236,6 +237,9 @@ def build_pages():
             if target == 'CONFIG FLIGHT':
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))
+                session.key(10)
+                pages.append(capture(session, 'CONFIG', 'CONFIG WX PROVIDERS'))
+                session.key(6)
                 session.key(1)
                 session.key(11)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WX SAVE', 'staged'))
@@ -302,10 +306,15 @@ def build_pages():
         c.go('ATIS')
         c.fields['atis'] = 'EGLL'
         weather = link.weather
-        weather.last_request = Request('EGLL', 'AUTO', 'BOTH')
+        weather.begin(Request('EGLL', 'AUTO', 'BOTH'), (link.connection_epoch, link.active, link.mode))
         for status in ('ATIS PENDING', 'NO USABLE ATIS'):
             weather.outcome = Outcome(status)
             pages.append(capture(session, 'ACARS', 'ATIS', status.lower()))
+        weather.outcome = Outcome('SELECT VATSIM STATION',
+                                  stations=(Station('EGLL_A'), Station('EGLL_D')))
+        session.key(10)
+        pages.append(capture(session, 'ACARS', 'ATIS STATIONS', 'station choice'))
+        session.key(6)
         fixture_weather.scenario = 'international'
         result = asyncio.run(weather.lookup(weather.last_request))
         report = result.reports[0]

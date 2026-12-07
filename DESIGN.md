@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.7
+# OpenCMU design history through v0.8.7a
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -293,3 +293,9 @@ The shared weather manager normalizes provider output, selects applicable arriva
 The Link owns a connection epoch and binds every weather action to the queued context. Weather failures leave the ACARS and CPDLC sessions intact. Bounded provider calls run asynchronously on the existing request path. No new Hoppie poller or automatic FMC behavior is involved. The desktop explicitly injects offline providers even for the validation mock, whose internal Link mode is live for protocol testing.
 
 See [weather providers](docs/WEATHER_PROVIDERS.md) for the observed atis.info contract, the coverage opt-in, unsupported live ATIS.guru access, and the remaining first-party verification gaps.
+
+### v0.8.7a weather interoperability
+
+A successful Hoppie ATIS response supplies a live VATSIM source. A missing date remains unknown issuance age. The weather manager can use applicable date-free VATSIM reports and labels the age explicitly. Real-world unknown age requires the saved opt-in and cannot override an excessive known age. Neither source reception, provider update nor retrieval time establishes issuance. Historical requests remain explicit.
+
+An airport query that produces directional identifiers can trigger one serialized request for the unique matching arrival or departure station. Other validated choices appear on the CDU. The displayed station list and last status are bound to the full request and the active connection epoch. A pilot station choice invokes only VATSIM. See [provider evidence](docs/WEATHER_PROVIDERS.md) for directional selector corroboration and remaining live uncertainties.

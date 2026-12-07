@@ -4,7 +4,7 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.8.7.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline: v0.8.7a.** Source is MIT-licensed. The project remains a private alpha during release review.
 
 ## Capabilities and status
 
@@ -12,7 +12,7 @@ OpenCMU brings simulated airline operational communications (AOC), ACARS and exp
 |---|---|
 | Standalone SoftCDU, offline demo | User tested |
 | Live Hoppie ACARS, TELEX, METAR and TAF | User tested |
-| Automatic D-ATIS source selection | Offline verified. atis.info requires explicit observed-airport opt-in. ATIS.guru live is disabled |
+| Automatic D-ATIS source selection | Offline verified with Hoppie wire fixtures. Live atis.info requires observed-airport opt-in. Live ATIS.guru is disabled |
 | SimBrief flight initialization | Explicit fetch, cached review and pilot adoption. Verified offline with fixtures |
 | Airline AOC profiles and loadsheets | Configurable addressing and pilot-reviewed raw TELEX replies |
 | Structured PAC loadsheets | Flight and edition checks, complete summary review, explicit acceptance, and read-only OFP comparison |

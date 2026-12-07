@@ -1,4 +1,10 @@
 # Changelog
+## 0.8.7a alpha — D-ATIS interoperability
+
+- Accept applicable live VATSIM bulletins with date-free or missing issue times and show AGE UNVERIFIED. Add bounded directional station lookup and a CDU selector for ambiguous replies.
+- Keep strict real-world age checks by default. Add explicit opt-in for age-unverified real-world review and maintain the historical path for known stale reports.
+- Improve combined and split coverage, bind status to all request options and the link generation, and show provider availability and actual airport/provider provenance.
+
 ## 0.8.7 alpha — weather sources and D-ATIS selection
 
 - Add shared provider-based D-ATIS, automatic VATSIM-first selection, report-type and source overrides, coverage checks, and historical review.

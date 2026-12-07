@@ -18,6 +18,8 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.6 | Pegasus-inspired CDU fidelity, offline page atlas and portable airline profiles |
 | v0.8.6a | Standardize desktop startup around the unified launcher and offline Development Lab |
 | v0.8.7 | Provider-aware D-ATIS, freshness and international fixtures. First-party ATIS.guru access remains pending |
+| v0.8.7a | Weather provider interoperability and usability corrections |
+| v0.8.8 | Aircraft presentation extraction, deferred from the weather patch |
 | v0.9 | Telemetry, automated OOOI, dedicated CDU profile and additional hardware |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 

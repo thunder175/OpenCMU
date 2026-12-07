@@ -1,7 +1,7 @@
 """Original offline bulletins exercising the production weather manager."""
 from datetime import timedelta
 
-from .models import Report, Result, utcnow
+from .models import Report, Result, Station, utcnow
 
 SCENARIOS = {
     'VATSIM ATIS available': 'vatsim',
@@ -44,9 +44,11 @@ class FixtureProvider:
     async def fetch(self, airport, *, guard=None):
         scenario = self.source.scenario
         if self.name == 'VATSIM':
+            if scenario == 'ambiguous':
+                return Result('AMBIGUOUS', stations=(Station(airport + '_A'), Station(airport + '_D')))
             if scenario == 'vatsim':
                 return self.reports(airport, ('COMBINED',))
-            return Result({'timeout': 'TIMEOUT', 'ambiguous': 'AMBIGUOUS'}.get(scenario, 'NO DATA'))
+            return Result({'timeout': 'TIMEOUT'}.get(scenario, 'NO DATA'))
         if scenario in ('none', 'vatsim'):
             return Result('NO DATA')
         if scenario == 'malformed':
@@ -59,12 +61,19 @@ class FixtureProvider:
             return self.reports(airport, ('ARRIVAL', 'DEPARTURE'))
         return self.reports(airport, ('COMBINED',), 150 if scenario == 'stale' else None if scenario == 'unknown' else 12)
 
-    def reports(self, airport, kinds, age=12):
+    async def fetch_station(self, airport, station, *, guard=None):
+        if self.name != 'VATSIM' or station.airport != airport:
+            return Result('MALFORMED')
+        if guard and not guard():
+            return Result('CANCELLED')
+        return self.reports(airport, (station.kind,), age=None, station=station.ident)
+
+    def reports(self, airport, kinds, age=12, station=''):
         now = self.source.clock()
         issued = now - timedelta(minutes=age) if age is not None else None
         return Result('OK', tuple(
             Report(self.name, airport, kind, f'{airport} {kind} ATIS SIMULATION FIXTURE\n'
                    'TEST BULLETIN ONLY', now, issued_at=issued, received_at=now-timedelta(minutes=2),
-                   code='F', real_world=self.real_world, synthetic=True)
+                   code='F', real_world=self.real_world, synthetic=True, station=station)
             for kind in kinds
         ))

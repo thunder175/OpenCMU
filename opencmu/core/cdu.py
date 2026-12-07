@@ -17,7 +17,7 @@ from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
-from ..pages.weather import AtisPage, weather_metadata, weather_review
+from ..pages.weather import ATIS_STATIONS, AtisPage, weather_metadata, weather_review
 
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None):
@@ -147,6 +147,9 @@ class CDU:
             elif code == 3: self.select(1)
             elif code == 10: self.go('SYSTEM CONFIG')
             return
+        if self.screen == ATIS_STATIONS and code in (28, 29):
+            self.atis.station_key(self, code)
+            return
         if self.screen in CONFIG_SCREENS and (1 <= code <= 12 or code in (28, 29)):
             self.notice = ''
             self.config.key(self, code)
@@ -223,6 +226,8 @@ class CDU:
             elif code==11: self.act('disconnect' if self.link.active else 'connect',self.fields['flight'])
         elif s == 'ATIS':
             self.atis.key(self, code)
+        elif s == ATIS_STATIONS:
+            self.atis.station_key(self, code)
         elif s in ('METAR','TAF'):
             name=s.lower()
             if code==1: self.field(name,ICAO,4)
@@ -405,6 +410,8 @@ class CDU:
             pair(10,'','DISCONNECT*' if self.link.active else 'CONNECT*')
         elif s == 'ATIS':
             self.atis.render(self, frame)
+        elif s == ATIS_STATIONS:
+            self.atis.render_stations(self, frame)
         elif s in ('METAR','TAF'):
             airport = self.fields[s.lower()] or self.fields['origin']
             label(1, ' ARPT ICAO')
@@ -444,11 +451,15 @@ class CDU:
                 stamp = str(m.get('utc') or '')[:6]
                 if re.fullmatch(r'\d{4}Z', stamp):
                     stamp = f'{stamp[:2]}:{stamp[2:]}'
-                label(1, f'{stamp} {self.category(m)}', 'VIEWED' if self.reviewed else 'OPEN')
+                review_state = 'VIEWED' if self.reviewed else 'OPEN'
                 meta = weather_metadata(m)
                 if meta:
-                    pair(2, str(meta.get('provider', ''))[:9], str(meta.get('type', ''))[:11])
+                    airport = str(meta.get('airport', ''))[:4]
+                    provider = str(meta.get('provider', ''))[:9]
+                    label(1, f'{airport} {provider}', review_state)
+                    pair(2, str(meta.get('station', ''))[:11], str(meta.get('type', ''))[:11])
                 else:
+                    label(1, f'{stamp} {self.category(m)}', review_state)
                     put(2, m.get('peer', ''))
             for i,line in enumerate(pages[self.detail],3): put(i,line)
         elif s=='LOGON':

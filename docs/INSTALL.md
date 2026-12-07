@@ -1,4 +1,4 @@
-# Installation — v0.8.7 repository baseline
+# Installation — v0.8.7a repository baseline
 
 ## Desktop quick start
 
@@ -215,3 +215,10 @@ Verify launch from a directory containing spaces and confirm that the extracted 
 2. Check VATSIM priority and international fallback, separate arrival and departure reports, stale and unverified-age rejection, and manual historical review using a specific source. On no usable result, use 4R METAR and confirm that the METAR request is separate.
 3. Stage default weather preferences in CONFIG → FLT PLANNING → WEATHER. Review, save, and restart. Check that airline settings and unknown configuration keys survive. See the [provider contract and opt-in procedure](WEATHER_PROVIDERS.md) before using any live D-ATIS provider.
 4. On the physical CDU, repeat page navigation and message review in an offline approved setup, including return to native MENU and MSG behavior. Physical weather-page acceptance and independent live data validation remain outstanding.
+
+### v0.8.7a weather interoperability checks
+
+1. In Development Lab, request an arrival or departure report in the ambiguous VATSIM scenario. Verify that the unique matching direction resolves. In BOTH mode, choose STATIONS at 4R and select an arrival or departure identifier on the right. Check the airport, VATSIM source and type in the inbox. An undated bulletin remains usable with AGE UNVERIFIED.
+2. Change the airport, policy, report type or age mode after a lookup. The previous status and station choices should disappear. Repeat across a connection change. Check that METAR remains a separate request.
+3. In CONFIG → FLT PLANNING → WEATHER, check the age-unverified real-world option is OFF by default and open PROVIDERS at 4R. Verify the live states and saved atis.info opt-in count. The per-airport allowlist stays in private JSON. Save and restart to test the optional age mode with offline fixtures. Excessively old reports still require a named HISTORICAL request.
+4. Complete the physical CDU display, native MENU and MSG review under the approved offline setup. Hoppie selector behavior with real providers remains unverified.

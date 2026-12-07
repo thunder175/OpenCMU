@@ -2,12 +2,17 @@
 from dataclasses import asdict, replace
 
 from ..core.configuration import save_settings_section, settings_snapshot
+from ..services.weather.datis import atis_info_coverage
 from ..services.weather.models import POLICIES, TYPES, Settings
 from .weather import next_value
 
 WEATHER_CONFIG = 'CONFIG WEATHER'
 VERIFY_WEATHER = 'CONFIG WX SAVE'
-TITLES = {WEATHER_CONFIG: 'WEATHER CONFIG', VERIFY_WEATHER: 'VERIFY WEATHER SAVE'}
+WEATHER_PROVIDERS = 'CONFIG WX PROVIDERS'
+TITLES = {
+    WEATHER_CONFIG: 'WEATHER CONFIG', VERIFY_WEATHER: 'VERIFY WEATHER SAVE',
+    WEATHER_PROVIDERS: 'WEATHER PROVIDERS',
+}
 
 
 class WeatherConfig:
@@ -18,6 +23,7 @@ class WeatherConfig:
     def reset(self):
         self.saved = self.draft = self.snapshot = None
         self.error = ''
+        self.configured_airports = 0
         self.reviewed = False
 
     def begin(self):
@@ -28,10 +34,13 @@ class WeatherConfig:
             if not isinstance(values, dict):
                 raise ValueError('CHECK WEATHER CONFIG')
             self.saved = self.draft = Settings.load(values)
+            self.configured_airports = len(atis_info_coverage(values))
         except (OSError, ValueError) as error:
             self.error = str(error) if isinstance(error, ValueError) else 'CONFIG UNAVAILABLE'
 
     def key(self, c, code, config):
+        if c.screen == WEATHER_PROVIDERS:
+            return
         if code == 12:
             if c.screen == VERIFY_WEATHER:
                 c.back()
@@ -70,6 +79,10 @@ class WeatherConfig:
             self.draft = replace(data, report_type=next_value(data.report_type, TYPES))
         elif code == 2:
             self.draft = replace(data, real_world_fallback=not data.real_world_fallback)
+        elif code == 4:
+            self.draft = replace(data, allow_age_unverified_real_weather=not data.allow_age_unverified_real_weather)
+        elif code == 10:
+            c.go(WEATHER_PROVIDERS)
         elif code in (3, 9):
             key = 'warning_minutes' if code == 3 else 'max_auto_minutes'
             value = c.scratch
@@ -87,6 +100,16 @@ class WeatherConfig:
             c.scratch = ''
 
     def render(self, c, frame):
+        if c.screen == WEATHER_PROVIDERS:
+            weather = getattr(c.link, 'weather', None)
+            for row, name in ((2, 'ATIS.INFO'), (5, 'ATIS.GURU')):
+                frame.put(row-1, name, size=1)
+                frame.put(row, weather.provider_availability(name) if weather else 'UNAVAILABLE')
+            frame.put(3, f'SAVED OPT-IN AIRPORTS {self.configured_airports}', size=1)
+            frame.put(8, 'LIVE ATIS.GURU DISABLED', size=1)
+            frame.put(9, 'ATIS.INFO LIST IN JSON', size=1)
+            frame.put(10, 'CHECK PROVIDER TERMS', size=1)
+            return
         data = self.draft
         if data is None:
             frame.center(6, self.error or 'SETTINGS UNAVAILABLE', size=1)
@@ -101,6 +124,9 @@ class WeatherConfig:
             frame.put(5, f'FALLBACK {before}>{after}', size=1)
             frame.put(6, f'WARN {self.saved.warning_minutes}>{data.warning_minutes} MIN', size=1)
             frame.put(7, f'MAX {self.saved.max_auto_minutes}>{data.max_auto_minutes} MIN', size=1)
+            before = 'ON' if self.saved.allow_age_unverified_real_weather else 'OFF'
+            after = 'ON' if data.allow_age_unverified_real_weather else 'OFF'
+            frame.put(8, f'AGE-UNVERIFIED {before}>{after}', size=1)
             frame.pair(10, '', 'SAVE>')
             frame.pair(12, '', 'CANCEL>')
             self.reviewed = True
@@ -110,8 +136,9 @@ class WeatherConfig:
         frame.pair(4, '<REAL FALLBACK', 'ON' if data.real_world_fallback else 'OFF')
         frame.pair(5, 'WARN MIN', 'MAX AUTO MIN', 1)
         frame.pair(6, str(data.warning_minutes), str(data.max_auto_minutes))
-        frame.put(8, 'METAR/TAF - HOPPIE', size=1)
-        frame.put(9, 'STAGED CHANGES' if data != self.saved else 'ATIS.GURU FIXTURE ONLY', size=1)
+        frame.put(7, 'ALLOW AGE-UNVERIFIED', size=1)
+        frame.pair(8, '<REAL WX ' + ('ON' if data.allow_age_unverified_real_weather else 'OFF'), 'PROVIDERS>')
+        frame.put(9, 'STAGED CHANGES' if data != self.saved else 'METAR/TAF - HOPPIE', size=1)
         if data != self.saved:
             frame.pair(10, '', 'VERIFY>')
         frame.pair(12, '', 'DISCARD>')

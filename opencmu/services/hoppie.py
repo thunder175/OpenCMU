@@ -139,13 +139,20 @@ class Link:
         if action!='connect' and not self.active: return 'CONNECT FIRST'
         if action=='connect' and self.active: return 'DISCONNECT FIRST'
         if action in ('weather', 'atis'):
+            context = self.connection_epoch, self.active, self.mode
             if action == 'atis':
                 if self.weather is None:
                     return 'ATIS UNAVAILABLE'
-                from .weather.manager import Outcome
-                self.weather.last_request = args[0]
-                self.weather.outcome = Outcome('ATIS PENDING')
-            args = (*args, (self.connection_epoch, self.active, self.mode))
+                query, *selection = args
+                station = selection[0] if selection else None
+                if station is not None and (
+                    self.weather.request_context != context or self.weather.last_request != query
+                    or station not in self.weather.outcome.stations
+                ):
+                    return 'STATION LIST CHANGED'
+                self.weather.begin(query, context)
+                args = query, station
+            args = (*args, context)
         self.busy=True; self.error=''; self.actions.put_nowait((action,args)); self.wake(); return ''
 
     def request_is_current(self, context):
@@ -211,11 +218,12 @@ class Link:
                 if self.request_is_current(context):
                     self.receive(records)
         elif action == 'atis':
-            query, context = args
+            query, station, context = args
             if not self.request_is_current(context):
                 return
             weather = self.weather
-            outcome = await weather.lookup(query, guard=lambda: self.request_is_current(context))
+            outcome = await weather.lookup(query, guard=lambda: self.request_is_current(context),
+                                           station=station)
             if self.request_is_current(context):
                 weather.outcome = outcome
                 for report in outcome.reports:

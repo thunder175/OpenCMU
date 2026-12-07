@@ -8,6 +8,34 @@ POLICIES = ('AUTO', 'VATSIM ONLY', 'REAL WORLD', 'ATIS.INFO', 'ATIS.GURU')
 TYPES = ('ARRIVAL', 'DEPARTURE', 'BOTH')
 KINDS = ('ARRIVAL', 'DEPARTURE', 'COMBINED', 'UNSPECIFIED')
 MAX_TEXT = 16000
+STATION_ID = re.compile(r'([A-Z]{4})_(?:([AD])(?:_ATIS)?|ATIS)')
+MAX_STATIONS = 10
+
+
+@dataclass(frozen=True)
+class Station:
+    ident: str
+
+    def __post_init__(self):
+        match = STATION_ID.fullmatch(self.ident)
+        if not match:
+            raise ValueError('INVALID ATIS STATION')
+        if match[2] and not self.ident.endswith('_ATIS'):
+            object.__setattr__(self, 'ident', self.ident + '_ATIS')
+
+    @property
+    def airport(self):
+        return self.ident[:4]
+
+    @property
+    def kind(self):
+        direction = STATION_ID.fullmatch(self.ident)[2]
+        return {'A': 'ARRIVAL', 'D': 'DEPARTURE'}.get(direction, 'UNSPECIFIED')
+
+    @property
+    def selector(self):
+        return self.ident[:6] if self.kind != 'UNSPECIFIED' else self.ident
+
 
 
 def utcnow():
@@ -37,6 +65,7 @@ class Settings:
     real_world_fallback: bool = True
     warning_minutes: int = 60
     max_auto_minutes: int = 120
+    allow_age_unverified_real_weather: bool = False
 
     @classmethod
     def load(cls, values):
@@ -50,7 +79,8 @@ class Settings:
         warn, limit = values.get('warning_minutes'), values.get('max_auto_minutes')
         valid = type(warn) is int and type(limit) is int and 0 < warn <= limit <= 1440
         return cls(policy if policy in POLICIES else 'AUTO', report_type if report_type in TYPES else 'BOTH',
-                   fallback if type(fallback) is bool else True, warn if valid else 60, limit if valid else 120)
+                   fallback if type(fallback) is bool else True, warn if valid else 60, limit if valid else 120,
+                   values.get('allow_age_unverified_real_weather') is True)
 
 
 @dataclass(frozen=True)
@@ -82,6 +112,7 @@ class Report:
     product: str = 'ATIS'
     synthetic: bool = False
     source_updated_at: str | None = None
+    station: str = ''
 
     def age(self, now):
         if self.issued_at is None or self.issued_at > now:
@@ -91,7 +122,7 @@ class Report:
     def metadata(self, settings, *, historical=False):
         return {
             'product': self.product, 'provider': self.provider, 'airport': self.airport, 'type': self.kind,
-            'code': self.code, 'reported_time': self.reported_time, 'real_world': self.real_world,
+            'station': self.station, 'code': self.code, 'reported_time': self.reported_time, 'real_world': self.real_world,
             'issued_at': self.issued_at.isoformat() if self.issued_at else None,
             'received_at': self.received_at.isoformat() if self.received_at else None,
             'retrieved_at': self.retrieved_at.isoformat(), 'historical': historical,
@@ -104,3 +135,4 @@ class Report:
 class Result:
     status: str
     reports: tuple[Report, ...] = ()
+    stations: tuple[Station, ...] = ()
