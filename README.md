@@ -4,14 +4,15 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.8.6a.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline: v0.8.7a.** Source is MIT-licensed. The project remains a private alpha during release review.
 
 ## Capabilities and status
 
 | Capability | Status |
 |---|---|
 | Standalone SoftCDU, offline demo | User tested |
-| Live Hoppie ACARS, TELEX, weather | User tested |
+| Live Hoppie ACARS, TELEX, METAR and TAF | User tested |
+| Automatic D-ATIS source selection | Offline verified with Hoppie wire fixtures. Live atis.info requires observed-airport opt-in. Live ATIS.guru is disabled |
 | SimBrief flight initialization | Explicit fetch, cached review and pilot adoption. Verified offline with fixtures |
 | Airline AOC profiles and loadsheets | Configurable addressing and pilot-reviewed raw TELEX replies |
 | Structured PAC loadsheets | Flight and edition checks, complete summary review, explicit acceptance, and read-only OFP comparison |
@@ -34,6 +35,8 @@ SoftCDU uses Python's standard library and Tk. Hardware and the complete regress
 ## CDU pages and airline profiles
 
 Open CONFIG to choose Generic, Pagani Air Cargo or Custom. Airline changes apply after restart. Generic TELEX works with a manually entered recipient, and the Pagani parser is optional. See the [portable airline profile schema](docs/AIRLINE_PROFILE.md) and [page fidelity matrix](docs/PAGE_FIDELITY.md). Generate a local offline atlas with `python tools/build_page_atlas.py`, or open `docs/opencmu-page-atlas.html` from the deployment ZIP.
+
+See [weather policies, provider evidence and limits](docs/WEATHER_PROVIDERS.md).
 
 ## Architecture
 

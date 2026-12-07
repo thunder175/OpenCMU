@@ -16,6 +16,7 @@ from ..aircraft.flightfactor_menu import enhance, synthetic_menu
 from ..display.renderer import Frame
 from ..pages.system import SYSTEM_MENU
 from .development import ACTIONS, DevelopmentLab, disabled_flight, fixture_airline, fixture_flight
+from ..services.weather.fixtures import SCENARIOS as WEATHER_SCENARIOS
 from .startup import CONFIG, LAB, LIVE, PREVIEW, Launch, choose_startup
 
 
@@ -24,10 +25,10 @@ def blocked_exchange(*args, **kwargs):
 
 
 class DemoLink(Link):
-    async def request(self, kind, peer='SERVER', packet=''):
+    async def request(self, kind, peer='SERVER', packet='', *, guard=None):
         if self.mode != 'demo':
             raise RuntimeError('Network disabled in desktop emulator')
-        return await super().request(kind, peer, packet)
+        return await super().request(kind, peer, packet, guard=guard)
 
 
 class Emulator:
@@ -83,7 +84,8 @@ class Emulator:
             options['airline_override'] = fixture_airline(dev_airline)
         self.session = Session(self.wake, link=self.link, atc_history=atc_history,
                                atc_service=service, structured_requests=not live,
-                               profile_root=profile_root or path, **options)
+                               profile_root=profile_root or path, external_weather=live,
+                               weather_fixture=self.lab.weather_fixture if self.lab else None, **options)
         if self.lab:
             self.lab.bind(self.session)
         self.cdu = self.session.cdu
@@ -160,6 +162,10 @@ class Emulator:
                 for label, action in items:
                     submenu.add_command(label=label, command=lambda method=action: self.scenario(method))
                 scenarios.add_cascade(label=group, menu=submenu)
+            weather = tk.Menu(scenarios, tearoff=False)
+            for label, scenario in WEATHER_SCENARIOS.items():
+                weather.add_command(label=label, command=lambda chosen=scenario: self.weather_scenario(chosen))
+            scenarios.add_cascade(label='Weather fixtures', menu=weather)
             scenarios.add_command(label='Diagnostics', command=lambda: self.scenario('diagnostics'))
             if self.restart and self.reset_allowed:
                 scenarios.add_command(label='Reset synthetic session', command=lambda: self.restart('reset'))
@@ -174,6 +180,12 @@ class Emulator:
             docs.add_command(label='Offline page atlas unavailable', state='disabled')
         menu.add_cascade(label='Documentation', menu=docs)
         self.root.configure(menu=menu)
+
+    def weather_scenario(self, scenario):
+        if self.lab and not self.live:
+            messagebox.showinfo('Offline weather fixture', self.lab.weather_scenario(scenario),
+                                parent=self.root)
+            self.draw()
 
     def scenario(self, action):
         if not self.lab or self.live:

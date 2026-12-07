@@ -54,7 +54,7 @@ class PageAtlasTests(unittest.TestCase):
         self.assertTrue(header.endswith('STATUS'))
         atis = text_rows(frame('ACARS', 'ATIS').cells)
         self.assertTrue(atis[1].endswith('WX SOURCE'))
-        self.assertTrue(atis[2].endswith('VATSIM'))
+        self.assertTrue(atis[2].endswith('AUTO>'))
         self.assertEqual(atis[6].strip(), 'SINGLE REPORT')
 
     def test_renderer_has_no_cropped_or_overwritten_layout_text(self):

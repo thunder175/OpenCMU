@@ -7,9 +7,14 @@ from ..services.airline import AirlineProfile, Loadsheet
 from ..pages.system import SYSTEM_MENU
 from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
+from ..services.weather.datis import AtisInfo, atis_info_coverage
+from ..services.weather.fixtures import FixtureWeather
+from ..services.weather.hoppie import HoppieATIS
+from ..services.weather.manager import Weather
+from ..services.weather.models import Settings, utcnow
 
 class Session:
-    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,**options):
+    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,weather_fixture=None,external_weather=None,**options):
         self.link = link if link is not None else Link(wake,**options)
         root = profile_root or getattr(self.link, "root", None)
         self.settings = read_settings(root) if root is not None else {}
@@ -17,6 +22,17 @@ class Session:
         airline = airline_override if airline_override is not None else AirlineProfile.from_settings(self.settings)
         if airline and airline.has_service('loadsheet') and airline.load_control and airline.loadsheet_request:
             self.link.loadsheet = Loadsheet(airline)
+        if isinstance(self.link, Link):
+            weather_settings = self.settings.get('weather')
+            external = self.link.mode == 'live' if external_weather is None else external_weather
+            clock = utcnow
+            if not external:
+                fixture = weather_fixture or FixtureWeather()
+                providers, clock = fixture.providers(), fixture.clock
+            else:
+                providers = (HoppieATIS(self.link.request),
+                             AtisInfo(atis_info_coverage(weather_settings), root))
+            self.link.weather = Weather(Settings.load(weather_settings), providers, clock=clock, live=external)
         self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 

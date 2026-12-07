@@ -9,6 +9,7 @@ from ..services.hoppie import Link
 from ..services.live_atc import LiveATC
 from ..services.mock_atc import MockNetworkATC
 from ..services.simbrief import SimBrief
+from ..services.weather.fixtures import FixtureWeather
 
 TRANSPORTS = ('Protocol Lab', 'Local ATC', 'Mock ATC', 'Response Validation Mock')
 AIRLINES = ('Configured airline', 'Pagani fixture', 'Raw loadsheet fixture')
@@ -77,6 +78,7 @@ class DevelopmentLab:
         if transport not in TRANSPORTS:
             raise ValueError('Unknown offline transport')
         self.transport = transport
+        self.weather_fixture = FixtureWeather()
         self.service = None
         self.link = None
         self.peer = None
@@ -116,6 +118,17 @@ class DevelopmentLab:
 
     def telex(self):
         return self.receive('SIMDISP', 'telex', 'SYNTHETIC DISPATCH MESSAGE / TEST ONLY')
+
+    def weather_scenario(self, scenario):
+        self.weather_fixture.scenario = scenario
+        self.link.weather.cache.clear()
+        self.link.weather.reset()
+        airport = 'EGLL' if scenario == 'international' else 'ZZZZ' if scenario == 'unsupported' else 'KJFK'
+        cdu = self.session.cdu
+        cdu.select(2)
+        cdu.go('ATIS')
+        cdu.fields['atis'] = airport
+        return f'Fixture ready at {airport}. Review source and type, then select SEND.'
 
     def weather(self):
         origin = self.session.cdu.fields['origin'] or 'KJFK'

@@ -24,3 +24,14 @@ jobs:
         run: xvfb-run -a python -m tests.test_softcdu
       - name: Lua hardware router mock
         run: lua5.4 tests/router_mock.lua
+      - name: Build offline deployment artifacts
+        run: python tools/build_release.py
+      - name: Upload deployment artifacts in private repositories
+        if: ${{ github.event.repository.private }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenCMU-deployment-and-page-atlas
+          path: |
+            dist/OpenCMU_*_alpha.zip
+            dist/opencmu-page-atlas.html
+          if-no-files-found: error
