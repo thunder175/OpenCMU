@@ -9,9 +9,9 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 
-def main():
+def main(output_dir=None):
     version = (ROOT / 'VERSION').read_text().strip()
-    out = ROOT / 'dist' / f'OpenCMU_{version}_alpha.zip'
+    out = (output_dir or ROOT / 'dist') / f'OpenCMU_{version}_alpha.zip'
     out.parent.mkdir(exist_ok=True)
     with ZipFile(out, 'w', ZIP_DEFLATED) as archive:
         for path in sorted((ROOT / 'opencmu').rglob('*.py')):
@@ -19,8 +19,7 @@ def main():
         archive.write(ROOT / 'opencmu/resources/README.txt', 'opencmu/resources/README.txt')
         for name in ('softcdu.py','VERSION','README.md','CHANGELOG.md','DESIGN.md','requirements.txt','LICENSE','ROADMAP.md','SECURITY.md','CONTRIBUTING.md'):
             archive.write(ROOT / name, name)
-        for path in sorted((ROOT / 'launchers').glob('Start_*.bat')):
-            archive.writestr(path.name, path.read_bytes().replace(b'cd /d "%~dp0.."', b'cd /d "%~dp0"'))
+        archive.write(ROOT / 'Start_OpenCMU.bat', 'Start_OpenCMU.bat')
         for folder, name in [('flywithlua','OpenCMU.lua'), ('mobiflight','flightfactor_75_76_opencmu.py')]:
             archive.write(ROOT / 'hardware' / folder / name, name)
         for name in ('INSTALL.md', 'KUSA_TRIAL.txt', 'LIVE_CPDLC_TRIAL.txt', 'MOCK_ATC_TEST.txt', 'PROTOCOL_LAB_TEST.txt'):
@@ -40,7 +39,8 @@ def main():
         archive.writestr('docs/opencmu-page-atlas.html', atlas)
         archive.write(ROOT / 'hardware/mobiflight/README.md', 'hardware/mobiflight/README.md')
         archive.write(ROOT / 'hardware/mobiflight/captain_mapping_reference.json', 'hardware/mobiflight/captain_mapping_reference.json')
-        archive.writestr('README.txt', 'OpenCMU deployment archive. Launch Start_SoftCDU.bat for offline demo. All batch files are at archive root. See docs/INSTALL.md; source-tree launchers/ paths correspond to root in this archive. No private .mfproj included. Preserve your existing hardware project. See LICENSE for MIT terms. Private alpha deployment.\n')
+        archive.writestr('README.txt', 'OpenCMU deployment archive. Launch Start_OpenCMU.bat and select Development Lab for offline testing. See docs/INSTALL.md; source-tree launchers/ paths correspond to root in this archive. No private .mfproj included. Preserve your existing hardware project. See LICENSE for MIT terms. Private alpha deployment.\n')
     print(out)
+    return out
 
 if __name__ == '__main__': main()

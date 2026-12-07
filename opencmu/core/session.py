@@ -9,12 +9,12 @@ from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
 
 class Session:
-    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,**options):
+    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,**options):
         self.link = link if link is not None else Link(wake,**options)
         root = profile_root or getattr(self.link, "root", None)
         self.settings = read_settings(root) if root is not None else {}
-        self.flight = FlightPages(SimBrief(root, self.settings.get("simbrief"), wake)) if root is not None else None
-        airline = AirlineProfile.from_settings(self.settings)
+        self.flight = FlightPages(flight_factory(root, self.settings.get("simbrief"), wake)) if root is not None else None
+        airline = airline_override if airline_override is not None else AirlineProfile.from_settings(self.settings)
         if airline and airline.has_service('loadsheet') and airline.load_control and airline.loadsheet_request:
             self.link.loadsheet = Loadsheet(airline)
         self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, atc_service=atc_service if atc_service is not None else

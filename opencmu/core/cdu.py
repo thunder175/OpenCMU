@@ -141,7 +141,7 @@ class CDU:
             elif code == 3: self.select(1)
             elif code == 10: self.go('SYSTEM CONFIG')
             return
-        if self.screen in CONFIG_SCREENS and 1 <= code <= 12:
+        if self.screen in CONFIG_SCREENS and (1 <= code <= 12 or code in (28, 29)):
             self.notice = ''
             self.config.key(self, code)
             return
@@ -393,7 +393,7 @@ class CDU:
             label(1,' CALLSIGN'); pair(2,val('flight',8))
             label(3,' LINK STATE'); pair(4,self.link.status)
             label(5,' ROUTE'); pair(6,val('origin',4)+'-'+val('destination',4))
-            label(7,' NETWORK MODE'); pair(8,self.link.mode.upper())
+            label(7,' NETWORK MODE'); pair(8,getattr(self.link, 'display_mode', self.link.mode.upper()))
             pair(10,'','DISCONNECT*' if self.link.active else 'CONNECT*')
         elif s in ('METAR','TAF','ATIS'):
             label(1,' ARPT ICAO'); pair(2,self.fields[s.lower()] or self.fields['origin'] or '[    ]')

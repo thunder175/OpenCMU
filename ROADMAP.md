@@ -14,8 +14,9 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.3 | Structured Pagani Air Cargo loadsheets and read-only OFP comparison |
 | v0.8.3a | Integrated CPDLC and loadsheet stabilization and physical acceptance |
 | v0.8.4 | Validate correlated CPDLC responses with cooperating simulation test peers |
-| v0.8.5 | Evaluate automatic station handoffs after peer validation |
+| v0.8.5 | Deferred. Automatic station handoffs remain pending independent peer validation |
 | v0.8.6 | Pegasus-inspired CDU fidelity, offline page atlas and portable airline profiles |
+| v0.8.6a | Standardize desktop startup around the unified launcher and offline Development Lab |
 | v0.9 | Telemetry, automated OOOI, dedicated CDU profile and additional hardware |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 

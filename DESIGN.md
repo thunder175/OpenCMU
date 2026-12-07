@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.6
+# OpenCMU design history through v0.8.6a
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -269,3 +269,15 @@ A shared Python configuration index uses the existing CONFIG entry points. Unsup
 The aircraft-independent registry uses the existing airline config object and supports generic, Pagani and custom profiles. Legacy address overrides infer services when none are declared. Custom parser selection is limited to the built-in PAC parser or raw TELEX. Templates prefill empty pilot drafts only. Portable profile files have an explicit allowlist of data fields and carry no response permissions.
 
 The atlas invokes the shared renderer with deterministic clocks, synthetic records and an exchange function that fails if called. The fidelity matrix records source figure numbers, simplified behavior and unsupported controls. Section 17 of the supplied Pegasus excerpt is the ATC reference. The BlueBird manual was unavailable, so exact AOC fidelity remains unverified. Earlier operational and hardware acceptance requirements still apply.
+
+### v0.8.6a desktop startup and consistency
+
+Pagani settings resolve under the same registry defaults for legacy configuration, CDU selection and portable import. The default filing prefix is PGI. PAC is Pagani's internal website prefix. The prefix remains advisory and explicit overrides survive. The reference is Pagani's implementations of filing_icao, site_flight_number and atc_callsign at [9016ff2](https://github.com/joemcf09/pac-acars/blob/9016ff2ac20bf89d2fa0a90f59479259509346ae/app.py#L1251-L1284).
+
+Shared CONFIG reviews before/after field values over several pages. Each page must render before SAVE. Switching out of CONFIG discards uncommitted edits. A saved profile applies on restart, while the current session retains its active snapshot. Save uses the existing active-session and configuration conflict guards.
+
+The desktop startup selector always defaults to Development Lab. Transport and fixture airline preferences are the only remembered selector values. Live is a launch-time choice and requires consent before credential access. Opening the application never connects it. Configuration uses the same CDU and save path, and the desktop Session menu returns to startup.
+
+The Development Lab composes Local ATC, Mock ATC, Protocol Lab or the existing response-validation stack with a fixture exchange. Synthetic SimBrief uses the same normalization, review and adopt flow with a temporary cache and no private account. A lab reset recreates runtime state without touching private settings or history. The response-validation mock marks its link OFFLINE FIXTURE and exercises the real queue, parser, dispatch and recovery transitions. The optional scenario menu is desktop-only and absent from live sessions. Simulated station closure still requires the appropriate CDU confirmation.
+
+The release explicitly includes Start_OpenCMU.bat and excludes the historical desktop wrappers. The atlas has local category and state filters, search and per-frame links. Automatic v0.8.5 handoffs were deferred. Existing hardware transport, native FMC routing and live CPDLC permissions remain unchanged.

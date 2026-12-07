@@ -4,7 +4,7 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.8.6.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline: v0.8.6a.** Source is MIT-licensed. The project remains a private alpha during release review.
 
 ## Capabilities and status
 
@@ -27,9 +27,9 @@ OpenCMU brings simulated airline operational communications (AOC), ACARS and exp
 
 ## Quick start
 
-Use Python 3 with Tkinter (the local regression environment uses Python 3.13). From the repository root, `python softcdu.py` launches offline. On Windows, double-click `launchers/Start_SoftCDU.bat`. For other profiles, installation, certificate verification and hardware deployment, see [installation](docs/INSTALL.md). Hardware and regression tests require `websockets` (see `requirements.txt`). Do not put the application package inside the MobiFlight Scripts directory.
+Run `Start_OpenCMU.bat` on Windows or `python softcdu.py` with Python 3.11+ and Tkinter. Choose **Development Lab** for offline flight plans, weather, messages, loadsheets and ATC fixtures. **Advanced options** selects the offline transport or airline fixture. Choose **Configuration** to edit shared settings offline, **Integrated Preview** to exercise the synthetic native MENU, or **Live Simulation** for a separately confirmed network launch.
 
-See the [interoperability capability matrix and coordinated peer procedure](docs/INSTALL.md#v084-experimental-cpdlc-response-validation).
+SoftCDU uses Python's standard library and Tk. Hardware and the complete regression suite require `websockets` from `requirements.txt`. See [installation and old launcher equivalents](docs/INSTALL.md).
 
 ## CDU pages and airline profiles
 

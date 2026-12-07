@@ -202,7 +202,10 @@ def build_pages():
             if target == 'CONFIG PROFILES':
                 session.key(1)
                 session.key(11)
-                pages.append(capture(session, 'CONFIG', 'CONFIG SAVE', 'staged'))
+                for index in range(len(c.config.review_pages())):
+                    if index:
+                        session.key(29)
+                    pages.append(capture(session, 'CONFIG', 'CONFIG SAVE', f'change review {index+1}'))
                 session.key(6)
                 session.key(12)
             else:
@@ -315,26 +318,71 @@ def build_pages():
 
 def html_atlas(pages):
     cards = []
-    for page in pages:
+    for index, page in enumerate(pages, 1):
         cells = ''.join(f'<span class="{escape(cell[1])} {"small" if cell[2] else ""}">{escape(cell[0])}</span>'
                         if cell else '<span> </span>' for cell in page.cells)
         meta = f'Pegasus Fig. {page.figure} · ' if page.figure else ''
         controls = ' · '.join(page.controls) or 'No action shown in this state'
-        cards.append(f'<article><h2>{escape(page.system)} · {escape(page.screen)}</h2>'
-                     f'<p>{escape(page.state)}</p><div class="cdu">{cells}</div>'
-                     f'<p>{escape(controls)}</p><p>{escape(meta + page.notes)}</p></article>')
+        status = ('Unavailable' if any('NOT IMPLEMENTED' in line for line in text_rows(page.cells))
+                  else 'Experimental' if page.system == 'ATC' and page.state in {
+                      'validation', 'LOGON SENDING', 'LOGON RELAYED', 'LOGON ACCEPTED', 'LOGON REJECTED',
+                      'UNAVAILABLE', 'RECOVERY REQUIRED', 'UNCERTAIN'} else 'Implemented')
+        slug = re.sub(r'[^a-z0-9]+', '-', page.screen.lower()).strip('-')
+        frame_id = f'{page.system.lower()}-{slug}-{index}'
+        cards.append(
+            f'<article id="{frame_id}" data-category="{escape(page.system)}" '
+            f'data-page="{escape(page.screen)}" data-state="{escape(page.state or "default")}">'
+            f'<h2>{escape(page.system)} · {escape(page.screen)} '
+            f'<a class="permalink" href="#{frame_id}" aria-label="Link to this frame">#</a></h2>'
+            f'<p>{escape(page.state or "default")} · <strong>{status}</strong></p>'
+            f'<div class="cdu">{cells}</div><p>{escape(controls)}</p><p>{escape(meta + page.notes)}</p></article>')
+    states = sorted({page.state or 'default' for page in pages})
+    categories = sorted({page.system for page in pages})
+
+    def select(name, values):
+        options = ''.join(f'<option>{escape(value)}</option>' for value in values)
+        return f'<label>{name} <select id="{name.lower()}"><option value="">All</option>{options}</select></label>'
+
+    filters = ('<label>Search pages <input id="search" type="search" placeholder="Page name"></label>'
+               + select('Category', categories) + select('State', states))
+    script = """
+<script>
+const cards = [...document.querySelectorAll('article')];
+const search = document.getElementById('search');
+const category = document.getElementById('category');
+const state = document.getElementById('state');
+const count = document.getElementById('count');
+function filter() {
+    const query = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const card of cards) {
+        card.hidden = (category.value && card.dataset.category !== category.value) ||
+                       (state.value && card.dataset.state !== state.value) ||
+                       !card.dataset.page.toLowerCase().includes(query);
+        if (!card.hidden) shown++;
+    }
+    count.textContent = shown + ' / ' + cards.length + ' frames';
+}
+for (const field of [search, category, state]) field.addEventListener('input', filter);
+filter();
+</script>
+"""
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             f'<title>OpenCMU {escape(__version__)} CDU Page Atlas</title><style>'
             'body{background:#141917;color:#e5ede8;font:16px system-ui;margin:2rem}main{display:grid;'
             'grid-template-columns:repeat(auto-fill,minmax(min(100%,22rem),1fr));gap:1rem}'
             'article{background:#202924;padding:1rem;border:1px solid #415148;border-radius:8px}'
+            'article:target{outline:2px solid #a4e3ab}a{color:#a4e3ab}'
+            '.filters{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;margin:0 0 1rem}'
+            'input,select{font:inherit;color:inherit;background:#202924;border:1px solid #839487;padding:.4rem}'
             'h2{font-size:1rem;margin:0}p{font-size:.85rem;color:#bac8c0}.cdu{display:grid;'
             'grid-template-columns:repeat(24,1ch);grid-template-rows:repeat(14,1.25em);'
             'font:clamp(.68rem,2.8vw,.95rem) monospace;white-space:pre;background:#070b08;'
             'padding:.8rem;width:max-content;color:#a4e3ab}.small{font-size:.8em}.a{color:#ffbf67}'
             '</style><body><h1>OpenCMU CDU page atlas</h1>'
             '<p>Synthetic offline states using the shared 24 × 14 logical renderer.</p>'
-            '<main>' + ''.join(cards) + '</main></body></html>\n')
+            '<div class="filters">' + filters + '<span id="count" aria-live="polite"></span></div>'
+            '<main>' + ''.join(cards) + '</main>' + script + '</body></html>\n')
 
 
 def main():

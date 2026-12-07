@@ -35,6 +35,13 @@ class ConfigTests(unittest.TestCase):
     def text(self):
         return '\n'.join(text_rows(json.loads(self.session.render())['Data']))
 
+    def review(self):
+        pages = [self.text()]
+        while self.c.page < len(self.c.config.review_pages())-1:
+            self.keys(29)
+            pages.append(self.text())
+        return '\n'.join(pages)
+
     def test_menu_round_trips_and_read_only_fields(self):
         for key, (label, target) in INDEX.items():
             with self.subTest(target=target):
@@ -53,6 +60,11 @@ class ConfigTests(unittest.TestCase):
         self.assertIn('VERIFY AIRLINE SAVE', self.text())
         self.assertFalse(self.config.exists())
         self.keys(11)
+        self.assertIn('REVIEW ALL PAGES', self.text())
+        review = self.review()
+        for value in ('PGI', 'PACLD', 'REQ LS', 'pagani', 'LOADSHEET', 'dispatch'):
+            self.assertIn(value, review)
+        self.keys(11)
         self.assertIn('RESTART REQUIRED', self.text())
         self.assertIsNone(self.session.link.loadsheet)
         pagani = self.compose()
@@ -60,7 +72,9 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(pagani.link.loadsheet.profile.load_control, 'PACLD')
         self.assertEqual(pagani.cdu.fields['flight'], '')
         self.session, self.c = pagani, pagani.cdu
-        self.keys(7, 4, 11, 11)
+        self.keys(7, 4, 11)
+        self.review()
+        self.keys(11)
         self.assertTrue(pagani.link.loadsheet.structured)
         raw = self.compose()
         self.assertFalse(raw.link.loadsheet.structured)
@@ -93,6 +107,7 @@ class ConfigTests(unittest.TestCase):
         self.keys(2, 6, 3, 1)
         self.c.scratch = 'SIM TEST'
         self.keys(1, 6, 6, 11)
+        self.assertIn('SIM TEST', self.review())
         self.session.link.active = 'OTHER123'
         self.keys(11)
         self.assertIn('END SESSION FIRST', self.text())
@@ -122,6 +137,36 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(session.cdu.recipients['DISPATCH'], '')
         self.assertTrue(session.link.actions.empty())
 
+    def test_pagani_defaults_match_cdu_import_and_legacy(self):
+        self.keys(10, 2, 11)
+        self.review()
+        self.keys(11)
+        via_cdu = self.compose().cdu.airline
+        self.config.write_text('{"airline":{"preset":"pagani-air-cargo"}}')
+        via_legacy = self.compose().cdu.airline
+        self.config.unlink()
+        profile = self.root/'preset.json'
+        profile.write_text('{"schema":"opencmu-airline-profile","version":1,"airline":{"preset":"pagani-air-cargo"}}')
+        transfer('import', self.root, profile)
+        via_import = self.compose().cdu.airline
+        self.assertEqual(via_cdu, via_legacy)
+        self.assertEqual(via_cdu, via_import)
+        self.assertEqual(via_cdu.icao_prefix, 'PGI')
+        self.assertEqual(via_cdu.services, ('loadsheet', 'dispatch'))
+        self.assertEqual(via_cdu.dispatch, '')
+        overrides = {'preset': 'pagani-air-cargo', 'icao_prefix': 'PAC', 'load_control': 'MYLOAD',
+                     'loadsheet_format': '', 'services': ['loadsheet'], 'dispatch': 'SIMDISP'}
+        self.config.write_text(json.dumps({'airline': overrides}))
+        self.assertEqual(self.compose().cdu.airline.icao_prefix, 'PAC')
+        doc = json.loads(profile.read_text())
+        profile.write_text(json.dumps({**doc, 'airline': overrides}))
+        transfer('import', self.root, profile)
+        imported = self.compose()
+        self.assertEqual(imported.cdu.airline.icao_prefix, 'PAC')
+        self.assertEqual(imported.link.loadsheet.profile.load_control, 'MYLOAD')
+        self.assertFalse(imported.link.loadsheet.structured)
+        self.assertNotIn('DISPATCH', imported.cdu.drafts)
+
     def test_malformed_config_and_concurrent_edit_do_not_overwrite(self):
         original = b'{ malformed'
         self.config.write_bytes(original)
@@ -130,6 +175,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(), original)
         self.config.write_text('{}')
         self.keys(12, 10, 2, 11)
+        self.review()
         self.config.write_text('{"other":true}')
         self.keys(11)
         self.assertIn('REOPEN CONFIG TO UPDATE', self.text())

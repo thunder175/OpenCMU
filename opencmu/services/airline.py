@@ -21,7 +21,7 @@ PROFILE_FIELDS = ('name', 'icao_prefix', 'load_control', 'dispatch', 'operations
                   'loadsheet_request', 'loadsheet_format', 'services', 'templates')
 PROFILE_REGISTRY = {
     'generic': {'name': 'Generic'},
-    'pagani-air-cargo': {'name': 'Pagani Air Cargo', 'icao_prefix': 'PAC', 'load_control': 'PACLD',
+    'pagani-air-cargo': {'name': 'Pagani Air Cargo', 'icao_prefix': 'PGI', 'load_control': 'PACLD',
                         'loadsheet_request': 'REQ LS', 'loadsheet_format': 'pagani'},
     'custom': {'name': 'Custom'},
 }
@@ -34,9 +34,11 @@ def profile_values(config):
     values = {**dict.fromkeys(PROFILE_FIELDS, ''), **PROFILE_REGISTRY[preset]}
     values.update({name: config[name] for name in PROFILE_FIELDS if name in config})
     if 'services' not in config:
-        values['services'] = [service for service in SERVICES
-                              if (values['load_control'] and values['loadsheet_request']
-                                  if service == 'loadsheet' else values[service])]
+        values['services'] = [
+            service for service in SERVICES
+            if (values['load_control'] and values['loadsheet_request'] if service == 'loadsheet'
+                else values[service] or service == 'dispatch' and preset != 'generic')
+        ]
     if 'templates' not in config:
         values['templates'] = {}
     return {'preset': preset, **values}
@@ -109,9 +111,6 @@ class AirlineProfile:
         values['icao_prefix'] = prefix.upper() if isinstance(prefix, str) and re.fullmatch('[A-Za-z]{3}', prefix) else ''
         services = values['services']
         values['services'] = list(dict.fromkeys(x for x in services if x in SERVICES)) if isinstance(services, list) else []
-        if 'services' not in config and values['preset'] != 'generic' and 'dispatch' not in values['services']:
-            # Legacy airline configs exposed manual dispatch even without a preset recipient.
-            values['services'].append('dispatch')
         try:
             validate_profile(values)
         except ValueError:

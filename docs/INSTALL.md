@@ -1,20 +1,34 @@
-# Installation — v0.8.6 repository baseline
+# Installation — v0.8.6a repository baseline
 
-## Desktop
+## Desktop quick start
 
-From the repository root run `python softcdu.py` or `launchers/Start_SoftCDU.bat` on Windows. All batch launchers in this source tree resolve the repository root. Python with Tkinter is required. No pip packages are required for SoftCDU alone.
+1. Install Python 3.11 or newer with Tkinter. On Windows, open `Start_OpenCMU.bat` beside `softcdu.py`. On other systems run `python softcdu.py` in the source checkout or extracted ZIP. SoftCDU needs no pip packages. For hardware or the complete regression suite, install the dependencies listed in `requirements.txt` manually.
+2. Choose **Development Lab** for an offline session. **Advanced options** selects Protocol Lab, Local ATC, Mock ATC, or Response Validation Mock. Select **Pagani fixture** or **Raw loadsheet fixture** to override the test airline for that launch. Configured airline uses your saved profile.
+3. Choose **Integrated Preview** for the synthetic native MENU or **Configuration** to open the shared CONFIG pages offline. Use **Session → Back to startup selector** when finished. The selector remembers the offline transport and test-airline preference.
+4. Choose **Live Simulation** only for an authorized simulation session. Advanced options offers Local ATC with live ACARS, Manual CPDLC, Controlled peer, KUSA probe and Response validation. Confirm live permission for each launch before connecting. Manual and KUSA remain response-disabled. Controlled peer and response validation keep their existing authorization requirements. Close any other live runtime using the same callsign.
 
-| Windows launcher (in launchers/) | Function |
+The desktop reads its usual private settings directory. Use `--settings-dir PATH` to inspect or configure a separate local directory. Live launches use the standard private credential lookup, with a masked prompt when no credential is available. TLS verification stays enabled. Install a trusted local CA for your environment if needed. SoftCDU history is temporary by default. `--persist-atc` enables local legacy history explicitly.
+
+### Historical desktop launcher equivalents
+
+| Previous batch file | Current startup choice or CLI equivalent |
 |---|---|
-| Start_SoftCDU.bat | Offline demo (default) |
-| Start_Live.bat | Live Hoppie ACARS, local ATC only |
-| Start_Integrated_Preview.bat | Offline synthetic FF MENU |
-| Start_Mock_ATC.bat | Offline mock transport |
-| Start_Protocol_Lab.bat | Offline packet protocol lab |
-| Start_Live_CPDLC_Trial.bat | Controlled consenting simulation peer only |
-| Start_KUSA_Trial.bat | Experimental KUSA logon probe, no clearance responses |
+| Start_SoftCDU.bat | Development Lab → Local ATC, or `python softcdu.py --offline` |
+| Start_Live.bat | Live Simulation → Local ATC, or `python softcdu.py --live --local-atc` |
+| Start_Integrated_Preview.bat | Integrated Preview, or `python softcdu.py --preview-integrated` |
+| Start_Mock_ATC.bat | Development Lab → Mock ATC, or `python softcdu.py --mock-atc` |
+| Start_Protocol_Lab.bat | Development Lab → Protocol Lab, or `python softcdu.py --protocol-lab` |
+| Start_Live_CPDLC_Trial.bat | Live Simulation → Controlled peer, or `python softcdu.py --live --live-cpdlc` |
+| Start_KUSA_Trial.bat | Live Simulation → KUSA probe, or `python softcdu.py --live --kusa-trial` |
 
-Live profiles prompt for a private Hoppie credential. Do not share it. TLS verification stays enabled. An existing trusted CA bundle can be installed at `%LOCALAPPDATA%\OpenCMU\cacert.pem` if necessary; obtain it from https://curl.se/ca/cacert.pem. No CA bundle is distributed. Do not run two live clients with the same callsign. Normal SoftCDU history is temporary; optional `--persist-atc` is local history only. See the separate test guides in this directory.
+`--live --manual-cpdlc` and `--live --response-validation` remain available. For direct offline setup use `--configuration`. The historical batch wrappers remain in source for reference. Deployment includes one desktop batch file. The MobiFlight integrated entry point is separate.
+
+### Development Lab quick start
+
+- Use **Development → Flight and airline → Fetch synthetic OFP**. In FLT INIT → SIMBRIEF, review and ADOPT before connecting the fixture callsign. The lab uses a temporary synthetic OFP cache, even when private settings contain a SimBrief account or live preference.
+- Connect offline at LINK STATUS. Use the usual CDU paths to compose TELEX, request weather and review message history. The scenario menu can deliver a test TELEX or weather message. For loadsheets, choose the matching airline fixture and confirm a LOADSHEET request first. Then inject a raw reply, PAC issue, revision, conflict, or flight-not-found reply.
+- In Protocol Lab, use the synthetic DEMO station and confirm fixture acceptance. For external-style dialogue and recovery checks select Response Validation Mock, open the offline ACARS link, and use OCMUT1 or OCMUT2 as fixture stations. Accept or reject from the developer menu, then deliver one or several uplinks. Exercise replies, duplicates, conflicts, unavailability and interruption. To test uncertainty, withhold the next acknowledgement before confirming a response. Confirm peer closure in the CDU after the synthetic peer has been reconciled.
+- Use **Development → Reset synthetic session** to reopen the same lab selection with fresh temporary state. Use **Documentation → Open offline page atlas** if the generated file is present. The atlas also opens directly from `docs/opencmu-page-atlas.html` in the ZIP.
 
 ## Existing physical installation (Windows, captain FF767 PFP-4)
 
@@ -188,3 +202,9 @@ SoftCDU requires `python softcdu.py --live --response-validation`. The captain C
 5. Open `docs/opencmu-page-atlas.html` from the ZIP, or build it from a source checkout with `python tools/build_page_atlas.py`. Compare offline states and known deviations with the [page fidelity matrix](PAGE_FIDELITY.md).
 
 No hardware setup change is needed for this milestone. The existing overlay, bridge, native FMC routing and MobiFlight mappings stay compatible. The earlier physical acceptance procedures remain applicable.
+
+### v0.8.6a acceptance
+
+In standalone and Integrated Preview CONFIG, stage a profile with changed addresses and templates. Attempt an early SAVE, inspect every before/after review page, and confirm the final SAVE or cancel. Check active, staged, and restart-required indications. Verify an active link or locked ATC session blocks save. On restart confirm the Pagani default PGI prefix, PACLD loadsheet service and manually addressable dispatch. The prefix must leave the active flight callsign unchanged.
+
+Verify launch from a directory containing spaces and confirm that the extracted archive contains only Start_OpenCMU.bat as its desktop launcher. Exercise the startup selector and the offline reset with synthetic data. Physical acceptance of the new configuration pages remains pending. Follow the parked hardware procedures above without changing the Lua router, hardware mappings, or MobiFlight startup. External automatic handoffs remain deferred and independent peer interoperability still needs validation.
