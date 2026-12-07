@@ -4,13 +4,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 from .providers import REGISTRATIONS
-from .models import KINDS, MAX_TEXT, Report, Request, Result, Settings, Station, utcnow
+from .models import KINDS, MAX_TEXT, NAMED_POLICIES, Report, Request, Result, Settings, Station, utcnow
 
 
-SPECIFIC = ('VATSIM ONLY', 'ATIS.INFO', 'ATIS.GURU')
 CACHE_PERIOD = timedelta(minutes=2)
 CACHE_SIZE = 32
 DIRECTIONS = ('ARRIVAL', 'DEPARTURE')
+GENERAL_KINDS = ('COMBINED', 'UNSPECIFIED')
 STOP_DIRECTIONAL = {'TIMEOUT', 'AUTH FAILED', 'PROVIDER ERROR', 'RATE LIMITED', 'CANCELLED'}
 UNVERIFIED = {'TIMEOUT', 'AUTH FAILED', 'MALFORMED', 'AMBIGUOUS', 'PROVIDER ERROR', 'RATE LIMITED'}
 
@@ -78,7 +78,7 @@ class Weather:
         for name, real_world, provider in sorted(candidates, key=lambda item: item[1]):
             if station and name != 'VATSIM':
                 continue
-            if query.policy in SPECIFIC and name != wanted:
+            if query.policy in NAMED_POLICIES and name != wanted:
                 continue
             if query.policy == 'REAL WORLD' and not real_world:
                 continue
@@ -125,12 +125,13 @@ class Weather:
     @staticmethod
     def select(reports, query):
         if query.report_type != 'BOTH':
-            return tuple(reports[:1])
-        combined = next((report for report in reports if report.kind == 'COMBINED'), None)
+            preferred = next((report for report in reports if report.kind == query.report_type), None)
+            return (preferred,) if preferred else tuple(reports[:1])
+        general = next((report for report in reports if report.kind in GENERAL_KINDS), None)
         split = tuple(next((report for report in reports if report.kind == kind), None)
                       for kind in ('ARRIVAL', 'DEPARTURE'))
-        if combined and (reports[0] is combined or not all(split)):
-            return (combined,)
+        if general and (reports[0] is general or not all(split)):
+            return (general,)
         return tuple(sorted((report for report in split if report), key=reports.index)) or tuple(reports[:1])
 
     @staticmethod
@@ -138,7 +139,7 @@ class Weather:
         if query.report_type != 'BOTH':
             return bool(reports)
         kinds = {report.kind for report in reports}
-        return 'COMBINED' in kinds or {'ARRIVAL', 'DEPARTURE'} <= kinds
+        return bool(kinds.intersection(GENERAL_KINDS)) or {'ARRIVAL', 'DEPARTURE'} <= kinds
 
     def age_is_usable(self, report, query, now):
         if query.historical:
@@ -161,7 +162,7 @@ class Weather:
             return vatsim
         missing = 'DEPARTURE' if vatsim[0].kind == 'ARRIVAL' else 'ARRIVAL'
         supplement = next((item for item in real if item.kind == missing), None)
-        supplement = supplement or next((item for item in real if item.kind == 'COMBINED'), None)
+        supplement = supplement or next((item for item in real if item.kind in GENERAL_KINDS), None)
         return vatsim + (supplement,) if supplement else vatsim
 
     async def resolve_vatsim(self, provider, query, initial, selector_attempts, guard):
@@ -170,6 +171,9 @@ class Weather:
         directions = DIRECTIONS if query.report_type == 'BOTH' else (query.report_type,)
         reports, unresolved = list(initial.reports), list(offered)
         supplied = {report.kind for report in reports}
+        if any(report.kind in GENERAL_KINDS and self.age_is_usable(report, query, self.clock())
+               for report in reports):
+            return initial
         probe_missing = initial.status == 'NO DATA' or (
             bool(supplied.intersection(DIRECTIONS)) and 'COMBINED' not in supplied
         )
@@ -199,7 +203,7 @@ class Weather:
                 if option not in unresolved:
                     unresolved.append(option)
             reports.extend(reply.reports)
-            if reply.status in STOP_DIRECTIONAL or any(item.kind == 'COMBINED' and self.age_is_usable(
+            if reply.status in STOP_DIRECTIONAL or any(item.kind in GENERAL_KINDS and self.age_is_usable(
                     item, query, self.clock()) for item in reply.reports):
                 break
         if reports:
@@ -209,7 +213,7 @@ class Weather:
         return Result(status, stations=tuple(unresolved))
 
     async def lookup(self, query: Request, *, guard=None, station=None):
-        if query.historical and query.policy not in SPECIFIC and station is None:
+        if query.historical and query.policy not in NAMED_POLICIES and station is None:
             return Outcome('SELECT SPECIFIC SOURCE')
         attempts, real, unknown_coverage, selector_attempts = [], [], [], []
         directional_failure = None
@@ -244,7 +248,7 @@ class Weather:
             now = self.clock()
             reports = result.reports if result.status == 'OK' else ()
             typed = [report for report in reports if query.report_type == 'BOTH'
-                     or report.kind in (query.report_type, 'COMBINED')]
+                     or report.kind == query.report_type or report.kind in GENERAL_KINDS]
             usable = [report for report in typed if self.age_is_usable(report, query, now)]
             state = result.status
             if coverage_state == 'COVERAGE UNKNOWN' and state not in ('OK', 'OUT OF COVERAGE'):
@@ -267,15 +271,17 @@ class Weather:
                 real.extend(usable)
             else:
                 vatsim = self.select(usable, query)
-                if self.complete(vatsim, query) or (vatsim and vatsim[0].kind == 'UNSPECIFIED'):
+                if self.complete(vatsim, query):
                     break
         real.sort(key=lambda item: item.issued_at or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
         selected = self.combine(vatsim, real, query)
         if selected:
             if query.historical:
                 status = 'HISTORICAL REFERENCE'
+            elif selected[0].kind == 'UNSPECIFIED':
+                status = 'TYPE UNSPECIFIED'
             elif not self.complete(selected, query):
-                status = 'TYPE UNSPECIFIED' if selected[0].kind == 'UNSPECIFIED' else 'PARTIAL ATIS'
+                status = 'PARTIAL ATIS'
             elif (any(name == 'VATSIM' and value in UNVERIFIED for name, value in attempts)
                   or (directional_failure and not self.complete(vatsim, query))):
                 status = 'VATSIM UNVERIFIED'
@@ -287,7 +293,7 @@ class Weather:
             status = 'SELECT VATSIM STATION'
         elif query.policy == 'ATIS.GURU' and not attempts:
             status = 'ATIS.GURU DISABLED'
-        elif query.policy in SPECIFIC and attempts:
+        elif query.policy in NAMED_POLICIES and attempts:
             status = attempts[-1][1]
         else:
             status = 'NO USABLE ATIS'

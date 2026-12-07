@@ -1,4 +1,11 @@
 # Changelog
+## 0.8.7f alpha — D-ATIS selection and weather stabilization
+
+- Treat DEP and ARR as preferences. An eligible general bulletin satisfies the lookup in one request and retains its COMBINED or UNSPECIFIED classification. An explicitly opposite-direction bulletin still uses bounded directional resolution.
+- Simplify the request page around DEP and ARR. Default to DEP where no type is saved, retain BOTH, and show the historical request option for named sources. Add LATEST ATIS to WEATHER using the existing ACARS history and review.
+- Show request status in the scratchpad and STATIONS only when the lookup needs a pilot choice. Move provider and selector results to CONFIG → DIAGNOSTICS. Open the dedicated METAR page from WEATHER.
+- Record the December 7, 2026 v0.8.7e live results for KIAD, KRDU, KCLT and KIND. Track the remaining v0.8.7f live retest and physical CDU acceptance before v0.8.8.
+
 ## 0.8.7e alpha — directional ATIS header compatibility
 
 - Accept compact arrival and departure headings with an exact ICAO match or an exact three-letter suffix of a K-prefixed ICAO identifier. Check the reported direction against the requested selector.

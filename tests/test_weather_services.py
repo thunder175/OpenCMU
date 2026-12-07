@@ -215,7 +215,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.fixture.scenario = 'international'
             self.cdu.go('ATIS')
             self.session.key(11)
-            self.assertIn('ATIS PENDING', frame(self.session))
+            self.assertEqual(frame(self.session).splitlines()[13].strip(), 'ATIS PENDING')
             await self.drain()
             self.assertTrue(self.session.msg)
             record = self.link.history[-1]
@@ -232,8 +232,17 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.link.weather.cache.clear()
             self.session.key(11)
             await self.drain()
-            self.assertIn('METAR>', frame(self.session))
-            self.session.key(10)
+            self.assertEqual(frame(self.session).splitlines()[13].strip(), 'NO USABLE ATIS')
+            self.assertNotIn('METAR>', frame(self.session))
+            self.assertNotIn('SOURCES>', frame(self.session))
+            self.cdu.scratch = 'KIND'
+            self.assertEqual(frame(self.session).splitlines()[13].strip(), 'KIND')
+            for code in (4, 9, 10):
+                self.session.key(code)
+                self.assertEqual(self.cdu.screen, 'ATIS')
+            self.session.key(6)
+            self.cdu.go('WEATHER')
+            self.session.key(1)
             self.assertEqual(self.cdu.screen, 'METAR')
             self.assertEqual(self.requests, [])
             self.session.key(11)

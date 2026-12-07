@@ -5,7 +5,7 @@ from dataclasses import asdict
 from .. import __version__
 from ..core.configuration import save_airline, settings_snapshot
 from ..display.renderer import COLS, Frame
-from .weather_config import WEATHER_CONFIG, TITLES as WEATHER_TITLES, WeatherConfig
+from .weather_config import ATIS_RESULTS, WEATHER_CONFIG, TITLES as WEATHER_TITLES, WeatherConfig
 from ..services.airline import AirlineProfile, PROFILE_REGISTRY, SERVICES, TEMPLATES, profile_values, validate_profile
 
 INDEX = {
@@ -132,6 +132,9 @@ class ConfigPages:
             self.weather.begin()
             c.go(WEATHER_CONFIG)
             return
+        if s == 'CONFIG DIAGNOSTICS' and code == 10 and getattr(c.link, 'weather', None):
+            c.go(ATIS_RESULTS)
+            return
         if s == 'SYSTEM CONFIG':
             if code in INDEX:
                 target = INDEX[code][1]
@@ -254,6 +257,8 @@ class ConfigPages:
                 if c.flight_pages:
                     action(frame, 4, 'FLT INIT')
                 action(frame, 10, 'WEATHER')
+            if screen == 'CONFIG DIAGNOSTICS' and getattr(c.link, 'weather', None):
+                action(frame, 10, 'ATIS RESULTS')
         if self.restart_required:
             frame.center(11, 'RESTART REQUIRED', size=1)
         notice = c.notice or self.error
