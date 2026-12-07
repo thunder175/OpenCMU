@@ -29,7 +29,7 @@ from opencmu.services.simbrief import normalize_ofp
 from opencmu.services.virtual_atc import VirtualATC
 from opencmu.services.weather.fixtures import FixtureWeather
 from opencmu.services.weather.manager import Outcome
-from opencmu.services.weather.models import Report, Request, Station
+from opencmu.services.weather.models import Request, Station
 
 ACARS_SCREENS = (set(MENUS) | {target for menu in MENUS.values() for _, target in menu.values()}
                 | FLIGHT_SCREENS | LOADSHEET_SCREENS
@@ -62,11 +62,11 @@ AOC_REFERENCES = {
     'OUTBOX': ('03', 'Separate OpenCMU sent history uses the list convention. BlueBird has no separate sent page.'),
     'INIT': ('07, 08', 'Flight, origin and destination use the documented entry rows. SimBrief review and adoption are separate.'),
     'FLIGHT LOG': ('34, 35', 'Only a current-flight placeholder with no captured events or prior-flight history.'),
-    'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L. Reread the latest D-ATIS at 2R.'),
+    'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
     'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
     'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
     'ATIS STATIONS': ('', 'Choose a station when the lookup requires pilot selection.'),
-    'ATIS': ('39, 40', 'Airport 1L, source 1R, DEP or ARR preference at 2L and send 5R. OpenCMU adds BOTH and named-source historical review. Requests are single reports.'),
+    'ATIS': ('39, 40', 'Airport 1L, source 1R, DEP or ARR preference at 2L and send 5R. Requests are single reports. Review received bulletins through the shared ACARS inbox.'),
     'COMMS': ('41', 'Retains the existing recipient shortcuts. OpenCMU can add dispatch and sent history.'),
     'EDITOR': ('42, 43', 'Five lines over two pages. 5R keeps the draft and returns to its parent form.'),
     'OPS COMMS': ('44', 'Editable/configurable recipient and an optional template. Free text is reviewed before sending.'),
@@ -218,8 +218,7 @@ def build_pages():
     with (tempfile.TemporaryDirectory() as folder,
           patch('opencmu.core.cdu.datetime', FixedClock),
           patch('opencmu.services.virtual_atc.datetime', FixedClock),
-          patch('opencmu.services.hoppie.datetime', FixedClock),
-          patch('opencmu.pages.weather.utcnow', lambda: FIXED_UTC)):
+          patch('opencmu.services.hoppie.datetime', FixedClock)):
         root = Path(folder)
         (root/'config.json').write_text(json.dumps({'airline': {'preset': 'pagani-air-cargo',
                                                                'dispatch': 'SIMDISP'}}))
@@ -242,12 +241,6 @@ def build_pages():
             if target == 'CONFIG FLIGHT':
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))
-                session.key(10)
-                pages.append(capture(session, 'CONFIG', 'CONFIG WX PROVIDERS'))
-                session.key(2)
-                pages.append(capture(session, 'CONFIG', 'CONFIG WX PROVIDERS', 'staged provider'))
-                session.key(2)
-                session.key(6)
                 session.key(1)
                 session.key(11)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WX SAVE', 'staged'))
@@ -314,46 +307,37 @@ def build_pages():
         c.go('ATIS')
         c.fields['atis'] = 'EGLL'
         session.key(2)
-        session.key(2)
         weather = link.weather
-        weather.begin(Request('EGLL', 'AUTO', 'BOTH'), (link.connection_epoch, link.active, link.mode))
+        weather.begin(Request('EGLL', 'AUTO', 'ARRIVAL'), (link.connection_epoch, link.active, link.mode))
         for status in ('ATIS PENDING', 'NO USABLE ATIS'):
             weather.outcome = Outcome(status)
             pages.append(capture(session, 'ACARS', 'ATIS', status.lower()))
         no_data = Outcome('NO USABLE ATIS', attempts=(('VATSIM', 'NO DATA'),
                                                      ('ATIS.INFO', 'ACCESS UNVERIFIED'),
                                                      ('ATIS.GURU', 'PROVIDER DISABLED')))
-        partial = Report('VATSIM', 'EGLL', 'ARRIVAL', 'EGLL ARRIVAL ATIS\nSIMULATION FIXTURE',
-                         FIXED_UTC, synthetic=True, station='EGLL_A_ATIS', selector='EGLL_A')
-        selector_attempts = (('EGLL', 'NO DATA'), ('EGLL_A', 'OK'), ('EGLL_D', 'TIMEOUT'))
-        partial_outcome = Outcome('PARTIAL ATIS', (partial,), attempts=(('VATSIM', 'PARTIAL ATIS'),),
-                                  selector_attempts=selector_attempts)
-        weather.outcome = partial_outcome
-        pages.append(capture(session, 'ACARS', 'ATIS', 'partial arrival bulletin'))
+        selector_attempts = (('EGLL', 'NO DATA'), ('EGLL_A', 'TIMEOUT'))
+        no_data = Outcome(no_data.status, attempts=no_data.attempts, selector_attempts=selector_attempts)
         weather.outcome = Outcome('SELECT VATSIM STATION',
-                                  stations=(Station('EGLL_A'), Station('EGLL_D')))
+                                  stations=(Station('EGLL_A'), Station('EGLL_ATIS')))
         session.key(10)
         pages.append(capture(session, 'ACARS', 'ATIS STATIONS', 'station choice'))
         session.key(6)
         fixture_weather.scenario = 'international'
         result = asyncio.run(weather.lookup(weather.last_request))
         report = result.reports[0]
-        link.record('RX', report.provider, 'INFO', report.text, weather=report.metadata(weather.settings))
+        link.record('RX', report.provider, 'INFO', report.text, weather=report.metadata())
         c.open_message(link.history[-1])
         pages.append(capture(session, 'ACARS', 'DETAIL', 'international ATIS'))
-        meta = partial.metadata(weather.settings)
-        meta['selector_attempts'] = dict(selector_attempts)
-        link.record('RX', partial.provider, 'INFO', partial.text, weather=meta)
-        c.go('WEATHER')
-        pages.append(capture(session, 'ACARS', 'WEATHER', 'latest ATIS available'))
-        session.key(8)
-        pages.append(capture(session, 'ACARS', 'DETAIL', 'partial ATIS selector outcomes'))
+        for product, body in (('METAR', 'EGLL 071800Z 24008KT 9999 SCT025\nQ1015 RMK SIMULATION'),
+                              ('TAF', 'TAF EGLL 071720Z 0718/0824 23008KT 9999 SCT025')):
+            link.record('RX', 'SERVER', 'INFO', body, weather={'product': product, 'airport': 'EGLL'})
+            c.open_message(link.history[-1])
+            pages.append(capture(session, 'ACARS', 'DETAIL', product.lower() + ' bulletin'))
         session.config()
         session.key(5)
         session.key(10)
         weather.outcome = no_data
         pages.append(capture(session, 'CONFIG', ATIS_RESULTS, 'provider outcomes'))
-        weather.outcome = partial_outcome
         session.key(29)
         pages.append(capture(session, 'CONFIG', ATIS_RESULTS, 'selector outcomes'))
         session.select(2)

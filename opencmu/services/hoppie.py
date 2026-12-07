@@ -56,10 +56,11 @@ def groups(text, *, separated=False):
 
 def parse_response(raw, kind, *, packet='', weather_secret=''):
     if kind == 'inforeq':
-        from .weather.wire import ATIS_PACKET, decode_reply
-        atis = ATIS_PACKET.fullmatch(packet)
-        if atis:
-            return decode_reply(raw, atis[1].upper(), groups, ProtocolError, secret=weather_secret)
+        from .weather.wire import WEATHER_PACKET, decode_reply
+        weather = WEATHER_PACKET.fullmatch(packet)
+        if weather:
+            return decode_reply(raw, weather[1].lower(), weather[2].upper(), groups, ProtocolError,
+                                secret=weather_secret)
     raw = raw.strip()
     if not re.match(r'^ok(?:\s|$|\{)',raw, re.I):
         if kind == 'inforeq' and re.search(r'invalid logon|authentication failed|not authorized', raw, re.I):
@@ -81,6 +82,9 @@ def parse_response(raw, kind, *, packet='', weather_secret=''):
 
 
 def http_exchange(code, callsign, kind, recipient='SERVER', packet=''):
+    from .weather.wire import WEATHER_PACKET
+
+    weather = kind == 'inforeq' and WEATHER_PACKET.fullmatch(packet)
     data = urllib.parse.urlencode({'logon':code,'from':callsign,'to':recipient,'type':kind,'packet':packet}).encode('ascii')
     req = urllib.request.Request(URL,data=data,headers={'User-Agent':'OpenCMU/0.6 Flight Simulation','Content-Type':'application/x-www-form-urlencoded'})
     context = trusted_https_context(ROOT)
@@ -88,15 +92,33 @@ def http_exchange(code, callsign, kind, recipient='SERVER', packet=''):
     with opener.open(req,timeout=15) as res:
         body = res.read(262145)
         if len(body)>262144: raise ProtocolError('RESPONSE TOO LARGE')
-        charset = res.headers.get_content_charset() if kind == 'inforeq' and packet.lower().startswith('vatatis ') else None
-    if kind == 'inforeq' and packet.lower().startswith('vatatis '):
+        charset = res.headers.get_content_charset() if weather else None
+    if weather:
         encoding = {'ascii':'ascii', 'iso-8859-1':'iso-8859-1', 'windows-1252':'cp1252'}.get(charset, 'utf-8-sig')
         try:
             raw = body.decode(encoding)
         except UnicodeDecodeError:
-            raise ProtocolError('MALFORMED ATIS ENCODING') from None
+            error = 'MALFORMED ATIS ENCODING' if weather[1].lower() == 'vatatis' else 'MALFORMED WX ENCODING'
+            raise ProtocolError(error) from None
         return parse_response(raw, kind, packet=packet, weather_secret=code)
     return parse_response(body.decode('utf-8',errors='replace'),kind)
+
+
+def restore_weather_record(record):
+    if record['direction'] != 'RX' or record['peer'] != 'SERVER' or record['kind'] != 'INFO':
+        return record
+    from .weather.models import bulletin_product
+    from .weather.wire import INFO_WRAPPER, decode_reply
+
+    if INFO_WRAPPER.match(record['body'].lstrip()):
+        try:
+            rows = decode_reply('ok ' + record['body'], 'metar', '', groups, ProtocolError)
+        except ProtocolError:
+            return record
+        if len(rows) == 1 and (product := bulletin_product(rows[0][2])):
+            record['body'] = rows[0][2]
+            record.setdefault('weather', {'product': product})
+    return record
 
 
 class Link:
@@ -121,7 +143,7 @@ class Link:
         try:
             old=json.loads((self.root/'history.json').read_text(encoding='utf-8'))
             if isinstance(old,list):
-                self.history=[m for m in old[-200:] if isinstance(m,dict) and all(isinstance(m.get(k),str) for k in ('owner','direction','peer','kind','body','utc','mode'))]
+                self.history=[restore_weather_record(m) for m in old[-200:] if isinstance(m,dict) and all(isinstance(m.get(k),str) for k in ('owner','direction','peer','kind','body','utc','mode'))]
         except (OSError,ValueError): pass
         self.dispatcher = MessageDispatcher(self.root, lambda *args: self.record(*args, save=False))
 
@@ -229,13 +251,21 @@ class Link:
             else: self.next_poll=time.monotonic()+random.uniform(45,75)
         elif action == 'weather':
             kind, airport, context = args
-            if kind not in ('metar','taf','vatatis') or not isinstance(airport, str) or not re.fullmatch('[A-Z]{4}',airport):
+            if kind not in ('metar', 'taf') or not isinstance(airport, str) or not re.fullmatch('[A-Z]{4}', airport):
                 raise ProtocolError('INVALID AIRPORT')
             if self.request_is_current(context):
                 records = await self.request('inforeq', 'SERVER', f'{kind} {airport}',
                                              guard=lambda: self.request_is_current(context))
                 if self.request_is_current(context):
-                    self.receive(records)
+                    product = kind.upper()
+                    if self.weather and hasattr(records, 'weather_shape'):
+                        self.weather.log('wire-response', provider='HOPPIE', airport=airport, product=product,
+                                         shape=records.weather_shape)
+                    for peer, msg_kind, body in records:
+                        self.record('RX', peer, msg_kind, body, save=False,
+                                    weather={'product': product, 'airport': airport})
+                    if records:
+                        self.save()
         elif action == 'atis':
             query, station, context = args
             if not self.request_is_current(context):
@@ -246,7 +276,7 @@ class Link:
             if self.request_is_current(context):
                 weather.outcome = outcome
                 for report in outcome.reports:
-                    meta = report.metadata(weather.settings, historical=query.historical)
+                    meta = report.metadata()
                     meta['attempts'] = dict(outcome.attempts)
                     if outcome.selector_attempts:
                         meta['selector_attempts'] = dict(outcome.selector_attempts)

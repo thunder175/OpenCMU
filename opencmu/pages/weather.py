@@ -1,5 +1,5 @@
-"""Shared D-ATIS request and weather-history presentation."""
-from ..services.weather.models import AIRPORT, NAMED_POLICIES, POLICIES, TYPES, Request, Settings, parse_utc, utcnow
+"""Shared D-ATIS request presentation."""
+from ..services.weather.models import AIRPORT, POLICIES, TYPE_LABELS, TYPES, Request, Settings
 
 
 def next_value(current, choices):
@@ -8,7 +8,6 @@ def next_value(current, choices):
 
 ATIS_STATIONS = 'ATIS STATIONS'
 STATIONS_PER_PAGE = 5
-TYPE_LABELS = {'DEPARTURE': 'DEP', 'ARRIVAL': 'ARR', 'BOTH': 'BOTH'}
 
 
 def outcome_for(c, request):
@@ -26,7 +25,6 @@ def required_stations(outcome):
 class AtisPage:
     def reset(self):
         self.policy = self.report_type = None
-        self.historical = False
         self.station_snapshot = ()
 
     def __init__(self):
@@ -36,11 +34,6 @@ class AtisPage:
     def airport(c):
         return c.fields['atis'] or c.fields['origin']
 
-    @staticmethod
-    def latest(c):
-        return next((record for record in c.messages() if record['direction'] == 'RX' and weather_metadata(record)),
-                    None)
-
     def options(self, c):
         service = getattr(c.link, 'weather', None)
         settings = service.settings if service else Settings()
@@ -49,7 +42,7 @@ class AtisPage:
     def request(self, c):
         airport = self.airport(c)
         if AIRPORT.fullmatch(airport):
-            return Request(airport, *self.options(c), self.historical)
+            return Request(airport, *self.options(c))
         return None
 
     def station_page_count(self, c):
@@ -95,8 +88,10 @@ class AtisPage:
         outcome = outcome_for(c, self.request(c))
         if not outcome:
             return '' if c.link.active else 'CONNECT LINK FIRST'
-        if outcome.status in ('AGE UNVERIFIED', 'TYPE UNSPECIFIED', 'VATSIM UNVERIFIED') and outcome.reports:
+        if outcome.reports:
             return 'ATIS RECEIVED'
+        if outcome.status == 'STALE':
+            return 'NO USABLE ATIS'
         return outcome.status
 
     def key(self, c, code):
@@ -104,12 +99,8 @@ class AtisPage:
             c.field('atis', AIRPORT.fullmatch, 4)
         elif code == 7:
             self.policy = next_value(self.options(c)[0], POLICIES)
-            if self.policy not in NAMED_POLICIES:
-                self.historical = False
         elif code == 2:
             self.report_type = next_value(self.options(c)[1], TYPES)
-        elif code == 8 and self.options(c)[0] in NAMED_POLICIES:
-            self.historical = not self.historical
         elif code == 10 and required_stations(outcome_for(c, self.request(c))):
             self.station_snapshot = ()
             c.go(ATIS_STATIONS)
@@ -129,61 +120,10 @@ class AtisPage:
         f.pair(1, 'AIRPORT', 'WX SOURCE', size=1)
         f.pair(2, airport or '[    ]', source + '>')
         f.put(3, 'D-ATIS TYPE', size=1)
-        history = ('HISTORICAL>' if self.historical else 'HISTORY>') if source in NAMED_POLICIES else ''
-        f.pair(4, '<' + TYPE_LABELS[kind], history)
+        f.put(4, '<' + TYPE_LABELS[kind])
         f.put(5, 'UPDATE TYPE', size=1)
         f.put(6, 'SINGLE REPORT')
         if required_stations(outcome):
             f.pair(8, '', 'STATIONS>')
         if c.link.active and not c.link.busy and AIRPORT.fullmatch(airport):
             f.pair(10, '', 'SEND*')
-
-
-def weather_metadata(record):
-    meta = record.get('weather')
-    return meta if isinstance(meta, dict) and meta.get('product') == 'ATIS' else None
-
-
-def weather_review(meta, *, now=None):
-    issued = parse_utc(meta.get('issued_at'))
-    received = parse_utc(meta.get('received_at'))
-    retrieved = parse_utc(meta.get('retrieved_at'))
-    updated = parse_utc(meta.get('source_updated_at'))
-    current = (now or utcnow)()
-    age = (current - issued).total_seconds() / 60 if issued and issued <= current else None
-    settings = Settings.load(meta)
-    lines = []
-    if meta.get('synthetic'):
-        lines.append('OFFLINE WEATHER FIXTURE')
-    elif meta.get('real_world'):
-        lines.append('REAL WX - SIM REFERENCE')
-    if meta.get('historical'):
-        lines.append('HISTORICAL REFERENCE')
-    if age is None:
-        lines.append('AGE UNVERIFIED')
-    elif age > settings.warning_minutes:
-        lines.append(f'STALE - {int(age)} MIN')
-    if issued:
-        lines.append(issued.strftime('ISSUED %d%b %H%MZ').upper())
-    elif meta.get('reported_time'):
-        lines.append('TIME ' + str(meta['reported_time'])[:6] + ' - NO DATE')
-    if received:
-        lines.append(received.strftime('SOURCE RX %d%b %H%MZ').upper())
-    if updated:
-        lines.append(updated.strftime('SOURCE UPD %d%b %H%MZ').upper())
-    if retrieved:
-        lines.append(retrieved.strftime('RETRIEVED %d%b %H%MZ').upper())
-    if meta.get('selector') and not meta.get('station') and meta['selector'] != meta.get('airport'):
-        lines.append('QUERY ' + meta['selector'])
-    if meta.get('code'):
-        lines.append('INFORMATION ' + str(meta['code'])[:1])
-    attempts = meta.get('attempts')
-    if isinstance(attempts, dict):
-        status = attempts.get('VATSIM')
-        if status and status not in ('OK', 'NO DATA') and meta.get('provider') != 'VATSIM':
-            lines.extend(['VATSIM STATUS', status])
-    selectors = meta.get('selector_attempts')
-    if isinstance(selectors, dict) and selectors:
-        lines.append('VATSIM SELECTORS')
-        lines.extend(f'{selector} {status}' for selector, status in selectors.items())
-    return lines + ['']
