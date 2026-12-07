@@ -9,7 +9,7 @@ from .models import KINDS, MAX_TEXT, TYPES, Report, Request, Result, Settings, S
 
 CACHE_PERIOD = timedelta(minutes=2)
 CACHE_SIZE = 32
-MAX_REPORT_AGE_MINUTES = 120
+MAX_REAL_REPORT_AGE_MINUTES = 120
 GENERAL_KINDS = ('COMBINED', 'UNSPECIFIED')
 UNVERIFIED = {'TIMEOUT', 'AUTH FAILED', 'MALFORMED', 'AMBIGUOUS', 'PROVIDER ERROR', 'RATE LIMITED'}
 
@@ -124,11 +124,9 @@ class Weather:
         return (preferred,) if preferred else tuple(reports[:1])
 
     @staticmethod
-    def age_is_usable(report, now):
-        if report.issued_at is not None:
-            age = report.age(now)
-            return age is not None and age <= MAX_REPORT_AGE_MINUTES
-        return not report.real_world
+    def real_report_is_usable(report, now):
+        age = report.age(now)
+        return age is not None and age <= MAX_REAL_REPORT_AGE_MINUTES
 
     @staticmethod
     def available_stations(stations, query):
@@ -136,8 +134,7 @@ class Weather:
 
     async def resolve_vatsim(self, provider, query, initial, selector_attempts, guard):
         """Resolve only the preferred direction after the common query."""
-        if any(report.kind in (*GENERAL_KINDS, query.report_type) and self.age_is_usable(report, self.clock())
-               for report in initial.reports):
+        if any(report.kind in (*GENERAL_KINDS, query.report_type) for report in initial.reports):
             return initial
         offered = self.available_stations(initial.stations, query)
         if initial.stations and not offered:
@@ -199,7 +196,7 @@ class Weather:
             now = self.clock()
             reports = result.reports if result.status == 'OK' else ()
             typed = [report for report in reports if report.kind in (*GENERAL_KINDS, query.report_type)]
-            usable = [report for report in typed if self.age_is_usable(report, now)]
+            usable = [report for report in typed if self.real_report_is_usable(report, now)] if provider.real_world else typed
             state = result.status
             if coverage_state == 'COVERAGE UNKNOWN' and state not in ('OK', 'OUT OF COVERAGE'):
                 unknown_coverage.append(name)
@@ -213,7 +210,6 @@ class Weather:
             self.log('evaluation', provider=provider.name, airport=query.airport, status=state,
                      reports=[{'kind': report.kind, 'age_minutes': report.age(now), 'usable': report in usable}
                               for report in typed])
-            usable.sort(key=lambda item: item.issued_at or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
             if provider.real_world:
                 real.extend(usable)
             else:

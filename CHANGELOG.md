@@ -3,6 +3,7 @@
 
 - Reduce WX SOURCE to AUTO, VATSIM and REAL, and D-ATIS TYPE to DEP and ARR. Route a directional lookup through the common airport selector and at most one preferred directional selector.
 - Remove historical retrieval, dedicated history shortcuts and editable weather age controls. Map saved BOTH to DEP and legacy named real-world sources to REAL. Existing provider authorization gates still apply.
+- Accept correctly correlated VATSIM bulletins regardless of issuance time and preserve supplied timestamps. Apply the existing freshness check only to real-world reports.
 - Decode METAR and TAF ACARS INFO envelopes before saving the bulletin. Use METAR, TAF and D-ATIS review labels with receipt time and viewed status. Keep the original bulletin and transport metadata separately.
 
 ## 0.8.7f alpha — D-ATIS selection and weather stabilization

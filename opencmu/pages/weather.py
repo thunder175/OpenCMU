@@ -90,6 +90,8 @@ class AtisPage:
             return '' if c.link.active else 'CONNECT LINK FIRST'
         if outcome.reports:
             return 'ATIS RECEIVED'
+        if outcome.status == 'STALE':
+            return 'NO USABLE ATIS'
         return outcome.status
 
     def key(self, c, code):

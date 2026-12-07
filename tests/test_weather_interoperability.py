@@ -89,13 +89,27 @@ class InteropTests(IsolatedAsyncioTestCase):
                     self.assertEqual((report.kind, report.selector, report.station), (classification, 'KIND', ''))
                     self.assertEqual(relay.selectors, ['vatatis KIND'])
 
-    async def test_general_atis_still_requires_freshness(self):
-        old = 'ok {acars info {KIND ATIS V 2026-12-07T09:59Z.\nWIND 230 AT 8 KNOTS.}}'
-        service, relay = self.service({'vatatis KIND': old})
-        result = await service.lookup(Request('KIND', 'VATSIM', 'DEPARTURE'))
-        self.assertEqual(result.status, 'STALE')
-        self.assertFalse(result.reports)
-        self.assertEqual(relay.selectors, ['vatatis KIND'])
+    async def test_vatsim_accepts_bulletins_regardless_of_issuance_time(self):
+        for stamp, issued_at, reported_time in (
+            ('2026-12-05T09:59Z', NOW - timedelta(days=2, hours=2, minutes=1), ''),
+            ('2026-12-07T12:01Z', NOW + timedelta(minutes=1), ''),
+            ('0959Z', None, '0959Z'),
+            ('', None, ''),
+        ):
+            for policy in ('VATSIM', 'AUTO'):
+                with self.subTest(stamp=stamp, policy=policy):
+                    bulletin = f'EGLL ATIS V {stamp}'.rstrip() + '.\nWIND 230 AT 8 KNOTS.'
+                    real = RealFixture(real_report('COMBINED', NOW))
+                    service, relay = self.service({'vatatis EGLL': f'ok {{acars info {{{bulletin}}}}}'}, real)
+                    result = await service.lookup(self.query('DEPARTURE', policy))
+                    self.assertEqual(result.status, 'ATIS RECEIVED')
+                    self.assertEqual(result.attempts, (('VATSIM', 'OK'),))
+                    self.assertEqual(relay.selectors, ['vatatis EGLL'])
+                    real.fetch.assert_not_called()
+                    report, = result.reports
+                    self.assertEqual(report.text, bulletin)
+                    self.assertEqual(report.issued_at, issued_at)
+                    self.assertEqual(report.reported_time, reported_time)
 
     async def test_direction_preferred_over_general_from_same_source(self):
         arrival = real_report('ARRIVAL', NOW - timedelta(minutes=5))
@@ -458,6 +472,35 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         self.session.key(7)
         self.assertIn('REQUEST STATIONS AGAIN', frame(self.session))
         self.assertEqual(self.relay.selectors, ['vatatis EGLL', 'vatatis EGLL_D'])
+
+    async def test_older_directional_bulletin_reaches_review_without_age_advisory(self):
+        bulletin = 'EGLL DEPARTURE ATIS V 2026-12-05T09:59Z.\nWIND 230 AT 8 KNOTS.'
+        self.relay.replies.update({
+            'vatatis EGLL': 'ok {acars info {THIS ATIS IS NOT AVAILABLE}}',
+            'vatatis EGLL_D': f'ok {{acars info {{{bulletin}}}}}',
+        })
+        self.session.key(7)  # VATSIM
+        self.session.key(11)
+        await self.drain()
+        self.assertEqual(self.relay.selectors, ['vatatis EGLL', 'vatatis EGLL_D'])
+        self.assertEqual(frame(self.session).splitlines()[13].strip(), 'ATIS RECEIVED')
+        record, = self.link.history
+        self.assertEqual(record['body'], bulletin)
+        self.assertEqual(record['weather']['issued_at'], '2026-12-05T09:59:00+00:00')
+        self.session.key(12)
+        review = frame(self.session)
+        self.assertIn('WIND 230 AT 8 KNOTS.', review)
+        self.assertNotIn('STALE', review)
+        self.assertNotIn('AGE UNVERIFIED', review)
+
+    async def test_provider_expired_notice_is_not_a_bulletin_or_pilot_age_advisory(self):
+        self.relay.replies['vatatis EGLL'] = 'ok {acars info {THIS ATIS IS EXPIRED}}'
+        self.session.key(7)  # VATSIM
+        self.session.key(11)
+        await self.drain()
+        self.assertFalse(self.link.history)
+        self.assertEqual(self.link.weather.outcome.attempts, (('VATSIM', 'STALE'),))
+        self.assertEqual(frame(self.session).splitlines()[13].strip(), 'NO USABLE ATIS')
 
     async def test_acars_info_bulletin_reaches_inbox_and_activates_msg(self):
         self.session.cdu.fields['atis'] = 'KRDU'

@@ -324,6 +324,6 @@ The D-ATIS request page shows the lookup status and errors in the scratchpad. It
 
 ### v0.8.7g weather scope reduction
 
-Use three source categories and two direction preferences. A usable common bulletin completes the lookup. A no-data or opposite-direction reply can trigger one preferred-direction query. The real-world provider capability gate and fixed freshness checks run before selection.
+Use three source categories and two direction preferences. A valid common VATSIM bulletin completes the lookup regardless of issuance age or missing timestamps. A no-data or opposite-direction reply can trigger one preferred-direction query. The real-world provider capability gate and fixed freshness checks apply to real-world sources.
 
 The shared weather decoder removes Hoppie framing before saving METAR, TAF and D-ATIS in ACARS history. Review renders the raw bulletin with receipt time, product and review status. Transport and provenance metadata remain stored separately. This is the final weather feature milestone before v0.8.8.

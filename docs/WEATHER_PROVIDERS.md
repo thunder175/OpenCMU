@@ -44,7 +44,7 @@ The request page shows a concise scratchpad status. Open CONFIG → DIAGNOSTICS 
 
 **AUTO** tries VATSIM first. If configured, it can consider enabled and authorized real-world providers. **VATSIM** uses the existing Hoppie weather service exclusively. **REAL** selects from the aggregate real-world category and shows REAL UNAVAILABLE when it has no authorized provider. ATIS.info and ATIS.guru are gated in live operation.
 
-The fixed selection limit is 120 minutes for reports with a dated issuance time. Future issue timestamps are excluded. A live VATSIM report can carry an HHMMZ time without a date. Real-world reports require a usable dated issue time. This policy does not affect review of received bulletins already in the ACARS inbox.
+For VATSIM, a valid, correctly correlated bulletin is eligible regardless of its reported issue time. Dated and dayless times are retained as supplied, and missing dates stay unset. Real-world eligibility still requires a dated issue time within the preceding 120 minutes.
 
 Use CONFIG → FLT PLANNING → WEATHER to edit the default source, directional preference and AUTO fallback. Keep provider enablement in the private JSON. The capability gate still applies independently of enablement. Existing profiles are interpreted on load. Saved BOTH becomes DEP, VATSIM ONLY becomes VATSIM, and REAL WORLD, ATIS.INFO, ATIS.GURU and FAA D-ATIS ONLY become REAL. Saved ARRIVAL and DEPARTURE values continue to apply. The next weather configuration save writes the migrated preferences and removes obsolete history and age-management keys. Unrelated settings and provider flags are preserved.
 
