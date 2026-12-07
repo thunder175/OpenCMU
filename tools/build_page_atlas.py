@@ -46,6 +46,43 @@ ATC_SCREENS = (set(ATC_REFERENCES) - {'ALTITUDE', 'SPEED', 'ROUTE', 'VOICE'} | {
     'REQUEST ENTRY', 'VERIFY LOGON', 'TRIAL RESET', 'PEER CLOSE VERIFY', 'LAB RESET', 'TEST SCENARIOS',
     'FREE TEXT', 'VERIFY TEXT', 'END VERIFY',
 })
+AOC_REFERENCES = {
+    'HOME': ('01', 'The 1R and 2R menu entries follow the reference. OpenCMU adds link status.'),
+    'OPS': ('02', 'Phase folders and shared shortcuts follow the reference. Link status remains available at 5R.'),
+    'PREFLIGHT': ('06', 'Phase navigation with an optional OpenCMU loadsheet shortcut.'),
+    'INFLIGHT': ('55', 'Phase navigation and operations shortcut. The diversion form remains unavailable.'),
+    'POSTFLIGHT': ('56', 'Phase navigation. Automatic closeout remains unavailable.'),
+    'INBOX': ('03', 'Five selectable rows. Category, UTC and status columns align.'),
+    'DETAIL': ('04', 'The UTC, type and review state sit above the source. No company acknowledgement or print action.'),
+    'OUTBOX': ('03', 'Separate OpenCMU sent history uses the list convention. BlueBird has no separate sent page.'),
+    'INIT': ('07, 08', 'Flight, origin and destination use the documented entry rows. SimBrief review and adoption are separate.'),
+    'FLIGHT LOG': ('34, 35', 'Only a current-flight placeholder with no captured events or prior-flight history.'),
+    'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
+    'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
+    'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
+    'ATIS': ('39, 40', 'Airport at 1L and fixed VATSIM source at the right. Only a single report is requested. View received data in the shared inbox.'),
+    'COMMS': ('41', 'Retains the existing recipient shortcuts. OpenCMU can add dispatch and sent history.'),
+    'EDITOR': ('42, 43', 'Five lines over two pages. 5R keeps the draft and returns to its parent form.'),
+    'OPS COMMS': ('44', 'Editable/configurable recipient and an optional template. Free text is reviewed before sending.'),
+    'DISPATCH': ('44', 'OpenCMU offers a separate configurable destination.'),
+    'MX COMMS': ('45', 'Editable/configurable recipient and an optional template.'),
+    'TELEX': ('47', 'Manual recipient, editor and send confirmation using the existing ACARS workflow.'),
+    'PERFORMANCE': ('10', 'Menu navigation only. Request and result actions remain unavailable.'),
+    'TO REQUEST': ('11–16', 'Placeholder. No takeoff-performance computation or service request.'),
+    'TO RESULT': ('17–24', 'Placeholder. No performance results or FMC loading.'),
+    'LDG REQUEST': ('27, 28', 'Placeholder. No landing-performance computation.'),
+    'LDG RESULT': ('29', 'Placeholder. No landing-performance results.'),
+    'WEIGHT': ('30', 'Menu navigation only. Structured PAC loadsheets are a separate airline workflow.'),
+    'WB REQUEST': ('31, 32', 'Placeholder. No automated aircraft weight and balance request.'),
+    'WB ACCEPT': ('33', 'Placeholder. PAC loadsheet review and acceptance use separate pages.'),
+    'IN RANGE': ('46', 'Placeholder. No automated arrival reporting.'),
+    'DELAY': ('48', 'Placeholder. No automatic company reports.'),
+    'ATS': ('49', 'Menu and placeholders. The separate ATC application follows Pegasus.'),
+    'DEP CLNC': ('50, 53', 'Placeholder. No departure clearance submission from this AOC page.'),
+    'OCEANIC': ('51, 52', 'Placeholder. No oceanic clearance submission from this AOC page.'),
+    'DIVERT': ('54', 'Placeholder. No diversion reports or automatic flight changes.'),
+    'CLOSEOUT': ('57, 58', 'Placeholder. No automatic flight termination reports.'),
+}
 FIELD_CONTROLS = {
     ('ACARS', 'STATUS'): ('1L callsign', '5R connect/disconnect'),
     ('CONFIG', 'STATUS'): ('1L callsign', '5R connect/disconnect'),
@@ -91,6 +128,7 @@ class Page:
     state: str
     cells: tuple
     figure: str
+    reference: str
     notes: str
     controls: tuple
     audit: tuple
@@ -152,17 +190,20 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
     with (patch.object(Frame, 'put', check_put), patch.object(Frame, 'pair', check_pair),
           patch.object(Frame, 'center', check_center), patch.object(Frame, 'heading', check_heading)):
         cells = tuple(json.loads(session.render())['Data'])
+    reference = ''
     if system == 'ATC':
+        reference = 'Pegasus'
         figure, notes = ATC_REFERENCES.get(variant or screen, ('', 'OpenCMU simulator extension.'))
     elif system == 'CONFIG':
         figure, notes = '', 'OpenCMU configuration. Editable airline settings apply after restart.'
     elif screen in LOADSHEET_SCREENS or screen.startswith('LOADSHEET'):
-        figure, notes = '', 'Airline-specific review; exact BlueBird placement unverified.'
+        figure, notes = '', 'OpenCMU airline-specific review. PAC formatting follows the airline message format.'
     else:
-        figure, notes = '', 'OpenCMU airline workflow; exact BlueBird placement unverified.'
+        reference = 'BlueBird v1.01'
+        figure, notes = AOC_REFERENCES.get(screen, ('', 'OpenCMU implementation or extension.'))
     name = variant or screen
     controls = (*prompts(cells), *FIELD_CONTROLS.get((system, name), ()), *controls)
-    return Page(system, name, state, cells, figure, notes, controls,
+    return Page(system, name, state, cells, figure, reference, notes, controls,
                 tuple(item for group in flaws.values() for item in group))
 
 
@@ -233,6 +274,9 @@ def build_pages():
         c.pac_pages.entry = edition
         c.loadsheet_review = loadsheet.latest_received
         c.editor_parent = 'TELEX'
+        c.recipients['TELEX'] = 'SIMTEST'
+        c.drafts['TELEX'][0] = 'SIMULATION TEST DRAFT'
+        c.edit_lines[:2] = ['OFFLINE DRAFT LINE ONE', 'OFFLINE DRAFT LINE TWO']
         c.selected = link.history[-2]
         for name in sorted(ACARS_SCREENS):
             c.screen, c.page, c.detail = name, 0, 0
@@ -321,7 +365,7 @@ def html_atlas(pages):
     for index, page in enumerate(pages, 1):
         cells = ''.join(f'<span class="{escape(cell[1])} {"small" if cell[2] else ""}">{escape(cell[0])}</span>'
                         if cell else '<span> </span>' for cell in page.cells)
-        meta = f'Pegasus Fig. {page.figure} · ' if page.figure else ''
+        meta = f'{page.reference} Fig. {page.figure} · ' if page.figure else ''
         controls = ' · '.join(page.controls) or 'No action shown in this state'
         status = ('Unavailable' if any('NOT IMPLEMENTED' in line for line in text_rows(page.cells))
                   else 'Experimental' if page.system == 'ATC' and page.state in {

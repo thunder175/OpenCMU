@@ -396,8 +396,15 @@ class CDU:
             label(7,' NETWORK MODE'); pair(8,getattr(self.link, 'display_mode', self.link.mode.upper()))
             pair(10,'','DISCONNECT*' if self.link.active else 'CONNECT*')
         elif s in ('METAR','TAF','ATIS'):
-            label(1,' ARPT ICAO'); pair(2,self.fields[s.lower()] or self.fields['origin'] or '[    ]')
-            if s=='ATIS': label(3,' WX SOURCE'); pair(4,'VATSIM'); label(5,' UPDATE'); pair(6,'SINGLE REPORT')
+            airport = self.fields[s.lower()] or self.fields['origin'] or '[    ]'
+            if s == 'ATIS':
+                label(1, 'AIRPORT', 'WX SOURCE')
+                pair(2, airport, 'VATSIM')
+                label(5, 'UPDATE MODE')
+                put(6, 'SINGLE REPORT')
+            else:
+                label(1, ' ARPT ICAO')
+                put(2, airport)
             if self.link.active and not self.link.busy and ICAO(self.fields[s.lower()] or self.fields['origin']): pair(10,'','SEND*')
             elif not self.link.active: center(9,'CONNECT LINK FIRST',1)
         elif s in self.drafts:
@@ -413,17 +420,26 @@ class CDU:
         elif s in ('INBOX','OUTBOX'):
             items=self.list_items(); count=max(1,(len(items)+4)//5); self.page=min(self.page,count-1)
             heading(TITLES[s],f'{self.page+1}/{count}')
-            label(1,' TYPE       TIME','STATE')
+            time_column = 10
+            label(1, 'TYPE', 'STATUS')
+            put(1, 'UTC', at=time_column, size=1)
             self.list_snapshot=items[5*self.page:5*self.page+5]
             for i,m in enumerate(self.list_snapshot):
                 stamp=m['utc']; stamp=stamp[:2]+':'+stamp[2:4] if re.fullmatch(r'\d{4}Z',stamp) else stamp[:5]
-                put(2+2*i,self.category(m)[:9].ljust(10)+stamp)
-                pair(2+2*i,'','SENT>' if s=='OUTBOX' else 'NEW>' if m.get('unread') else 'OLD>')
+                row = 2 + 2*i
+                put(row, self.category(m)[:time_column-1])
+                put(row, stamp, at=time_column)
+                pair(row, '', 'SENT>' if s=='OUTBOX' else 'NEW>' if m.get('unread') else 'OLD>')
             if not items: center(6,'NO MESSAGES')
         elif s=='DETAIL':
             pages=self.message_pages(); heading(TITLES[s],f'{self.detail+1}/{len(pages)}')
-            m=self.selected or {}; label(1,m.get('utc',''), 'VIEWED' if self.reviewed else 'OPEN')
-            put(2,m.get('peer','')+' '+self.category(m),size=1)
+            m = self.selected
+            if m:
+                stamp = str(m.get('utc') or '')[:6]
+                if re.fullmatch(r'\d{4}Z', stamp):
+                    stamp = f'{stamp[:2]}:{stamp[2:]}'
+                label(1, f'{stamp} {self.category(m)}', 'VIEWED' if self.reviewed else 'OPEN')
+                put(2, m.get('peer', ''))
             for i,line in enumerate(pages[self.detail],3): put(i,line)
         elif s=='LOGON':
             label(1,' FLT'); pair(2,val('flight',8)); label(3,' ATS UNIT'); pair(4,val('station',4)); center(8,'CPDLC NOT AVAILABLE',1)

@@ -268,7 +268,7 @@ A shared Python configuration index uses the existing CONFIG entry points. Unsup
 
 The aircraft-independent registry uses the existing airline config object and supports generic, Pagani and custom profiles. Legacy address overrides infer services when none are declared. Custom parser selection is limited to the built-in PAC parser or raw TELEX. Templates prefill empty pilot drafts only. Portable profile files have an explicit allowlist of data fields and carry no response permissions.
 
-The atlas invokes the shared renderer with deterministic clocks, synthetic records and an exchange function that fails if called. The fidelity matrix records source figure numbers, simplified behavior and unsupported controls. Section 17 of the supplied Pegasus excerpt is the ATC reference. The BlueBird manual was unavailable, so exact AOC fidelity remains unverified. Earlier operational and hardware acceptance requirements still apply.
+The atlas invokes the shared renderer with deterministic clocks, synthetic records and an exchange function that fails if called. The fidelity matrix records source figure numbers, simplified behavior and unsupported controls. Section 17 of the supplied Pegasus excerpt is the ATC reference. The BlueBird guide was unavailable during the initial audit. The v0.8.6a reference follow-up records the subsequent comparison. Earlier operational and hardware acceptance requirements still apply.
 
 ### v0.8.6a desktop startup and consistency
 
@@ -281,3 +281,7 @@ The desktop startup selector always defaults to Development Lab. Transport and f
 The Development Lab composes Local ATC, Mock ATC, Protocol Lab or the existing response-validation stack with a fixture exchange. Synthetic SimBrief uses the same normalization, review and adopt flow with a temporary cache and no private account. A lab reset recreates runtime state without touching private settings or history. The response-validation mock marks its link OFFLINE FIXTURE and exercises the real queue, parser, dispatch and recovery transitions. The optional scenario menu is desktop-only and absent from live sessions. Simulated station closure still requires the appropriate CDU confirmation.
 
 The release explicitly includes Start_OpenCMU.bat and excludes the historical desktop wrappers. The atlas has local category and state filters, search and per-frame links. Automatic v0.8.5 handoffs were deferred. Existing hardware transport, native FMC routing and live CPDLC permissions remain unchanged.
+
+### AOC reference follow-up
+
+The supplied BlueBird 757 ACARS User and Training Guide v1.01 supplements the Pegasus Section 17 review. BlueBird figures 03–04 inform the aligned ACARS message list and review header. Figure 39 informs the placement of the fixed weather source and single-report indication. The matrices and atlas record other applicable figures and intentional deviations. The underlying weather, TELEX, loadsheet, SimBrief and CPDLC behavior keeps its existing scope.

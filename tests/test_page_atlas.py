@@ -39,6 +39,24 @@ class PageAtlasTests(unittest.TestCase):
                     session.key(6)
                     self.assertEqual(session.cdu.screen, parent)
 
+    def test_reference_priority_and_aoc_field_alignment(self):
+        def frame(system, screen):
+            return next(page for page in self.pages if (page.system, page.screen) == (system, screen))
+
+        logon = frame('ATC', 'LOGON')
+        self.assertEqual((logon.reference, logon.figure), ('Pegasus', '17-1 to 17-8'))
+        for screen, figure in (('INBOX', '03'), ('DETAIL', '04'), ('ATIS', '39, 40')):
+            page = frame('ACARS', screen)
+            self.assertEqual((page.reference, page.figure), ('BlueBird v1.01', figure))
+        header, first = text_rows(frame('ACARS', 'INBOX').cells)[1:3]
+        self.assertEqual(header[10:13], 'UTC')
+        self.assertEqual(first[10:15], '12:00')
+        self.assertTrue(header.endswith('STATUS'))
+        atis = text_rows(frame('ACARS', 'ATIS').cells)
+        self.assertTrue(atis[1].endswith('WX SOURCE'))
+        self.assertTrue(atis[2].endswith('VATSIM'))
+        self.assertEqual(atis[6].strip(), 'SINGLE REPORT')
+
     def test_renderer_has_no_cropped_or_overwritten_layout_text(self):
         for page in self.pages:
             with self.subTest(screen=page.screen, state=page.state):
