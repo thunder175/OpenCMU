@@ -158,11 +158,17 @@ class TelemetryStore:
         self._current = replace(self._current, state=state, sampled_at=sampled_at,
                                 readings=MappingProxyType(readings), error='')
 
+    def _stale(self, error):
+        readings = {name: Reading(Quality.STALE) if item.quality == Quality.VALID else item
+                    for name, item in self._current.readings.items()}
+        return replace(self._current, state=State.STALE, readings=MappingProxyType(readings), error=error)
+
+    def mark_stale(self, error):
+        self._current = self._stale(error)
+
     def snapshot(self):
         current = self._current
         age = current.age(self.clock())
-        if age is not None and age >= FRESH_SECONDS:
-            readings = {name: Reading(Quality.STALE) if item.quality == Quality.VALID else item
-                        for name, item in current.readings.items()}
-            return replace(current, state=State.STALE, readings=MappingProxyType(readings))
+        if current.state != State.STALE and age is not None and age >= FRESH_SECONDS:
+            return self._stale('NO NATIVE UPDATES')
         return current

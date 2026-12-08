@@ -1,0 +1,210 @@
+"""Read-only local X-Plane Web API transport and telemetry lifecycle."""
+import asyncio
+from http.client import HTTPConnection, HTTPException
+import json
+from math import cos, hypot, radians
+from time import monotonic
+from urllib.parse import urlencode
+
+from ..services.telemetry.model import FIELDS, FRESH_SECONDS, State, TelemetryStore, number
+from .xplane_mapping import DISCOVERY_NAMES, mapping, native_text, normalize
+
+HOST = '127.0.0.1'
+PORT = 8086
+API = '/api/v1'
+PUBLISH_INTERVAL = 1.0
+RETRY_SECONDS = 5.0
+REBASE_DELAY = .25
+WIRE_LIMIT = 65536
+
+
+class AcquisitionError(Exception):
+    def __init__(self, reason, state=State.DISCONNECTED):
+        self.reason, self.state = reason, state
+
+
+class ContextChange(Exception):
+    """The sparse cache must be replaced by a new full baseline."""
+
+
+def discover():
+    """Single bounded, direct loopback GET. No redirects or proxy."""
+    params = [('filter[name]', name) for name in DISCOVERY_NAMES]
+    params.append(('fields', 'id,name,value_type'))
+    connection = HTTPConnection(HOST, PORT, timeout=2)
+    try:
+        connection.request('GET', f'{API}/datarefs?{urlencode(params)}')
+        response = connection.getresponse()
+        if response.status == 404:
+            raise AcquisitionError('NO FLIGHT LOADED', State.UNAVAILABLE)
+        if response.status == 403:
+            raise AcquisitionError('WEB API DISABLED', State.UNAVAILABLE)
+        if response.status != 200:
+            raise AcquisitionError('DISCOVERY FAILED')
+        payload = response.read(WIRE_LIMIT + 1)
+        if len(payload) > WIRE_LIMIT:
+            raise AcquisitionError('DISCOVERY FAILED')
+        result = json.loads(payload)
+        if not isinstance(result, dict) or not isinstance(result.get('data'), list):
+            raise AcquisitionError('DISCOVERY FAILED')
+        return result['data']
+    finally:
+        connection.close()
+
+
+def context_change(previous, update, elapsed):
+    for field in ('aircraft_id', 'icao_type'):
+        if (field in previous and field in update
+                and native_text(previous[field]) != native_text(update[field])):
+            return 'AIRCRAFT IDENTITY'
+    if (type(previous.get('replay')) is int and previous['replay'] in (0, 1)
+            and type(update.get('replay')) is int and update['replay'] in (0, 1)
+            and previous['replay'] != update['replay']):
+        return 'REPLAY TRANSITION'
+    for field in ('flight_clock', 'uptime'):
+        before, after = previous.get(field), update.get(field)
+        if number(before, 0, 1e9) and number(after, 0, 1e9) and after < before - 1:
+            return 'SIMULATOR RESET'
+
+    rate = update.get('simulation_rate', previous.get('simulation_rate'))
+    rate = max(1, rate) if number(rate, 0, 128) else 1
+    before, after = previous.get('utc_seconds'), update.get('utc_seconds')
+    if number(before, 0, 86400) and number(after, 0, 86400):
+        delta = (after - before + 43200) % 86400 - 43200
+        if delta < -2 or delta > max(120, elapsed * rate * 3):
+            return 'SIMULATOR TIME CHANGE'
+
+    if 'latitude_deg' in update or 'longitude_deg' in update:
+        lat, lon = previous.get('latitude_deg'), previous.get('longitude_deg')
+        new_lat, new_lon = update.get('latitude_deg', lat), update.get('longitude_deg', lon)
+        if (number(lat, -90, 90) and number(new_lat, -90, 90)
+                and number(lon, -180, 180) and number(new_lon, -180, 180)):
+            east = ((new_lon - lon + 180) % 360 - 180) * cos(radians((lat + new_lat) / 2))
+            speed = previous.get('ground_speed_kt')
+            travel_nm = (speed if number(speed, 0, 1544) else 0) * elapsed * rate / 1852
+            if 60 * hypot(new_lat - lat, east) > 10 + travel_nm * 3:
+                return 'AIRCRAFT REPOSITIONED'
+
+    before, after = previous.get('altitude_msl_ft'), update.get('altitude_msl_ft')
+    if (number(before, -610, 46000) and number(after, -610, 46000)
+            and abs(after - before) > 1500 + 250 * elapsed * rate):
+        return 'AIRCRAFT REPOSITIONED'
+    return ''
+
+
+class XPlaneTelemetry:
+    """One latest native sample. Lifetimes are independent of the CDU and ACARS."""
+
+    def __init__(self, wake, event, *, clock=monotonic, discover_refs=discover, connect=None):
+        self.store = TelemetryStore('X-PLANE 12', 'NATIVE WEB API', 'NATIVE DATAREFS', clock=clock)
+        self.wake, self.event, self.clock = wake, event, clock
+        self.discover_refs = discover_refs
+        self.connect = connect
+        self._ever_sampled = False
+        self._available = False
+
+    def snapshot(self):
+        return self.store.snapshot()
+
+    def _status(self, state, error='', *, rebase=False):
+        previous = self.store.snapshot()
+        if state == State.STALE:
+            self.store.mark_stale(error)
+        else:
+            self.store.reset(state, error=error, new_context=rebase)
+        if previous.state != state or previous.error != error or rebase:
+            self.wake()
+
+    def _unavailable(self, error):
+        if self._available:
+            event = 'disconnected' if error.state == State.DISCONNECTED else 'unavailable'
+            self.event('telemetry', event, component='X-PLANE', error=error.reason, throttle=True)
+        else:
+            self.event('telemetry', 'acquisition_error', component='X-PLANE', error=error.reason, throttle=True)
+        self._available = False
+        self._status(error.state, error.reason)
+
+    def _publish(self, raw, supported, sampled_at):
+        self.store.publish(normalize(raw), supported, sampled_at)
+        if not self._available:
+            event = 'recovered' if self._ever_sampled else 'connected'
+            self.event('telemetry', event, component='X-PLANE')
+            self._available = self._ever_sampled = True
+        self.wake()
+
+    async def _receive(self, socket, selected):
+        await socket.send(json.dumps({'type': 'dataref_subscribe_values', 'req_id': 1,
+                                      'params': {'datarefs': [{'id': int(ident)} for ident in selected]}}))
+        supported = set(selected.values()).intersection(FIELDS)
+        raw = {}
+        last_update = self.clock()
+        previous_publication = None
+        while True:
+            remaining = FRESH_SECONDS - (self.clock() - last_update)
+            if remaining <= 0:
+                raise AcquisitionError('NO NATIVE UPDATES', State.STALE)
+            try:
+                async with asyncio.timeout(remaining):
+                    msg = json.loads(await socket.recv())
+            except TimeoutError as error:
+                raise AcquisitionError('NO NATIVE UPDATES', State.STALE) from error
+            if not isinstance(msg, dict):
+                raise AcquisitionError('INVALID NATIVE FRAME')
+            if msg.get('type') == 'result' and msg.get('req_id') == 1 and msg.get('success') is not True:
+                raise AcquisitionError('SUBSCRIPTION REJECTED', State.UNAVAILABLE)
+            if msg.get('type') != 'dataref_update_values':
+                continue
+            data = msg.get('data')
+            if not isinstance(data, dict):
+                raise AcquisitionError('INVALID NATIVE FRAME')
+            update = {selected[ident]: value for ident, value in data.items() if ident in selected}
+            if not update:
+                continue
+            now = self.clock()
+            changed = context_change(raw, update, now - last_update)
+            if changed:
+                self._available = False
+                self._status(State.CHANGED, changed, rebase=True)
+                self.event('telemetry', 'context_changed', component='X-PLANE', outcome=changed,
+                           throttle=True)
+                raise ContextChange
+            raw.update(update)
+            last_update = now
+            if previous_publication is None or now - previous_publication >= PUBLISH_INTERVAL:
+                previous_publication = now
+                self._publish(raw, supported, now)
+
+    async def run(self):
+        from importlib import import_module
+
+        try:
+            websockets = import_module('websockets')
+        except ImportError:
+            self._unavailable(AcquisitionError('WEBSOCKETS UNAVAILABLE', State.UNAVAILABLE))
+            return
+        connect = self.connect or websockets.connect
+        self._status(State.CONNECTING)
+        try:
+            while True:
+                try:
+                    selected = mapping(await asyncio.to_thread(self.discover_refs))
+                    if not set(selected.values()).intersection(FIELDS):
+                        raise AcquisitionError('NO NATIVE DATAREFS', State.UNAVAILABLE)
+                    async with connect(f'ws://{HOST}:{PORT}{API}', proxy=None, open_timeout=3,
+                                       close_timeout=1, max_size=WIRE_LIMIT, max_queue=2,
+                                       ping_interval=10, ping_timeout=4) as socket:
+                        self._status(State.CONNECTING, rebase=True)
+                        await self._receive(socket, selected)
+                except ContextChange:
+                    await asyncio.sleep(REBASE_DELAY)
+                    continue
+                except AcquisitionError as error:
+                    self._unavailable(error)
+                except (OSError, HTTPException, websockets.WebSocketException):
+                    self._unavailable(AcquisitionError('SIMULATOR UNREACHABLE'))
+                except (TypeError, ValueError):
+                    self._unavailable(AcquisitionError('INVALID NATIVE FRAME'))
+                await asyncio.sleep(RETRY_SECONDS)
+        finally:
+            self._available = False
+            self._status(State.DISCONNECTED)

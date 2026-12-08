@@ -1,0 +1,117 @@
+"""Documented native X-Plane fields and their normalized units."""
+import base64
+import binascii
+from dataclasses import dataclass
+import re
+
+from ..services.telemetry.model import FLAGS, MAX_ENGINES, number
+
+METERS_TO_FEET = 1 / .3048
+MS_TO_KNOTS = 3600 / 1852
+
+
+@dataclass(frozen=True, slots=True)
+class NativeField:
+    name: str
+    wire_type: str
+    scale: float = 1
+    fallback: str = ''
+
+
+NATIVE = {
+    'aircraft_id': NativeField('sim/aircraft/view/acf_relative_path', 'data'),
+    'icao_type': NativeField('sim/aircraft/view/acf_ICAO', 'data'),
+    'latitude_deg': NativeField('sim/flightmodel/position/latitude', 'double'),
+    'longitude_deg': NativeField('sim/flightmodel/position/longitude', 'double'),
+    'altitude_msl_ft': NativeField('sim/flightmodel/position/elevation', 'double', METERS_TO_FEET),
+    'ground_speed_kt': NativeField('sim/flightmodel2/position/groundspeed', 'float', MS_TO_KNOTS),
+    'true_airspeed_kt': NativeField('sim/flightmodel2/position/true_airspeed', 'float', MS_TO_KNOTS),
+    'mach': NativeField('sim/flightmodel/misc/machno', 'float'),
+    'on_ground': NativeField('sim/flightmodel/failures/onground_any', 'int'),
+    'parking_brake': NativeField('sim/cockpit2/controls/parking_brake_ratio', 'float',
+                                 fallback='sim/flightmodel/controls/parkbrake'),
+    'engine_running': NativeField('sim/flightmodel2/engines/engine_is_burning_fuel', 'int_array',
+                                  fallback='sim/flightmodel/engine/ENGN_running'),
+    'engine_count': NativeField('sim/aircraft/engine/acf_num_engines', 'int'),
+    'fuel_kg': NativeField('sim/flightmodel/weight/m_fuel_total', 'float'),
+    'gross_weight_kg': NativeField('sim/flightmodel/weight/m_total', 'float'),
+    'oat_c': NativeField('sim/weather/aircraft/temperature_ambient_deg_c', 'float',
+                         fallback='sim/weather/temperature_ambient_c'),
+    'wind_from_true_deg': NativeField('sim/weather/aircraft/wind_now_direction_degt', 'float',
+                                      fallback='sim/weather/wind_direction_degt'),
+    'wind_speed_kt': NativeField('sim/weather/aircraft/wind_now_speed_msc', 'float', MS_TO_KNOTS,
+                                 'sim/weather/wind_speed_kt'),
+    'paused': NativeField('sim/time/paused', 'int'),
+    'replay': NativeField('sim/time/is_in_replay', 'int'),
+    'utc_seconds': NativeField('sim/time/zulu_time_sec', 'float'),
+    'vertical_speed_fpm': NativeField('sim/flightmodel/position/vh_ind_fpm', 'float'),
+    'engine_fuel_flow_kgph': NativeField('sim/cockpit2/engine/indicators/fuel_flow_kg_sec', 'float_array', 3600,
+                                         'sim/flightmodel/engine/ENGN_FF_'),
+    'indicated_airspeed_kt': NativeField('sim/flightmodel/position/indicated_airspeed', 'float'),
+    'pressure_altitude_ft': NativeField('sim/flightmodel2/position/pressure_altitude', 'double'),
+    'simulation_rate': NativeField('sim/time/sim_speed', 'int'),
+    'flight_clock': NativeField('sim/time/total_flight_time_sec', 'float'),
+    'uptime': NativeField('sim/time/total_running_time_sec', 'float'),
+}
+DISCOVERY_NAMES = tuple(name for spec in NATIVE.values() for name in (spec.name, spec.fallback) if name)
+
+
+def mapping(records):
+    by_name = {row['name']: row for row in records if isinstance(row, dict)
+               and isinstance(row.get('name'), str) and type(row.get('id')) is int and row['id'] >= 0}
+    selected = {}
+    for name, spec in NATIVE.items():
+        for candidate in (spec.name, spec.fallback):
+            row = by_name.get(candidate)
+            if row and row.get('value_type') == spec.wire_type:
+                selected[str(row['id'])] = name
+                break
+    return selected
+
+
+def native_text(raw):
+    if isinstance(raw, str) and len(raw) <= 4096:
+        try:
+            data = base64.b64decode(raw, validate=True)
+            return data.split(b'\x00', 1)[0].decode('utf-8').strip()
+        except (binascii.Error, UnicodeError):
+            pass
+    return ''
+
+
+def _text_field(field, raw):
+    value = native_text(raw)
+    if field == 'icao_type':
+        return value.upper() if re.fullmatch(r'[A-Z0-9]{2,4}', value.upper()) else None
+    path = value.replace('\\', '/')
+    if path and not path.startswith('/') and ':' not in path and '..' not in path.split('/'):
+        return path
+
+
+def _flag(value):
+    return bool(value) if type(value) is int and value in (0, 1) else None
+
+
+def normalize(raw):
+    values = {}
+    count = raw.get('engine_count')
+    for field, value in raw.items():
+        if field in ('flight_clock', 'uptime'):
+            continue
+        if field in ('aircraft_id', 'icao_type'):
+            values[field] = _text_field(field, value)
+        elif field in FLAGS:
+            values[field] = _flag(value)
+        elif field == 'engine_count':
+            values[field] = value
+        elif field in ('engine_running', 'engine_fuel_flow_kgph'):
+            if (type(count) is int and isinstance(value, list)
+                    and 0 <= count <= len(value) <= MAX_ENGINES):
+                values[field] = tuple(_flag(item) if field == 'engine_running' else
+                                      item * 3600 if number(item, 0, 100) else None
+                                      for item in value[:count])
+            else:
+                values[field] = None
+        else:
+            values[field] = value * NATIVE[field].scale if number(value, -1e9, 1e9) else None
+    return values
