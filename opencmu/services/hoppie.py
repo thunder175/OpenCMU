@@ -137,6 +137,7 @@ class Link:
         self.mode='demo'; self.status='STANDBY'; self.active=''; self.error=''; self.busy=False
         self.history=[]; self.actions=asyncio.Queue(); self.next_poll=None; self.last_request=0
         self.poll_failures = 0
+        self._action_number = 0
         self.cpdlc_handler=None
         self.loadsheet = None
         self.weather = None
@@ -181,6 +182,12 @@ class Link:
             tmp=self.root/'history.tmp'; tmp.write_text(json.dumps(self.history,ensure_ascii=True,indent=2),encoding='utf-8'); tmp.replace(self.root/'history.json')
         except OSError: self.error='HISTORY NOT SAVED'
 
+    @property
+    def transmission_context(self):
+        if not self.busy and self.active:
+            return self.connection_epoch, self.active, self._action_number
+        return None
+
     def submit(self, action, *args):
         if self.busy: return 'LINK BUSY'
         if action=='disconnect':
@@ -204,6 +211,7 @@ class Link:
                 self.weather.begin(query, context)
                 args = query, station
             args = (*args, context)
+        self._action_number += 1
         self.busy=True; self.error=''; self.actions.put_nowait((action,args)); self.wake(); return ''
 
     def request_is_current(self, context):
@@ -377,6 +385,7 @@ class Link:
                     self.next_poll = None
                     continue
                 action, args = 'poll', ()
+                self._action_number += 1
                 self.busy = True
             try:
                 await self.execute(action,args)

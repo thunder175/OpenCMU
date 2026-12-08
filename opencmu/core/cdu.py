@@ -293,9 +293,11 @@ class CDU:
             elif code==11:
                 body='\n'.join(x for x in self.drafts[s] if x.strip()); data=(self.recipients[s],body)
                 if not self.link.active: self.notice='CONNECT FIRST'
-                elif self.link.busy: self.notice='LINK BUSY'
+                elif self.link.busy: self.confirm=None; self.notice='LINK BUSY'
                 elif not all(data): self.notice='CHECK TO / MESSAGE'
-                elif self.confirm!=data: self.confirm=data; self.notice='PRESS SEND AGAIN'
+                elif self.confirm != (data, self.link.transmission_context):
+                    self.confirm = data, self.link.transmission_context
+                    self.notice = 'PRESS SEND AGAIN'
                 else: self.confirm=None; self.act('telex',*data)
         elif s=='EDITOR':
             if code==11:
@@ -328,7 +330,7 @@ class CDU:
         if self.screen == 'LOADSHEET':
             if code == 7 and self.can_request_loadsheet():
                 self.go('LOADSHEET SEND')
-                self.loadsheet_confirm = service.epoch
+                self.loadsheet_confirm = service.epoch, self.link.transmission_context
             elif code == 7 and not self.link.active:
                 self.notice = 'CONNECT FIRST'
             elif code == 8 and (service.latest_received or service.received):
@@ -343,7 +345,7 @@ class CDU:
                 service.fail()
         elif self.screen == 'LOADSHEET SEND':
             if code == 7:
-                confirmed = self.loadsheet_confirm is service.epoch and self.can_request_loadsheet()
+                confirmed = self.loadsheet_confirm == (service.epoch, self.link.transmission_context) and self.can_request_loadsheet()
                 self.back()
                 self.notice = service.submit(self.link) if confirmed else 'REVIEW REQUEST AGAIN'
         elif code == 11 and self.page == len(self.loadsheet_pages())-1:
@@ -412,7 +414,7 @@ class CDU:
             service = self.link.loadsheet
             heading('ACARS LOADSHEET SEND')
             label(1, ' RECIPIENT')
-            pair(2, service.profile.load_control, 'CONFIRM>' if self.loadsheet_confirm is service.epoch and self.can_request_loadsheet() else '')
+            pair(2, service.profile.load_control, 'CONFIRM>' if self.loadsheet_confirm == (service.epoch, self.link.transmission_context) and self.can_request_loadsheet() else '')
             label(3, ' REQUEST TEXT')
             request = service.profile.loadsheet_request
             for row, start in enumerate(range(0, len(request), COLS), 4):
@@ -472,7 +474,7 @@ class CDU:
             label(1,' RECVR CLSGN'); pair(2,self.recipients[s] or '[        ]')
             pair(4,'<TEMPLATE' if self.message_template(s) and not any(self.drafts[s]) else '', 'ENTR TXT>')
             for i,line in enumerate(self.drafts[s]): put(5+i,line)
-            if self.link.active and not self.link.busy and self.recipients[s] and any(self.drafts[s]): pair(10,'','CONFIRM*' if self.confirm else 'SEND*')
+            if self.link.active and not self.link.busy and self.recipients[s] and any(self.drafts[s]): pair(10,'','CONFIRM*' if self.confirm and self.confirm[1] == self.link.transmission_context else 'SEND*')
         elif s=='EDITOR':
             heading('ACARS MSG ENTRY',f'{self.page+1}/2')
             for i,idx in enumerate(range(4) if self.page==0 else (4,)):

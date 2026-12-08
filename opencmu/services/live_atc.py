@@ -140,7 +140,8 @@ class LiveATC(ATCLog):
     @property
     def can_end(self):
         return (self.state == 'LOGON ACCEPTED' and self.online and not self.inflight
-                and not self.uncertain and not self.handoff_pending and not self.pending and not self.pending_request)
+                and not self.link.busy and not self.uncertain and not self.handoff_pending
+                and not self.pending and not self.pending_request)
 
     @property
     def locked(self):
@@ -176,6 +177,10 @@ class LiveATC(ATCLog):
 
     @property
     def responses_enabled(self):
+        return not self.link.busy and self.responses_available
+
+    @property
+    def responses_available(self):
         return (self.state == 'LOGON ACCEPTED'
                 and self.service_availability == 'AVAILABLE' and self.online
                 and not self.inflight and not self.uncertain)
@@ -195,6 +200,10 @@ class LiveATC(ATCLog):
 
     @property
     def request_ready(self):
+        return not self.link.busy and self.request_available
+
+    @property
+    def request_available(self):
         return (self.live_sim and self.active and self.state == 'LOGON ACCEPTED' and self.online
                 and not self.uncertain and not self.inflight and self._request_service_available()
                 and not self.handoff_pending and not self.pending_request and self.next_min < MAX_MESSAGE_ID)
@@ -204,7 +213,7 @@ class LiveATC(ATCLog):
         return LIVE_REQUEST_KINDS
 
     def prepare_request(self, kind, entry):
-        if self.request_ready and live_request_body(kind, entry):
+        if self.request_available and live_request_body(kind, entry):
             self._request_draft = RequestDraft(self.session_id, kind, entry, live=True)
             return self._request_draft
         return None
@@ -377,6 +386,9 @@ class LiveATC(ATCLog):
     def _send(self,ra,body,mrn,complete,*,guard=None):
         if not self.online or self.inflight or self.uncertain or self.link.active!=self.flight:
             self.error='CHECK LINK / SESSION'; return False
+        if self.link.busy:
+            self.error = 'LINK BUSY'
+            return False
         limit = MAX_MESSAGE_ID if self.live_sim else 63
         if self.next_min > limit or (self.next_min == limit and body != 'LOGOFF'):
             self.error = 'ID LIMIT - END SESSION'
@@ -676,8 +688,9 @@ class LiveATC(ATCLog):
         return tuple(response for response in RESPONSES.get(packet.ra, ())
                      if response != 'STANDBY' or msg.status != 'STANDBY')
 
-    def can_respond_to(self, msg):
-        return (self.responses_enabled and msg is not None and msg.session == self.session_id
+    def can_respond_to(self, msg, *, for_send=True):
+        enabled = self.responses_enabled if for_send else self.responses_available
+        return (enabled and msg is not None and msg.session == self.session_id
                 and msg.direction == 'RX' and msg.response_required
                 and any(m is msg for m in self.messages)
                 and msg.status in ('REVIEWED', 'STANDBY'))

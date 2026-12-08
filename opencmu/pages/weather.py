@@ -55,7 +55,7 @@ class AtisPage:
             c.page = max(0, min(self.station_page_count(c)-1, c.page + (1 if code == 29 else -1)))
             self.station_snapshot = ()
             return
-        if not 7 <= code <= 11 or not self.station_snapshot:
+        if not 7 <= code <= 11 or not self.station_snapshot or not c.link.transmission_context:
             return
         request = self.request(c)
         outcome = outcome_for(c, request)
@@ -83,7 +83,7 @@ class AtisPage:
         self.station_snapshot = c.link.weather.request_context, request, c.page, visible
         for row, station in enumerate(visible, 1):
             lab = {'ARRIVAL': 'ARR', 'DEPARTURE': 'DEP', 'UNSPECIFIED': 'TYPE ?'}[station.kind]
-            f.pair(2*row, lab, station.ident + '>')
+            f.pair(2*row, lab, station.ident + ('>' if c.link.transmission_context else ''))
 
     def notification_outcome(self, c):
         outcome = outcome_for(c, self.request(c))
