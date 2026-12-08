@@ -75,6 +75,8 @@ def parse_response(raw, kind, *, packet='', weather_secret=''):
     if not success:
         if AUTH_REJECTION.search(raw):
             raise ProtocolError('WEATHER AUTH FAILED' if kind == 'inforeq' else 'HOPPIE AUTH FAILED')
+        if kind == 'progress' and not re.match(r'^error(?:\s|$|\{)', raw, re.I):
+            raise ProtocolError('UNEXPECTED RESPONSE')
         raise ProtocolError('SERVER REJECTED')
     body = raw[2:].strip()
     if kind == 'poll':
@@ -144,6 +146,7 @@ class Link:
         self._action_number = 0
         self.cpdlc_handler=None
         self.loadsheet = None
+        self.progress = None
         self.weather = None
         self.connection_epoch = object()
         self.config = {}
@@ -249,7 +252,10 @@ class Link:
         return self.submit('cpdlc',peer,packet,done,guard)
 
     async def request(self,kind,peer='SERVER',packet='', *, guard=None):
-        if kind not in ALLOWED_REQUESTS and not (kind=='cpdlc' and self.mode=='live' and self.cpdlc_handler and peer==self.cpdlc_handler.peer):
+        cpdlc = kind == 'cpdlc' and self.mode == 'live' and self.cpdlc_handler and peer == self.cpdlc_handler.peer
+        progress = (kind == 'progress' and self.mode == 'live' and self.progress and self.progress.authorized
+                    and peer == self.progress.policy.recipient and guard is not None)
+        if kind not in ALLOWED_REQUESTS and not cpdlc and not progress:
             raise ProtocolError('REQUEST NOT SUPPORTED')
         if self.mode=='demo':
             await asyncio.sleep(.12)
@@ -352,6 +358,8 @@ class Link:
             await self.request('telex',peer,body)
             self.record('TX',peer,'TELEX',body,subsystem='aoc' if category == ['aoc'] else 'acars')
             if self.mode=='demo': self.record('RX','DEMO','TELEX','LOCAL ECHO: '+body)
+        elif action == 'progress' and self.progress:
+            await self.progress.send(*args)
         elif action=='cpdlc':
             peer,packet,done,guard=args
             try:
@@ -397,6 +405,8 @@ class Link:
             handler = self.cpdlc_handler
             if handler:
                 handler.advance()
+            if self.progress and self.actions.empty():
+                self.progress.offer()
             atc_deadline = handler.worker_deadline if handler else None
             deadlines = [value for value in (self.next_poll, atc_deadline) if value is not None]
             timeout = max(0, min(deadlines) - time.monotonic()) if deadlines else None

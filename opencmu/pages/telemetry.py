@@ -72,6 +72,7 @@ def render_telemetry(frame, snapshot, page, capture=('OFF', 0)):
             ('FUEL KG', 'WEIGHT KG', display(snapshot, 'fuel_kg', '.0f'), display(snapshot, 'gross_weight_kg', '.0f')),
             ('TOTAL FLOW KG/H', 'SIM RATE', f'{sum(flow):.0f}' if flow is not None else display(snapshot, 'engine_fuel_flow_kgph'),
              display(snapshot, 'simulation_rate', '.0f')),
+            ('BEACON', '', display(snapshot, 'beacon_on'), ''),
         )
     else:
         phase, count = capture

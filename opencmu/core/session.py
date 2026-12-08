@@ -7,7 +7,8 @@ from ..services.airline import AirlineProfile, Loadsheet
 from ..pages.system import SYSTEM_MENU
 from ..pages.telemetry import TELEMETRY
 from ..services.telemetry.model import NullTelemetry
-from ..services.oooi import Detector
+from ..services.oooi import Detector, Rules
+from ..services.progress import Policy, Progress
 from ..services.flight_store import FlightStore
 from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
@@ -20,17 +21,28 @@ from ..services.weather.manager import Weather
 from ..services.weather.models import Settings, utcnow
 
 class Session:
-    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,weather_fixture=None,external_weather=None,hardware_status=None,telemetry=None,telemetry_factory=None,record_root=None,lifecycle=None,**options):
+    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,weather_fixture=None,external_weather=None,hardware_status=None,telemetry=None,telemetry_factory=None,record_root=None,lifecycle_owner=None,**options):
         self.link = link if link is not None else Link(wake,**options)
         root = profile_root or getattr(self.link, "root", None)
         self.settings = read_settings(root) if root is not None else {}
         self.flight_store = FlightStore(record_root, self.oooi_changed) if record_root is not None else None
-        self.lifecycle_observers = [self.oooi_changed]
-        self.lifecycle = lifecycle if lifecycle is not None else Detector(
-            self.notify_lifecycle, on_record=self.flight_store.update if self.flight_store else None)
-        if self.flight_store:
-            self.lifecycle.recover(self.flight_store.record)
         self.wake = wake
+        self.lifecycle_observers = [self.oooi_changed]
+        settings = self.settings.get('oooi')
+        self.progress = None
+        if lifecycle_owner is None:
+            self.lifecycle = Detector(self.notify_lifecycle, on_record=self.record_changed, rules=Rules.load(settings))
+            if self.flight_store:
+                self.lifecycle.recover(self.flight_store.record)
+                policy = Policy.load(self.settings.get('airline'))
+                authorization = settings.get('authorized_recipient') if isinstance(settings, dict) else None
+                if isinstance(self.link, Link) and policy:
+                    self.progress = Progress(self.link, self.lifecycle, self.flight_store, policy, authorization)
+                    self.link.progress = self.progress
+        else:
+            self.lifecycle = lifecycle_owner.lifecycle
+            self.progress = lifecycle_owner.progress
+            lifecycle_owner.lifecycle_observers.append(self.oooi_changed)
         if telemetry_factory is not None and telemetry is None:
             def telemetry_changed():
                 provider = getattr(self, 'telemetry', None)
@@ -57,8 +69,19 @@ class Session:
                 providers = (HoppieATIS(self.link.request, diagnostics=trace), AtisInfo(root))
             self.link.weather = Weather(Settings.load(weather_settings), providers, clock=clock, live=external,
                                         choices=provider_choices(weather_settings) if external else None, diagnostics=trace)
-        self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, hardware_status=hardware_status, telemetry=self.telemetry, atc_service=atc_service if atc_service is not None else
+        self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, hardware_status=hardware_status, telemetry=self.telemetry, lifecycle=self.lifecycle,
+                       flight_store=lifecycle_owner.flight_store if lifecycle_owner else self.flight_store,
+                       recovery_telemetry=lifecycle_owner.telemetry if lifecycle_owner else self.telemetry,
+                       progress=self.progress, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
+
+    def record_changed(self, record):
+        if self.progress:
+            self.progress.consider(record)
+        if self.flight_store:
+            self.flight_store.update(record)
+        if self.progress:
+            self.progress.offer()
 
     def notify_lifecycle(self):
         for observer in self.lifecycle_observers:

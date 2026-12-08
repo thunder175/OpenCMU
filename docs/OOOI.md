@@ -73,3 +73,25 @@ landing window may refine the touchdown time, fuel and position and provide a
 recent pre-contact descent observation and observed peak normal load. The
 window is consumed only at contact. This summary depends on available fresh
 native evidence and includes no grade or estimated landing performance.
+
+## Airline progress reporting
+
+The private airline profile may specify a Hoppie recipient, a list of event
+triggers, and a plain-text layout. The defaults are OFF and IN with one field
+per line. Each packet carries the flight, route and cumulative UTC times through
+its trigger. ETA is omitted when no verified ETA is available. An ON-triggered
+report is held through IN, protecting against a later touch-and-go.
+
+Enable reports explicitly in CONFIG → FLT PLANNING → OOOI for the configured
+recipient. Changing the airline or enabling telemetry grants no permission.
+Eligibility also requires a matching live Hoppie callsign and an owned
+persistent record. Newly captured reports may wait for the matching connection
+in the running session. The worker revalidates the record, recipient,
+authorization and connection through request pacing. Pending reports recovered
+from disk are suppressed. An attempt marked before transport is recovered as
+uncertain after interruption. Corrections cancel affected queued packets and
+never reissue a sent report.
+
+`RELAYED` indicates that Hoppie acknowledged relay acceptance. Dispatch
+receipt and interpretation require operator validation. Unsupported, rejected,
+or uncertain attempts require review and have no automatic retry.

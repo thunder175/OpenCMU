@@ -262,3 +262,168 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         landed = flight.touchdown(event, lambda: window)
         self.assertEqual(landed.at, 43199)
         self.assertEqual(landed.landing, {'descent_fpm': -335, 'observed_peak_g': 1.3})
+
+
+class ReportingTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from opencmu.core.session import Session
+        from opencmu.services.hoppie import Link
+
+        self.root = TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        path = Path(self.root.name)
+        (path / 'config.json').write_text(json.dumps({
+            'mode': 'live', 'airline': {'progress': {'recipient': 'SIMOPS', 'triggers': ['OFF', 'ON', 'IN']}},
+        }))
+        self.calls = []
+        self.response = None
+
+        def exchange(code, sender, kind, peer, packet):
+            self.calls.append((sender, kind, peer, packet))
+            if self.response:
+                raise self.response
+            return []
+
+        self.link = Link(lambda: None, root=path, credential='OFFLINE', exchange=exchange)
+        self.session = Session(lambda: None, link=self.link, record_root=path, external_weather=False)
+        self.addAsyncCleanup(self.session.close)
+        self.lifecycle, self.progress = self.session.lifecycle, self.session.progress
+        self.lifecycle.start('SIM123', 'KSEA', 'KPDX')
+        self.capture('OUT', 100)
+
+    def capture(self, name, utc):
+        self.lifecycle.capture(name, Event(utc, utc + 5, 'AUTO', 'FIXTURE'))
+
+    async def dispatch(self, *, expected=None):
+        self.progress.offer()
+        if expected:
+            with self.assertRaises(expected):
+                await self.link.execute(*self.link.actions.get_nowait())
+        else:
+            await self.link.execute(*self.link.actions.get_nowait())
+        self.link.busy = False
+
+    async def test_authorization_is_separate_and_nondelayed_when_disabled(self):
+        self.capture('OFF', 150)
+        self.assertEqual(self.lifecycle.record.reports, {'OFF': 'SUPPRESSED'})
+        self.progress.authorize('SIMOPS')
+        self.link.active, self.link.status = 'SIM123', 'CONNECTED'
+        self.progress.offer()
+        self.assertTrue(self.link.actions.empty())
+        self.assertEqual(self.calls, [])
+
+    async def test_reconnect_preserves_once_only_cumulative_delivery(self):
+        self.progress.authorize('SIMOPS')
+        self.capture('OFF', 150)
+        self.assertEqual(self.lifecycle.record.reports['OFF'], 'PENDING')
+        self.link.active, self.link.status = 'OTHER', 'LINK READY'
+        self.progress.offer()
+        self.assertTrue(self.link.actions.empty())
+        self.link.active = 'SIM123'
+        await self.dispatch()
+        self.assertEqual(self.calls, [('SIM123', 'progress', 'SIMOPS', 'SIM123 KSEA-KPDX\nOUT 0001Z\nOFF 0002Z')])
+        self.assertEqual(self.lifecycle.record.reports['OFF'], 'RELAYED')
+        self.assertEqual(self.link.history[-1]['kind'], 'PROGRESS')
+        self.lifecycle.manual('OFF', '000235')
+        self.link.clear_connection()
+        self.link.active, self.link.status = 'SIM123', 'LINK READY'
+        self.progress.offer()
+        self.assertTrue(self.link.actions.empty())
+        self.assertEqual(self.lifecycle.record.reports['OFF'], 'RELAYED')
+
+    async def test_rejection_and_uncertain_delivery_are_never_retried(self):
+        from opencmu.services.hoppie import ProtocolError
+
+        self.progress.authorize('SIMOPS')
+        self.link.active, self.link.status = 'SIM123', 'CONNECTED'
+        self.response = ProtocolError('SERVER REJECTED')
+        self.capture('OFF', 150)
+        await self.dispatch(expected=ProtocolError)
+        self.assertEqual(self.lifecycle.record.reports['OFF'], 'REJECTED')
+        self.capture('ON', 400)
+        self.assertTrue(self.link.actions.empty())
+        self.response = TimeoutError()
+        self.link.last_request = 0
+        self.capture('IN', 500)
+        await self.dispatch(expected=TimeoutError)
+        self.assertEqual(self.lifecycle.record.reports['ON'], 'UNCERTAIN')
+        self.link.last_request = 0
+        await self.dispatch(expected=TimeoutError)
+        self.assertEqual(self.lifecycle.record.reports['IN'], 'UNCERTAIN')
+        self.progress.offer()
+        self.assertTrue(self.link.actions.empty())
+        self.assertEqual(len(self.calls), 3)
+
+    async def test_correction_and_revocation_invalidate_pending_report(self):
+        self.progress.authorize('SIMOPS')
+        self.capture('OFF', 150)
+        self.link.active, self.link.status = 'SIM123', 'CONNECTED'
+        self.progress.offer()
+        self.lifecycle.manual('OUT', '000120')
+        await self.dispatch()
+        self.assertEqual(self.lifecycle.record.reports['OFF'], 'SUPPRESSED')
+        self.capture('ON', 500)
+        self.capture('IN', 600)
+        self.progress.authorize('')
+        await self.dispatch()
+        self.assertEqual(self.lifecycle.record.reports['IN'], 'SUPPRESSED')
+        self.assertEqual(self.calls, [])
+
+    async def test_worker_releases_pending_after_live_connection(self):
+        import asyncio
+
+        self.progress.authorize('SIMOPS')
+        self.capture('OFF', 150)
+        worker = asyncio.create_task(self.link.run())
+        try:
+            # Test the actual worker path while skipping the real-world pacing delay.
+            self.link.status, self.link.active = 'LINK READY', 'SIM123'
+            async with asyncio.timeout(1):
+                while self.lifecycle.record.reports['OFF'] != 'RELAYED':
+                    await asyncio.sleep(.001)
+            self.assertEqual(len(self.calls), 1)
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+
+
+class SharedFlightLogTests(unittest.TestCase):
+    def test_confirmation_config_and_shared_captain_first_officer_record(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from tests.test_hardware_reliability import mobiflight
+        from tools.build_page_atlas import text_rows
+
+        with TemporaryDirectory() as root:
+            captain = mobiflight.DisplayState(captain=True, root=root, journal=False)
+            officer = mobiflight.DisplayState(root=root, journal=False, lifecycle_owner=captain.session)
+            a, b = captain.session, officer.session
+            self.assertIs(a.lifecycle, b.lifecycle)
+            for session in (a, b):
+                session.select(2)
+                session.cdu.go('FLIGHT LOG')
+                session.cdu.fields.update(flight='SIM123', origin='KSEA', destination='KPDX')
+            a.key(11)
+            self.assertIsNone(a.lifecycle.record)
+            a.key(11)
+            b.key(29)
+            b.cdu.scratch = '130000Z'
+            b.key(1)
+            self.assertNotIn('OUT', a.lifecycle.record.events)
+            b.key(1)
+            self.assertIn('OUT', a.lifecycle.record.events)
+            rows = text_rows(json.loads(a.render())['Data'])
+            self.assertTrue(any('130000Z' in row for row in rows))
+            b.config()
+            b.key(2)
+            b.key(11)
+            b.key(1)
+            self.assertFalse(a.lifecycle.rules.out_brake)
+            settings = json.loads((Path(root) / 'config.json').read_text())
+            self.assertFalse(settings['oooi']['out_brake'])

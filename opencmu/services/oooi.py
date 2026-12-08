@@ -131,6 +131,12 @@ class Rules:
     in_brake: bool = True
     in_beacon: bool = True
 
+    @classmethod
+    def load(cls, settings):
+        values = settings if isinstance(settings, dict) else {}
+        return cls(**{key: values[key] for key in ('out_brake', 'out_beacon', 'in_brake', 'in_beacon')
+                      if type(values.get(key)) is bool})
+
 
 @dataclass(slots=True)
 class Candidate:

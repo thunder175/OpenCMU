@@ -19,7 +19,9 @@ from opencmu import __version__
 from opencmu.core.session import Session
 from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
-from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
+from opencmu.pages.config import EDIT, INDEX, OOOI_CONFIG, SCREENS as CONFIG_SCREENS
+from opencmu.services.oooi import Event
+from opencmu.services.progress import Policy, Progress
 from opencmu.pages.diagnostics import DETAILS, RECOVERY
 from opencmu.pages.telemetry import TELEMETRY, TITLES as TELEMETRY_TITLES
 from opencmu.services.telemetry.fixtures import FixtureTelemetry
@@ -67,7 +69,7 @@ AOC_REFERENCES = {
     'DETAIL': ('04', 'OPENED changes to VIEWED at the final page and is saved as local review progress.'),
     'OUTBOX': ('03', 'Separate OpenCMU sent history uses the list convention. BlueBird has no separate sent page.'),
     'INIT': ('07, 08', 'Flight, origin and destination use the documented entry rows. SimBrief review and adoption are separate.'),
-    'FLIGHT LOG': ('34, 35', 'Only a current-flight placeholder with no captured events or prior-flight history.'),
+    'FLIGHT LOG': ('34, 35', 'OpenCMU OOOI status, event editing, flight totals and reporting for the current leg.'),
     'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
     'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
     'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
@@ -277,6 +279,9 @@ def build_pages():
                 session.key(6)
                 session.key(1)
             if target == 'CONFIG FLIGHT':
+                session.key(11)
+                pages.append(capture(session, 'CONFIG', OOOI_CONFIG, 'default requirements'))
+                session.key(6)
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))
                 session.key(1)
@@ -349,6 +354,24 @@ def build_pages():
                 pages.append(capture(session, 'ACARS', name, 'last page'))
             if name == 'DETAIL':
                 c.back()
+        c.screen, c.page = 'FLIGHT LOG', 0
+        leg = session.lifecycle
+        leg.start('PAC42', 'KJFK', 'KORD')
+        for name, utc, kg in (('OUT', 42719, 19000), ('OFF', 43215, 18500),
+                              ('ON', 48633, 8700), ('IN', 49052, 8450)):
+            landing = {'descent_fpm': -290, 'observed_peak_g': 1.2} if name == 'ON' else None
+            leg.capture(name, Event(utc, utc + 5, 'AUTO', 'OFFLINE FIXTURE', kg, landing=landing))
+            if name in ('OFF', 'ON'):
+                pages.append(capture(session, 'ACARS', 'FLIGHT LOG',
+                                     'airborne' if name == 'OFF' else 'taxi in'))
+        leg.finish()
+        policy = Policy('SIMDISP', ('OFF', 'IN'), 'lines')
+        c.flight_log.progress = Progress(link, leg, None, policy, policy.recipient)
+        leg.record.reports.update(OFF='RELAYED', IN='UNCERTAIN')
+        for page, state in enumerate(('completed leg', 'event review', 'flight totals', 'progress outcomes')):
+            c.page = page
+            pages.append(capture(session, 'ACARS', 'FLIGHT LOG', state, controls=('PREV / NEXT PAGE',)))
+        c.flight_log.progress = None
         c.go('ATIS')
         c.fields['atis'] = 'EGLL'
         session.key(2)

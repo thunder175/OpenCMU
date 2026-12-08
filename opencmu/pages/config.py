@@ -1,6 +1,6 @@
 """Shared CDU configuration views. Edits are staged until explicitly saved."""
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from .. import __version__
 from ..core.configuration import read_settings, save_airline, save_settings_section, settings_snapshot
@@ -27,6 +27,10 @@ TITLES.update({'SYSTEM CONFIG': 'OPENCMU CONFIG', 'CONFIG FIELDS': 'AIRLINE FIEL
                'CONFIG REQUEST': 'LOADSHEET REQUEST', 'CONFIG TEMPLATES': 'MESSAGE TEMPLATES',
                'CONFIG TEMPLATE': 'EDIT TEMPLATE', 'CONFIG SAVE': 'VERIFY AIRLINE SAVE',
                DETAILS: 'DIAGNOSTICS', TELEMETRY: 'AIRCRAFT STATUS', RECOVERY: 'RESET LOCAL SESSION'})
+OOOI_CONFIG = 'CONFIG OOOI'
+RULE_OPTIONS = {1: ('OUT PARK BRK', 'out_brake'), 7: ('IN PARK BRK', 'in_brake'),
+                2: ('OUT BEACON', 'out_beacon'), 8: ('IN BEACON', 'in_beacon')}
+TITLES[OOOI_CONFIG] = 'OOOI CONFIG'
 TITLES.update(WEATHER_TITLES)
 SCREENS = frozenset(TITLES)
 PRESETS = tuple(PROFILE_REGISTRY)
@@ -144,6 +148,12 @@ class ConfigPages:
             return
         if s in WEATHER_TITLES:
             self.weather.key(c, code, self)
+            return
+        if s == OOOI_CONFIG and c.lifecycle:
+            self.oooi_key(c, code)
+            return
+        if s == 'CONFIG FLIGHT' and code == 11 and c.lifecycle:
+            c.go(OOOI_CONFIG)
             return
         if s == 'CONFIG FLIGHT' and code == 10:
             self.weather.begin()
@@ -268,6 +278,50 @@ class ConfigPages:
             self.restart_required = True
             c.notice = 'RESTART REQUIRED'
 
+    def oooi_key(self, c, code):
+        progress = c.progress
+        if code in RULE_OPTIONS:
+            c.confirm = None
+            key = RULE_OPTIONS[code][1]
+            values = {key: not getattr(c.lifecycle.rules, key)}
+        elif code == 5 and progress:
+            recipient = '' if progress.authorized else progress.policy.recipient
+            if recipient and c.confirm != (OOOI_CONFIG, recipient):
+                c.confirm = OOOI_CONFIG, recipient
+                c.notice = f'CONFIRM {recipient} REPORTS'
+                return
+            c.confirm = None
+            values = {'authorized_recipient': recipient}
+        else:
+            c.confirm = None
+            return
+        try:
+            previous, _ = settings_snapshot(self.root)
+            save_settings_section(self.root, previous, 'oooi', values)
+        except (OSError, ValueError) as error:
+            c.notice = str(error) if isinstance(error, ValueError) else 'CONFIG NOT SAVED'
+            return
+        if 'authorized_recipient' in values:
+            progress.authorize(values['authorized_recipient'])
+        else:
+            c.lifecycle.rules = replace(c.lifecycle.rules, **values)
+            c.lifecycle.new_segment()
+
+    def render_oooi(self, c, frame):
+        rules = c.lifecycle.rules
+        for left, right in ((1, 7), (2, 8)):
+            left_label, left_key = RULE_OPTIONS[left]
+            right_label, right_key = RULE_OPTIONS[right]
+            frame.pair(row(left) - 1, left_label, right_label, size=1)
+            frame.pair(row(left), '<ON' if getattr(rules, left_key) else '<OFF',
+                       'ON>' if getattr(rules, right_key) else 'OFF>')
+        frame.put(5, 'IN ENGINE SHUTDOWN REQD', size=1)
+        if c.progress:
+            frame.pair(9, 'REPORT AUTH', c.progress.policy.recipient, size=1)
+            action(frame, 5, 'REVOKE' if c.progress.authorized else 'AUTHORIZE')
+        else:
+            frame.put(9, 'REPORTING UNAVAILABLE', size=1)
+
     def render(self, c):
         screen = c.screen
         frame = Frame()
@@ -276,6 +330,8 @@ class ConfigPages:
             action(frame, 6, 'RETURN')
         if screen in WEATHER_TITLES:
             self.weather.render(c, frame)
+        elif screen == OOOI_CONFIG and c.lifecycle:
+            self.render_oooi(c, frame)
         elif screen == 'SYSTEM CONFIG':
             for code in range(1, 6):
                 frame.pair(row(code), '<' + INDEX[code][0], INDEX[code+6][0] + '>')
@@ -317,6 +373,8 @@ class ConfigPages:
                 if c.flight_pages:
                     action(frame, 4, 'FLT INIT')
                 action(frame, 10, 'WEATHER')
+                if c.lifecycle:
+                    action(frame, 11, 'OOOI')
         if self.restart_required:
             frame.center(11, 'RESTART REQUIRED', size=1)
         notice = c.notice or self.error

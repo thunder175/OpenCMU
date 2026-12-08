@@ -68,11 +68,9 @@ class DisplayState:
             structured_requests=captain, atc_history=self.link.root / 'atc_history.json', telemetry=telemetry,
             telemetry_factory=configure_telemetry if captain else None,
             record_root=root if captain and record_flights else None,
-            lifecycle=lifecycle_owner.lifecycle if lifecycle_owner else None,
+            lifecycle_owner=lifecycle_owner,
             hardware_status=lambda: (self.bridge_ready, self.display_ready, self.native is not None),
         )
-        if lifecycle_owner is not None:
-            lifecycle_owner.lifecycle_observers.append(self.session.oooi_changed)
         self.app = self.session.cdu
 
     @property

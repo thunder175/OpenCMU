@@ -18,15 +18,21 @@ from ..pages.atc import ATCPages
 from ..pages.diagnostics import link_notice, offline_link
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
+from ..pages.oooi import FLIGHT_LOG, FlightLog
 from ..pages.weather import ATIS_STATIONS, AtisPage
 from ..services.weather.models import bulletin_product
 from ..services.telemetry.model import NullTelemetry
 
 class CDU:
-    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None):
+    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None,
+                 lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None):
         self.flight_pages = flight_pages
         self.airline = airline
         self.telemetry = telemetry if telemetry is not None else NullTelemetry()
+        self.lifecycle = lifecycle
+        self.progress = progress
+        self.flight_log = FlightLog(lifecycle, recovery_telemetry or self.telemetry,
+                                    flight_store, progress) if lifecycle is not None else None
         self.config = ConfigPages(config_root, hardware_status)
         self.atis = AtisPage()
         self.loadsheet_review = None
@@ -181,6 +187,10 @@ class CDU:
             self.notice = ''
             self.config.key(self, code)
             return
+        if self.screen == FLIGHT_LOG and self.flight_log and (1 <= code <= 12 or code in (28, 29)):
+            self.notice = ''
+            if self.flight_log.key(self, code):
+                return
         if code == 71 and (self.mode == 1 or self.screen == 'ATIS') and self.notice:
             self.notice = ''
             return
@@ -528,7 +538,11 @@ class CDU:
             for i,line in enumerate(pages[self.detail],body_row): put(i,line)
         elif s=='LOGON':
             label(1,' FLT'); pair(2,val('flight',8)); label(3,' ATS UNIT'); pair(4,val('station',4)); center(8,'CPDLC NOT AVAILABLE',1)
-        elif s=='FLIGHT LOG':
+        elif s == FLIGHT_LOG and self.flight_log:
+            self.flight_log.render(self, frame)
+            put(13, self.notice or self.scratch, color='a' if self.notice else 'g')
+            return frame.encode()
+        elif s == FLIGHT_LOG:
             label(1,' FLT NO'); pair(2,val('flight',8))
             for i,k in enumerate(('OUT','OFF','ON','IN'),2): label(2*i-1,k+' TIME',k+' FUEL'); pair(2*i,'--:--Z','--.-')
         else:
