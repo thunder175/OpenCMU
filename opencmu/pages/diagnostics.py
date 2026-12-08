@@ -65,12 +65,14 @@ def render_details(c, frame, hardware_status):
             ('BACKOFF STEP', str(backoff)),
         )
     elif c.page == 1:
-        packet = next(reversed(service.seen.values()), None) if getattr(service, 'seen', None) else None
+        minimum = getattr(service, 'last_uplink_min', None)
+        if getattr(service, 'protocol_lab', False) and service.seen:
+            _, minimum = next(reversed(service.seen))
         error = link.error if link.error in SAFE_LINK_ERRORS else 'LINK ERROR' if link.error else 'NONE'
         rows = (
             ('PROTOCOL', 'CPDLC /DATA2/' if (getattr(service, 'network_atc', False)
                                                 or getattr(service, 'protocol_lab', False)) else 'LOCAL ATC'),
-            ('LAST UPLINK MIN', '----' if packet is None else str(packet.min)),
+            ('LAST UPLINK MIN', '----' if minimum is None else str(minimum)),
             ('DUPLICATES / REJECTED', f'{getattr(service, "duplicates", 0)} / {getattr(service, "rejected", 0)}'),
             ('CURRENT LINK ERROR', error),
         )

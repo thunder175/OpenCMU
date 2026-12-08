@@ -1,6 +1,9 @@
 """Opt-in Hoppie CPDLC for flight simulation and offline protocol fixtures.
 For flight simulation only. Facility transfers use explicit simulation protocol messages.
 """
+from dataclasses import dataclass
+from hashlib import sha256
+
 from .atc_log import ATCLog
 from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
 from .hoppie import CALL
@@ -11,8 +14,31 @@ from time import monotonic
 
 VALIDATION_PEER = re.compile(r'OCMUT[A-Z0-9]{1,3}')
 VALIDATION_PENDING = frozenset(('OPEN', 'REVIEWED', 'STANDBY'))
-ACTIONABLE_STATES = VALIDATION_PENDING | {'QUEUED', 'SENDING'}
+ACTIONABLE_STATES = VALIDATION_PENDING | {'QUEUED'}
 REQUEST_PENDING = frozenset(('PENDING', 'STANDBY', 'REPLY OPEN'))
+REVIEWED_HISTORY = 512
+PRUNE_INTERVAL = 64
+SESSION_REPLAY_LIMIT = 16_384
+LAUNCH_REPLAY_LIMIT = 65_536
+
+
+@dataclass(frozen=True, slots=True)
+class SeenUplink:
+    fingerprint: bytes
+    mrn: int | None
+    handoff: bool
+
+
+def packet_fingerprint(packet):
+    # Include the canonical decoded fields, even for unknown response attributes.
+    # An exact duplicate with leading zeros in its wire IDs stays a duplicate.
+    content = f'{packet.min}/{packet.mrn}/{packet.ra}/{packet.body}'
+    return sha256(content.encode('utf-8', errors='surrogatepass')).digest()
+
+
+def replay_identity(owner, peer, fingerprint):
+    scope = f'{owner}/{peer}/'.encode('ascii')
+    return sha256(scope + fingerprint).digest()
 LOGON_DENIALS = frozenset((
     'LOGON REJECTED', 'LOGON FAILED', 'UNABLE', 'UNABLE LOGON, REVERT TO VOICE',
     'FLIGHT PLAN NOT HELD',
@@ -57,7 +83,9 @@ class LiveATC(ATCLog):
         self.peer = ''
         self.dialogues = {}  # Current peer MIN to local inbound message
         self.session_stations = {}
-        self.prior_unreferenced = {}
+        self.prior_unreferenced = set()
+        self._unreferenced_count = 0
+        self._log_changes = 0
         self.connection_generation = 0
         self.state='OFF'; self.error=''; self.uncertain=False
         self.service_availability = 'UNKNOWN'
@@ -318,7 +346,7 @@ class LiveATC(ATCLog):
             elif closing:
                 transfer.source_released = True
                 self.active = False
-                self._begin_session(transfer.target, self.peer, self.flight, preserve_unread=True)
+                self._begin_session(transfer.target, self.peer, self.flight)
                 self.state = 'TRANSFER PENDING'
                 transfer.phase = 'LOGON READY'
             else:
@@ -406,18 +434,17 @@ class LiveATC(ATCLog):
         self.state = 'LOGON SENDING'
         return True
 
-    def _begin_session(self, station, previous_peer, previous_flight, *, preserve_unread=False):
-        if self.live_sim and self.seen:
-            prior = self.prior_unreferenced.setdefault((previous_flight, previous_peer), set())
-            prior.update(packet for packet in self.seen.values() if packet.mrn is None)
-        if not preserve_unread:
-            for message in self.messages:
-                message.unread = False
+    def _begin_session(self, station, previous_peer, previous_flight):
+        if self.live_sim:
+            self.prior_unreferenced.update(
+                replay_identity(previous_flight, previous_peer, uplink.fingerprint)
+                for uplink in self.seen.values() if uplink.mrn is None
+            )
         self.archive.extend(self.messages)
         self.messages.clear()
         self.seen.clear()
-        if not self.response_validation:
-            self.refs.clear()
+        self._unreferenced_count = 0
+        self.refs.clear()
         self.dialogues.clear()
         self.requests.clear()
         self.request_answers.clear()
@@ -427,6 +454,7 @@ class LiveATC(ATCLog):
         self.peer = self.station = station
         self.session_id += 1
         self.session_stations[self.session_id] = station
+        self.prune_reviewed_log()
 
     def receive(self,owner,peer,raw):
         # False means preserve in the existing diagnostic inbox.
@@ -440,8 +468,10 @@ class LiveATC(ATCLog):
         except CodecError:
             self.rejected+=1
             return False
+        fingerprint = packet_fingerprint(p)
+        earlier = self.seen.get(p.min)
         if self.state == 'LOGON REJECTED':
-            if p.mrn == self.logon_id and self.seen.get(p.min) == p:
+            if p.mrn == self.logon_id and earlier and earlier.fingerprint == fingerprint:
                 self.duplicates += 1
                 return True
             return False
@@ -453,44 +483,42 @@ class LiveATC(ATCLog):
         if self.live_sim and (p.min < 1 or (p.mrn is not None and p.mrn != self.logon_id and request is None)):
             self.rejected += 1
             return False
-        if self.live_sim and p.mrn is None and p in self.prior_unreferenced.get((owner, peer), ()):
+        if self.live_sim and p.mrn is None and replay_identity(owner, peer, fingerprint) in self.prior_unreferenced:
             self.rejected += 1
             return False
-        if p.min in self.seen:
-            if self.seen[p.min]==p: self.duplicates+=1; return True
+        if earlier:
+            if earlier.fingerprint == fingerprint:
+                self.duplicates += 1
+                return True
             self.rejected += 1
             message = self.dialogues.get(p.min)
             if self.live_sim:
-                earlier_ref = self.seen[p.min].mrn
+                earlier_ref = earlier.mrn
                 conflicting_ref = earlier_ref if earlier_ref in self.requests else p.mrn
                 if conflicting_ref in self.requests:
                     return self._request_conflict(conflicting_ref, p)
                 if self.state == 'LOGON RELAYED' or p.min == self.logon_reply_id or (
-                        self.handoff_pending and handoff_destination(self.seen[p.min].body)):
+                        self.handoff_pending and earlier.handoff):
                     self.connection_reset()
             if message and message.status in ACTIONABLE_STATES:
                 message.status = 'CONFLICT'
                 self.link.wake()
             return False
+        if (len(self.seen) >= SESSION_REPLAY_LIMIT
+                or (self.live_sim and p.mrn is None
+                    and len(self.prior_unreferenced) + self._unreferenced_count >= LAUNCH_REPLAY_LIMIT)):
+            self.rejected += 1
+            self.connection_reset()
+            self.error = 'UPLINK LIMIT - CHECK ATC'
+            self.link.wake()
+            return False
         body=p.body.strip().upper()
         text = ' '.join(body.replace('@_@', ' ').replace('@', ' ').split())
         kusa = self.live_sim and peer == 'KUSA'
         notice = text.rstrip('.')
-        if self.state=='LOGON RELAYED':
-            if p.mrn is None or p.mrn != self.logon_id or p.ra not in ('N', 'NE'):
+        if self.state == 'LOGON RELAYED':
+            if not self._receive_logon_reply(p, notice, kusa):
                 return False
-            # Correlation determines where the message is reviewed. Only a known
-            # outcome can change the session or end its reply timer.
-            self.record('RX', p.body, status='INFO', response_required=False)
-            accepted = notice == 'LOGON ACCEPTED'
-            denied = notice in LOGON_DENIALS or (kusa and notice == KUSA_OUTSIDE_COVERAGE)
-            if accepted or denied:
-                self.manual_logon_deadline = None
-                self.active = accepted
-                self.logon_reply_id = p.min
-                self.state = 'LOGON ACCEPTED' if accepted else 'LOGON REJECTED'
-                if self.handoff_pending and self.handoff.phase == 'AWAITING REPLY':
-                    self.handoff.outcome = 'TRANSFER COMPLETE' if accepted else 'TRANSFER REJECTED'
         elif self.live_sim and text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY')):
             status = self._observe_handoff(p, handoff_destination(p.body))
             self.record('RX', self._display_text(p), status=status, response_required=False)
@@ -537,20 +565,43 @@ class LiveATC(ATCLog):
                         self._stop_handoff('TRANSFER UNAVAILABLE')
                 status = 'OPEN' if supported else ('INFO' if informational else 'UNSUPPORTED')
                 m = self.record('RX', self._display_text(p), status=status, response_required=supported)
-                self.refs[m.ident] = p
                 if final_answer:
                     self.request_answers[p.mrn] = m
                 if supported:
+                    self.refs[m.ident] = p
                     self.dialogues[p.min] = m
-        self.seen[p.min]=p; self.link.wake(); return True
+        if self.live_sim and p.mrn is None:
+            self._unreferenced_count += 1
+        self.seen[p.min] = SeenUplink(fingerprint, p.mrn, bool(
+            self.live_sim and text.startswith('HANDOVER') and handoff_destination(p.body)))
+        self.log_changed()
+        self.link.wake()
+        return True
+
+    def _receive_logon_reply(self, p, notice, kusa):
+        if p.mrn is None or p.mrn != self.logon_id or p.ra not in ('N', 'NE'):
+            return False
+        # Correlation determines where the message is reviewed. Only a known
+        # outcome can change the session or end its reply timer.
+        self.record('RX', p.body, status='INFO', response_required=False)
+        accepted = notice == 'LOGON ACCEPTED'
+        denied = notice in LOGON_DENIALS or (kusa and notice == KUSA_OUTSIDE_COVERAGE)
+        if accepted or denied:
+            self.manual_logon_deadline = None
+            self.active = accepted
+            self.logon_reply_id = p.min
+            self.state = 'LOGON ACCEPTED' if accepted else 'LOGON REJECTED'
+            if self.handoff_pending and self.handoff.phase == 'AWAITING REPLY':
+                self.handoff.outcome = 'TRANSFER COMPLETE' if accepted else 'TRANSFER REJECTED'
+        return True
 
     def _request_conflict(self, reference, packet):
         self.requests[reference].status = 'CONFLICT'
         original = self.request_answers.get(reference)
         if original and original.status != 'RELAYED':
             original.status = 'CONFLICT'
-        message = self.record('RX', self._display_text(packet), status='CONFLICT', response_required=False)
-        self.refs[message.ident] = packet
+        self.record('RX', self._display_text(packet), status='CONFLICT', response_required=False)
+        self.log_changed()
         self.connection_reset()
         self.error = 'CONFLICT - CHECK ATC'
         self.link.wake()
@@ -564,13 +615,55 @@ class LiveATC(ATCLog):
     def unread(self):
         return super().unread + [msg for msg in self.archive if msg.unread]
 
+    @property
+    def last_uplink_min(self):
+        return next(reversed(self.seen), None)
+
     def mark_read(self, msg):
-        if any(msg is item for item in self.archive):
-            msg.unread = False
+        if not msg.unread:
+            return
+        if msg.session != self.session_id:
+            if any(msg is item for item in self.archive):
+                msg.unread = False
+                self.log_changed()
             return
         super().mark_read(msg)
-        if msg.session == self.session_id and not msg.unread and msg.status == 'OPEN':
-            msg.status = 'REVIEWED'
+        if not msg.unread:
+            if msg.status == 'OPEN':
+                msg.status = 'REVIEWED'
+            self.log_changed()
+
+    def log_changed(self):
+        if len(self.archive) + len(self.messages) <= REVIEWED_HISTORY:
+            return
+        self._log_changes += 1
+        if self._log_changes >= PRUNE_INTERVAL:
+            self.prune_reviewed_log()
+
+    def prune_reviewed_log(self):
+        self._log_changes = 0
+        if len(self.archive) + len(self.messages) <= REVIEWED_HISTORY:
+            return
+
+        def reviewed(message):
+            return (not message.unread and message.status not in REQUEST_PENDING | {'QUEUED'}
+                    and not (message.response_required and message.status in ACTIONABLE_STATES)
+                    and not (message.session == self.session_id and message.status == 'CONFLICT'))
+
+        eligible = [message.ident for group in (self.archive, self.messages) for message in group
+                    if reviewed(message)]
+        if len(eligible) <= REVIEWED_HISTORY:
+            return
+        discarded = set(eligible[:-REVIEWED_HISTORY])
+        self.archive[:] = [message for message in self.archive if message.ident not in discarded]
+        self.messages[:] = [message for message in self.messages if message.ident not in discarded]
+        self.dialogues = {minimum: message for minimum, message in self.dialogues.items()
+                          if message.ident not in discarded}
+        for ident in discarded:
+            self.refs.pop(ident, None)
+        retained_sessions = {message.session for message in self.archive} | {self.session_id}
+        self.session_stations = {session: station for session, station in self.session_stations.items()
+                                 if session in retained_sessions}
 
     def response_choices(self, msg):
         if not msg or msg.session != self.session_id:
@@ -613,7 +706,7 @@ class LiveATC(ATCLog):
             if ok and request and request.status == 'REPLY OPEN' and response != 'STANDBY':
                 request.status = 'ANSWERED'
             outgoing.status = status
-            self.refs[outgoing.ident] = packet
+            self.log_changed()
 
         def still_queued():
             return (self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
@@ -650,7 +743,7 @@ class LiveATC(ATCLog):
             return False
         if self.live_sim:
             self.invalidate_pending()
-        self.close_log()
+        self.close_log(clear_unread=False)
         for msg in self.dialogues.values():
             if msg.status in ('RELAYED', 'REVIEWED'):
                 msg.status = 'CLOSED'

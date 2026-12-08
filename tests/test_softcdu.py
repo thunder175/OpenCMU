@@ -513,5 +513,33 @@ with patch.object(desktop, 'Emulator', Smoke):
     print('EXTRACTED ARCHIVE DESKTOP GUI PASS')
 
 
+def exercise_frame_updates():
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    with tempfile.TemporaryDirectory() as folder:
+        root = tk.Tk()
+        app = Emulator(root, loop, Path(folder))
+        try:
+            app.mode(2)
+            first = tuple(app.canvas.find_all())
+            app.draw()
+            assert tuple(app.canvas.find_all()) == first
+            app.key(42)
+            scratch = app.glyphs[13 * 24]
+            assert app.canvas.itemcget(scratch, 'text') == 'A'
+            assert app.canvas.itemcget(scratch, 'state') != 'hidden'
+            app.key(71)
+            assert app.canvas.itemcget(scratch, 'state') == 'hidden'
+            app.key(43)
+            assert app.glyphs[13 * 24] == scratch
+            assert app.canvas.itemcget(scratch, 'text') == 'B'
+            app.menu()
+            assert app.canvas.itemcget(scratch, 'state') == 'hidden'
+        finally:
+            app.close()
+            loop.close()
+    print('INCREMENTAL FRAME UPDATE GUI PASS')
+
+
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates()

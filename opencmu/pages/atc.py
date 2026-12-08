@@ -528,9 +528,10 @@ class ATCPages:
             if live_sim:
                 f.pair(6, 'ATS UNIT', svc.station)
             elif validation:
-                packet = svc.refs[self.selected.ident]
+                packet = svc.refs.get(self.selected.ident)
                 f.pair(6, 'PEER', svc.peer)
-                f.pair(8, 'UPLINK MIN', str(packet.min))
+                if packet is not None:
+                    f.pair(8, 'UPLINK MIN', str(packet.min))
             if not external or self.valid_response_confirmation():
                 self.response_rendered = True
                 f.pair(10,'','SEND>')

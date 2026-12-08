@@ -21,6 +21,13 @@ from .startup import CONFIG, LAB, LIVE, PREVIEW, Launch, choose_startup
 from ..services.live_atc import LiveATC
 
 
+CDU_COLORS = {
+    'g': '#68df86', 'a': '#ffbf62', 'w': '#e7ede7', 'r': '#f76d67',
+    'c': '#72d6e5', 'm': '#e3a0ed', 'y': '#efdc73', 'o': '#75a7e5',
+    'e': '#929b95', 'k': '#c5b98e',
+}
+
+
 def blocked_exchange(*args, **kwargs):
     raise RuntimeError('Network disabled in desktop emulator')
 
@@ -49,6 +56,10 @@ class Emulator:
         self.native_page = 'MENU'
         self.native_frame = synthetic_menu()
         self.overlay = None
+        self.frame = None
+        self.cells = []
+        self.glyphs = {}
+        self.msg_lit = None
         if self.lab and self.lab.link is not None:
             self.link = self.lab.link
         elif live:
@@ -230,7 +241,6 @@ class Emulator:
             if char==value: self.key(code); return 'break'
 
     def draw(self):
-        self.canvas.delete('all')
         if self.integrated_preview and self.cdu.mode==0:
             if self.native_page=='MENU':
                 self.overlay=enhance(self.native_frame)
@@ -243,13 +253,29 @@ class Emulator:
                 raw=f.encode()
         else:
             raw=self.session.render()
-        cells=json.loads(raw)['Data']
-        colors={'g':'#68df86','a':'#ffbf62','w':'#e7ede7','r':'#f76d67','c':'#72d6e5','m':'#e3a0ed','y':'#efdc73','o':'#75a7e5','e':'#929b95','k':'#c5b98e'}
-        for i,cell in enumerate(cells):
-            if cell:
-                c,color,size=cell[:3]
-                self.canvas.create_text(8+(i%24+.5)*self.cw,6+(i//24+.5)*self.rh,text=c,fill=colors.get(color,colors['g']),font=self.small if size else self.large)
-        self.msg.configure(fg='#ffc45b' if self.session.msg else '#73776a')
+        if raw != self.frame:
+            cells = json.loads(raw)['Data']
+            for i, cell in enumerate(cells):
+                if i < len(self.cells) and cell == self.cells[i]:
+                    continue
+                glyph = self.glyphs.get(i)
+                if not cell:
+                    if glyph is not None:
+                        self.canvas.itemconfigure(glyph, state='hidden')
+                    continue
+                char, color, size = cell[:3]
+                style = dict(text=char, fill=CDU_COLORS.get(color, CDU_COLORS['g']),
+                             font=self.small if size else self.large)
+                if glyph is None:
+                    self.glyphs[i] = self.canvas.create_text(
+                        8 + (i % 24 + .5) * self.cw, 6 + (i // 24 + .5) * self.rh, **style)
+                else:
+                    self.canvas.itemconfigure(glyph, state='normal', **style)
+            self.frame, self.cells = raw, cells
+        lit = self.session.msg
+        if lit != self.msg_lit:
+            self.msg.configure(fg='#ffc45b' if lit else '#73776a')
+            self.msg_lit = lit
         self.dirty=False
 
     def tick(self):

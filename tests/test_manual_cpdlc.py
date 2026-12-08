@@ -128,7 +128,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.packet('NATX', 'LATE OLD STATION', min=13)
         self.assertEqual(self.link.dispatcher.held[-1]['peer'], 'NATX')
         self.assertIn(msg, self.atc.archive)
-        self.assertFalse(msg.unread)
+        self.assertTrue(msg.unread)
         await self.end()
         self.assertTrue(self.atc.connect('NATX', 'TEST1'))
         await self.drain()

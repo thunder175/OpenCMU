@@ -25,11 +25,12 @@ class ATCLog:
         if save: self.save()
         return m
 
-    def close_log(self):
+    def close_log(self, *, clear_unread=True):
         self.active = False
         for m in self.messages:
             if m.status in ('OPEN','STANDBY','PENDING'): m.status='CLOSED'
-            m.unread=False
+            if clear_unread:
+                m.unread = False
         self._request_draft = None
         self.save()
 
