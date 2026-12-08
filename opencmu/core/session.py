@@ -8,6 +8,7 @@ from ..pages.system import SYSTEM_MENU
 from ..pages.telemetry import TELEMETRY
 from ..services.telemetry.model import NullTelemetry
 from ..services.oooi import Detector
+from ..services.flight_store import FlightStore
 from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
 from ..services.weather.datis import AtisInfo
@@ -19,16 +20,22 @@ from ..services.weather.manager import Weather
 from ..services.weather.models import Settings, utcnow
 
 class Session:
-    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,weather_fixture=None,external_weather=None,hardware_status=None,telemetry=None,telemetry_factory=None,**options):
+    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,weather_fixture=None,external_weather=None,hardware_status=None,telemetry=None,telemetry_factory=None,record_root=None,lifecycle=None,**options):
         self.link = link if link is not None else Link(wake,**options)
         root = profile_root or getattr(self.link, "root", None)
         self.settings = read_settings(root) if root is not None else {}
-        self.lifecycle = Detector(wake)
+        self.flight_store = FlightStore(record_root, self.oooi_changed) if record_root is not None else None
+        self.lifecycle_observers = [self.oooi_changed]
+        self.lifecycle = lifecycle if lifecycle is not None else Detector(
+            self.notify_lifecycle, on_record=self.flight_store.update if self.flight_store else None)
+        if self.flight_store:
+            self.lifecycle.recover(self.flight_store.record)
+        self.wake = wake
         if telemetry_factory is not None and telemetry is None:
             def telemetry_changed():
                 provider = getattr(self, 'telemetry', None)
                 if provider is not None:
-                    self.lifecycle.observe(provider.snapshot(), getattr(provider, 'landing_window', None))
+                    self.observe_telemetry()
                 cdu = getattr(self, 'cdu', None)
                 if cdu is not None and cdu.screen == TELEMETRY and cdu.config.diagnostic_mode:
                     wake()
@@ -52,6 +59,23 @@ class Session:
                                         choices=provider_choices(weather_settings) if external else None, diagnostics=trace)
         self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, hardware_status=hardware_status, telemetry=self.telemetry, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
+
+    def notify_lifecycle(self):
+        for observer in self.lifecycle_observers:
+            observer()
+
+    def oooi_changed(self):
+        cdu = getattr(self, 'cdu', None)
+        if cdu is not None and cdu.screen == 'FLIGHT LOG':
+            self.wake()
+
+    def observe_telemetry(self):
+        provider = self.telemetry
+        self.lifecycle.observe(provider.snapshot(), getattr(provider, 'landing_window', None))
+
+    async def close(self):
+        if self.flight_store:
+            await self.flight_store.close()
 
     def key(self,code):
         self.cdu.key(code)

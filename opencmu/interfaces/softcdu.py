@@ -97,6 +97,7 @@ class Emulator:
                                atc_service=service, structured_requests=not live, telemetry=telemetry,
                                telemetry_factory=native_factory,
                                profile_root=profile_root or path, external_weather=live,
+                               record_root=(profile_root or path) if live else None,
                                weather_fixture=self.lab.weather_fixture if self.lab else None, **options)
         if self.lab:
             self.lab.bind(self.session)
@@ -201,6 +202,7 @@ class Emulator:
     def telemetry_scenario(self, scenario):
         if self.lab and not self.live:
             self.lab.telemetry.choose(scenario)
+            self.session.observe_telemetry()
             self.session.config()
             self.session.key(5)
             self.cdu.go(TELEMETRY)
@@ -316,6 +318,7 @@ class Emulator:
         for task in tasks:
             task.cancel()
         self.loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+        self.loop.run_until_complete(self.session.close())
         self.root.destroy()
 
 

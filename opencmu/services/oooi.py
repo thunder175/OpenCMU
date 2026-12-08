@@ -16,6 +16,7 @@ class Phase(StrEnum):
     AIRBORNE = 'AIRBORNE'
     TAXI_IN = 'LANDED / TAXI IN'
     AT_GATE = 'IN CAPTURED'
+    CLOSED = 'LEG CLOSED INCOMPLETE'
     COMPLETE = 'FLIGHT COMPLETE'
 
 
@@ -54,7 +55,9 @@ class FlightRecord:
 
     @property
     def phase(self):
-        return Phase.COMPLETE if self.complete else PHASES[len(self.events)]
+        if self.complete:
+            return Phase.COMPLETE if 'IN' in self.events else Phase.CLOSED
+        return PHASES[len(self.events)]
 
     def elapsed(self, first, last):
         if first in self.events and last in self.events:
@@ -68,9 +71,14 @@ class FlightRecord:
 
 
 class Lifecycle:
-    def __init__(self, changed=None):
+    def __init__(self, changed=None, *, on_record=None):
         self.record = None
         self.changed = changed or (lambda: None)
+        self.on_record = on_record or (lambda record: None)
+
+    def record_changed(self):
+        self.on_record(self.record)
+        self.changed()
 
     @property
     def phase(self):
@@ -84,7 +92,7 @@ class Lifecycle:
         if not all(re.fullmatch(r'[A-Z0-9]{4}', airport or '') for airport in (origin, destination)):
             raise ValueError('ENTER ORIGIN AND DEST')
         self.record = FlightRecord(uuid4().hex, flight, origin, destination)
-        self.changed()
+        self.record_changed()
 
     def capture(self, name, event, *, correction=False):
         record = self.record
@@ -101,13 +109,19 @@ class Lifecycle:
         if (previous and event.at < previous.at) or (following and event.at > following.at):
             raise ValueError('TIME OUT OF SEQUENCE')
         record.events[name] = event
-        self.changed()
+        self.record_changed()
 
     def finish(self):
         if self.phase != Phase.AT_GATE:
             raise ValueError('IN NOT CAPTURED')
         self.record.complete = True
-        self.changed()
+        self.record_changed()
+
+    def close_incomplete(self):
+        if not self.record or self.record.complete or self.phase == Phase.AT_GATE:
+            raise ValueError('NO INCOMPLETE LEG')
+        self.record.complete = True
+        self.record_changed()
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,8 +151,8 @@ IN_SECONDS = 5
 
 class Detector(Lifecycle):
     """Consumes publications from the existing telemetry provider."""
-    def __init__(self, changed=None, *, rules=None):
-        super().__init__(changed)
+    def __init__(self, changed=None, *, rules=None, on_record=None):
+        super().__init__(changed, on_record=on_record)
         self.rules = rules or Rules()
         self.context = None
         self.last = None
@@ -171,7 +185,7 @@ class Detector(Lifecycle):
         self._status('WAITING FOR TELEMETRY')
 
     def resume(self, snapshot):
-        if not self.record or self.phase in (Phase.AT_GATE, Phase.COMPLETE):
+        if not self.record or self.record.complete or self.phase == Phase.AT_GATE:
             raise ValueError('NO ACTIVE LEG')
         if not self.suspended:
             raise ValueError('REVIEW AUTO STATUS')
@@ -207,7 +221,7 @@ class Detector(Lifecycle):
         self._status('IN CAPTURED' if name == 'IN' else 'AUTO ARMED')
 
     def observe(self, snapshot, landing_window=None):
-        if self.phase in (Phase.IDLE, Phase.AT_GATE, Phase.COMPLETE):
+        if not self.record or self.record.complete or self.phase == Phase.AT_GATE:
             return
         if not self.valid(snapshot):
             self.new_segment()
@@ -224,7 +238,7 @@ class Detector(Lifecycle):
             return
         if not self.record.aircraft:
             self.record.aircraft = aircraft
-            self.changed()
+            self.record_changed()
         self.context = context
         now = snapshot.sampled_at
         if self.last is not None and now <= self.last:
@@ -317,7 +331,67 @@ class Detector(Lifecycle):
             self._status('LANDING NOT OBSERVED')
 
     def touchdown(self, event, landing_window):
-        return event
+        window = landing_window() if landing_window else None
+        if (window is None or window.generation != self.context[1] or window.first_contact_at is None
+                or not 0 <= self.last - window.first_contact_at <= 1):
+            return event
+        samples, contact_at = window.observations, window.first_contact_at
+        contact = next((item for item in samples if item.received_at == contact_at
+                        and item.updated('on_ground') and item.reading('on_ground').value is True), None)
+        if contact is None:
+            return event
+        raw = contact.reading('utc_seconds').value
+        at = event.at if raw is None else raw + DAY * round((event.at - raw) / DAY)
+        if not self.record.events['OFF'].at <= at <= event.at:
+            at = event.at
+        descent = next((item.reading('raw_vertical_speed_fpm').value for item in reversed(samples)
+                        if 0 < contact_at - item.received_at <= 1
+                        and item.updated('raw_vertical_speed_fpm')
+                        and item.reading('raw_vertical_speed_fpm').value is not None), None)
+        loads = (item.reading('normal_g').value for item in samples if item.received_at >= contact_at
+                 and item.updated('normal_g') and item.reading('normal_g').value is not None)
+        landing = {'descent_fpm': descent, 'observed_peak_g': max(loads, default=None)}
+        lat, lon = contact.reading('latitude_deg').value, contact.reading('longitude_deg').value
+        position = (lat, lon) if lat is not None and lon is not None else event.position
+        fuel = contact.reading('fuel_kg').value
+        return replace(event, at=at, fuel_kg=event.fuel_kg if fuel is None else fuel,
+                       position=position, landing=landing)
+
+    def recover(self, record):
+        self.record = record
+        if record is not None:
+            self.suspended = not record.complete and 'IN' not in record.events
+            if self.suspended:
+                self.status = 'RESUME REQUIRED'
+
+    def manual(self, name, text):
+        if not self.record or name not in EVENTS:
+            raise ValueError('NO ACTIVE EVENT')
+        match = re.fullmatch(r'([01][0-9]|2[0-3])([0-5][0-9])([0-5][0-9])?Z?', text)
+        if not match:
+            raise ValueError('ENTER HHMM[SS]Z')
+        hour, minute, second = (int(unit or 0) for unit in match.groups())
+        raw = hour * 3600 + minute * 60 + second
+        existing = self.record.events
+        prior = next((existing[key] for key in reversed(EVENTS[:EVENTS.index(name)]) if key in existing), None)
+        correction = name in existing
+        if correction:
+            anchor = existing[name].at
+            at = raw + DAY * round((anchor - raw) / DAY)
+        elif prior is not None:
+            at = raw + DAY * (prior.at // DAY)
+            if at < prior.at:
+                # Only a near-midnight backward clock denotes next day.
+                if prior.at - at < DAY / 2:
+                    raise ValueError('TIME OUT OF SEQUENCE')
+                at += DAY
+        else:
+            at = raw if self.utc is None else raw + DAY * round((self.utc - raw) / DAY)
+        self.capture(name, Event(at, self.utc if self.utc is not None and self.utc >= at else None,
+                                 'CORR' if correction else 'MAN', 'CDU'), correction=correction)
+        self.new_segment()
+        if not self.suspended:
+            self._status('MANUAL ENTRY RECORDED')
 
     def _in(self, snapshot, speed):
         if not self.ground:
@@ -326,7 +400,7 @@ class Detector(Lifecycle):
             if self.last - self.air_again >= AIR_AGAIN_SECONDS:
                 self.record.events.pop('ON')
                 self.air_again = None
-                self.changed()
+                self.record_changed()
                 self._status('WAITING FOR LANDING')
             return
         self.air_again = None

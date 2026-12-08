@@ -49,3 +49,27 @@ discontinuous clock requires explicit recovery of the matching aircraft.
 The parking baseline prevents OUT from being invented on an already moving
 aircraft. The detector unwraps nearby simulator UTC around midnight and uses
 receipt-time dwell so accelerated simulator time does not skip confirmation.
+
+## Review and recovery
+
+The operating profile stores one bounded `current_flight.json` in the private
+OpenCMU data directory. Only the owning runtime can replace it. Captain and
+first-officer displays in one hardware runtime share that record. A second
+runtime using the same profile can capture locally in memory and indicates that
+the file is in use. Keep the appropriate runtime active for persistent capture.
+Development Lab uses an in-memory record.
+
+Only significant record mutations queue a coalesced atomic replacement. After
+a restart, an unfinished leg requires deliberate resume with the matching
+aircraft. A changed or unmatched context can be reviewed or closed incomplete.
+Manual entry accepts `HHMM[SS]Z` in event order. Corrections retain the event
+slot with corrected provenance and omit fuel and position whose association
+with the original timestamp can no longer be established. The simulator clock
+has no date. Closely spaced midnight crossings are unwrapped, and discontinuous
+or ambiguous timelines may require manual recovery.
+
+Fuel and position come from the event sample when valid. The optional existing
+landing window may refine the touchdown time, fuel and position and provide a
+recent pre-contact descent observation and observed peak normal load. The
+window is consumed only at contact. This summary depends on available fresh
+native evidence and includes no grade or estimated landing performance.

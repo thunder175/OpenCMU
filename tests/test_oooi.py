@@ -193,3 +193,72 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(normalize(dict(engine_count=2, engine_running=[0, 1, -9, -9]))['engine_running'],
                          (False, True))
         self.assertIsNone(normalize(dict(beacon_on=6))['beacon_on'])
+
+
+class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_atomic_record_and_exclusive_recovery(self):
+        from tempfile import TemporaryDirectory
+
+        from opencmu.services.flight_store import FlightStore
+
+        with TemporaryDirectory() as root:
+            store = FlightStore(root)
+            flight = Detector(on_record=store.update)
+            flight.start('SIM123', 'KSEA', 'KPDX')
+            flight.manual('OUT', '235940Z')
+            flight.manual('OFF', '000010Z')
+            flight.record.reports['OFF'] = 'SENDING'
+            flight.record_changed()
+            self.assertTrue(await store.flush())
+            self.assertEqual(store.write_count, 1)
+            self.assertEqual(FlightStore(root).status, 'RECORD IN USE')
+            await store.close()
+            recovered = FlightStore(root)
+            resumed = Detector()
+            resumed.recover(recovered.record)
+            self.assertTrue(resumed.suspended)
+            self.assertEqual(resumed.record.reports['OFF'], 'UNCERTAIN')
+            self.assertEqual(resumed.record.elapsed('OUT', 'OFF'), 30)
+            resumed.manual('OUT', '235930Z')
+            self.assertEqual(resumed.record.events['OUT'].method, 'CORR')
+            resumed.close_incomplete()
+            resumed.start('SIM456', 'KPDX', 'KSEA')
+            self.assertFalse(resumed.suspended)
+            await recovered.close()
+
+    async def test_recovery_rejects_another_aircraft(self):
+        flight = Detector()
+        flight.start('SIM123', 'KSEA', 'KPDX')
+        flight.record.aircraft = 'Aircraft/Original.acf'
+        flight.recover(flight.record)
+        store = TelemetryStore('SIM', 'NATIVE', 'NATIVE', clock=lambda: 1)
+        store.publish(dict(aircraft_id='Aircraft/Other.acf', paused=False, replay=False,
+                           on_ground=True, ground_speed_kt=0, utc_seconds=0), FIELDS, 1)
+        with self.assertRaisesRegex(ValueError, 'AIRCRAFT MISMATCH'):
+            flight.resume(store.snapshot())
+
+    async def test_landing_observations_refine_contact_without_extra_subscription(self):
+        from opencmu.services.telemetry.landing import FIELD_INDEX, Observation, Window
+        from opencmu.services.telemetry.model import Quality, Reading
+
+        flight = Detector()
+        flight.start('SIM123', 'KSEA', 'KPDX')
+        flight.manual('OUT', '115000')
+        flight.manual('OFF', '115500')
+        flight.context = ('NATIVE', 1)
+        flight.last = 5
+
+        def observation(at, **values):
+            readings = [Reading(Quality.MISSING)] * len(FIELD_INDEX)
+            for name, value in values.items():
+                readings[FIELD_INDEX[name]] = Reading(Quality.VALID, value)
+            return Observation(at, tuple(readings), sum(1 << FIELD_INDEX[key] for key in values))
+
+        window = Window(1, 4.5, (observation(4.2, raw_vertical_speed_fpm=-335),
+                                  observation(4.5, on_ground=True, utc_seconds=43199, normal_g=1.2),
+                                  observation(4.8, normal_g=1.3)))
+        event = Event(43200, None, 'AUTO', 'NATIVE')
+        self.assertEqual(flight.touchdown(event, None), event)
+        landed = flight.touchdown(event, lambda: window)
+        self.assertEqual(landed.at, 43199)
+        self.assertEqual(landed.landing, {'descent_fpm': -335, 'observed_peak_g': 1.3})
