@@ -12,19 +12,11 @@ LAB = 'Development Lab'
 LIVE = 'Live Simulation'
 PREVIEW = 'Integrated Preview'
 CONFIG = 'Configuration'
-LIVE_CPDLC = 'Live CPDLC'
 MODES = {
     LAB: 'Offline flight, airline and ATC fixtures with desktop scenario controls.',
     LIVE: 'Use Hoppie and configured flight services after explicit confirmation.',
     PREVIEW: 'Offline synthetic native MENU with shared ACARS, ATC and CONFIG.',
     CONFIG: 'Edit the shared CDU settings offline and return here when finished.',
-}
-LIVE_ATC = {
-    'Local ATC': 'Live ACARS with local simulator ATC.',
-    LIVE_CPDLC: 'Select an authorized simulation station. Uplink review only.',
-    'Controlled peer': 'One explicitly authorized test peer for this launch.',
-    'KUSA probe': 'Experimental logon and message review. Responses are disabled.',
-    'Response validation': 'Uses the private consenting-peer allowlist. Experimental.',
 }
 
 
@@ -33,7 +25,6 @@ class Launch:
     mode: str = LAB
     transport: str = TRANSPORTS[0]
     airline: str = AIRLINES[0]
-    live_atc: str = 'Local ATC'
     persist_atc: bool = False
 
 
@@ -77,7 +68,6 @@ class StartupSelector:
         self.mode = tk.StringVar(self.window, value=LAB)
         self.transport = tk.StringVar(self.window, value=saved.transport)
         self.airline = tk.StringVar(self.window, value=saved.airline)
-        self.live_atc = tk.StringVar(self.window, value='Local ATC')
         main = ttk.Frame(self.window, padding=18)
         main.pack(fill='both', expand=True)
         ttk.Label(main, text='OpenCMU', font=('TkDefaultFont', 18, 'bold')).pack(anchor='w')
@@ -85,21 +75,16 @@ class StartupSelector:
             ttk.Radiobutton(main, text=mode, value=mode, variable=self.mode, command=self.refresh).pack(anchor='w', pady=(8, 0))
             ttk.Label(main, text=description, padding=(19, 0, 0, 0)).pack(anchor='w')
         self.advanced = ttk.LabelFrame(main, text='Advanced options', padding=8)
-        self.advanced_widgets = []
         for row, (label, var, choices) in enumerate((
                 ('Offline ATC transport', self.transport, TRANSPORTS),
-                ('Offline airline data', self.airline, AIRLINES),
-                ('Live ATC profile', self.live_atc, tuple(LIVE_ATC)))):
+                ('Offline airline data', self.airline, AIRLINES))):
             ttk.Label(self.advanced, text=label).grid(row=row, column=0, sticky='w', padx=(0, 8), pady=2)
             widget = ttk.Combobox(self.advanced, values=choices, textvariable=var, state='readonly', width=26)
             widget.grid(row=row, column=1, sticky='ew', pady=2)
-            widget.bind('<<ComboboxSelected>>', lambda _: self.refresh())
-            self.advanced_widgets.append(widget)
-        self.live_hint = ttk.Label(self.advanced, wraplength=400)
-        self.live_hint.grid(row=3, column=0, columnspan=2, sticky='w', pady=4)
         self.show_advanced = tk.BooleanVar(self.window)
-        ttk.Checkbutton(main, text='Advanced options', variable=self.show_advanced,
-                        command=self.refresh).pack(anchor='w', pady=(10, 0))
+        self.advanced_toggle = ttk.Checkbutton(
+            main, text='Advanced options', variable=self.show_advanced, command=self.refresh)
+        self.advanced_toggle.pack(anchor='w', pady=(10, 0))
         self.buttons = ttk.Frame(main)
         self.buttons.pack(fill='x', pady=(10, 0))
         ttk.Button(self.buttons, text='Exit', command=self.window.destroy).pack(side='right')
@@ -107,20 +92,16 @@ class StartupSelector:
         self.refresh()
 
     def refresh(self):
-        mode = self.mode.get()
-        if self.show_advanced.get():
+        enabled = self.mode.get() in (LAB, PREVIEW)
+        self.advanced_toggle.configure(state='normal' if enabled else 'disabled')
+        if enabled and self.show_advanced.get():
             self.advanced.pack(fill='x', pady=6, before=self.buttons)
         else:
             self.advanced.pack_forget()
-        for index, widget in enumerate(self.advanced_widgets):
-            enabled = mode == LIVE if index == 2 else mode in (LAB, PREVIEW)
-            widget.configure(state='readonly' if enabled else 'disabled')
-        self.live_hint.configure(text=LIVE_ATC[self.live_atc.get()] if mode == LIVE else '')
 
     def start(self):
         mode = self.mode.get()
-        self.result = Launch(mode, self.transport.get(), self.airline.get(),
-                             self.live_atc.get() if mode == LIVE else 'Local ATC')
+        self.result = Launch(mode, self.transport.get(), self.airline.get())
         if mode in (LAB, PREVIEW):
             save_preferences(self.settings_root, self.result)
         self.window.destroy()

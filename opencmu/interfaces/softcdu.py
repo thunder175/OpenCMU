@@ -8,7 +8,7 @@ from tkinter import font, simpledialog, messagebox
 import webbrowser
 from pathlib import Path
 from ..core.keys import CHARS
-from ..core.configuration import ROOT, read_settings, resolve_credential
+from ..core.configuration import ROOT, resolve_credential
 from ..core.session import Session
 from ..services.hoppie import Link
 from .. import __version__
@@ -17,8 +17,8 @@ from ..display.renderer import Frame
 from ..pages.system import SYSTEM_MENU
 from .development import ACTIONS, DevelopmentLab, disabled_flight, fixture_airline, fixture_flight
 from ..services.weather.fixtures import SCENARIOS as WEATHER_SCENARIOS
-from .startup import CONFIG, LAB, LIVE, LIVE_CPDLC, PREVIEW, Launch, choose_startup
-from ..services.live_atc import LiveATC, MANUAL_PROFILES
+from .startup import CONFIG, LAB, LIVE, PREVIEW, Launch, choose_startup
+from ..services.live_atc import LiveATC
 
 
 def blocked_exchange(*args, **kwargs):
@@ -33,13 +33,12 @@ class DemoLink(Link):
 
 
 class Emulator:
-    def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, trial_peer=None, kusa_trial=False, manual_cpdlc=False, response_config=None, profile_root=None,
+    def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, trial_peer=None, response_config=None, profile_root=None,
                  development=None, dev_airline=None, configuration_only=False, restart=None):
         if (mock_atc or protocol_lab) and (live or atc_history) or (mock_atc and protocol_lab): raise ValueError('Mock ATC is offline and temporary only')
-        if trial_peer and (not live or mock_atc or protocol_lab or atc_history or integrated_preview): raise ValueError('Live trial requires separate live SoftCDU session')
-        if kusa_trial and trial_peer!='KUSA': raise ValueError('KUSA trial requires KUSA peer')
-        if (manual_cpdlc or response_config is not None) and (not live or trial_peer or mock_atc or protocol_lab or atc_history or integrated_preview):
-            raise ValueError('Experimental CPDLC requires a separate live SoftCDU session')
+        if (trial_peer or response_config is not None) and (
+                exchange is None or not live or mock_atc or protocol_lab or atc_history or integrated_preview):
+            raise ValueError('A protocol fixture requires an injected exchange')
         if live and (development or configuration_only):
             raise ValueError('Offline modes cannot use a live exchange')
         self.root, self.loop = root, loop
@@ -68,11 +67,11 @@ class Emulator:
         if self.lab:
             service = self.lab.make_protocol_lab(self.link)
         elif response_config is not None:
-            service = LiveATC.from_config(self.link, response_config)
-        elif manual_cpdlc:
-            service = LiveATC(self.link, manual=True)
+            service = LiveATC.validation_fixture(self.link, response_config)
         elif trial_peer:
-            service = LiveATC(self.link, trial_peer, kusa_trial=kusa_trial)
+            service = LiveATC(self.link, trial_peer)
+        elif live:
+            service = LiveATC(self.link, live_sim=True)
         elif protocol_lab:
             service = ProtocolLabATC(other_records=self.link.receive, structured_requests=True)
         elif mock_atc:
@@ -93,10 +92,7 @@ class Emulator:
         if integrated_preview:
             self.session.select(0)
         self.task = loop.create_task(self.link.run())
-        profile = ('KUSA LOGON PROBE' if kusa_trial else
-                   'CPDLC RESPONSE VALIDATION' if response_config is not None else
-                   'LIVE CPDLC REVIEW' if manual_cpdlc else 'LIVE CPDLC TRIAL' if trial_peer else
-                   'LIVE HOPPIE / LOCAL ATC' if live else self.lab.transport if self.lab else
+        profile = ('LIVE SIMULATION' if live else self.lab.transport if self.lab else
                    'CPDLC LAB' if protocol_lab else 'MOCK ATC' if mock_atc else 'OFFLINE')
         self.profile = profile
         mode = 'LIVE' if live else 'OFFLINE CONFIG' if configuration_only else 'OFFLINE'
@@ -280,31 +276,6 @@ class Emulator:
         self.root.destroy()
 
 
-def choose_trial_peer(root, configured=None):
-    """Validate the controlled trial destination without silently closing."""
-    from ..services.hoppie import CALL
-    while True:
-        peer = simpledialog.askstring(
-            'Controlled CPDLC trial',
-            'Enter the unique Hoppie callsign of a cooperating test peer. Do not use KUSA or active ATC stations.',
-            parent=root, initialvalue=configured or '')
-        if peer is None:
-            return None
-        peer = peer.strip().upper()
-        if peer in ('KUSA', 'DEMO', 'SERVER'):
-            messagebox.showerror('Unavailable trial destination',
-                f'{peer} is not supported in this controlled-peer trial. Use a cooperating test endpoint, or Cancel to exit. No message has been sent.', parent=root)
-            continue
-        if not CALL.fullmatch(peer):
-            messagebox.showerror('Invalid test callsign',
-                'Enter 1–8 letters or digits, or Cancel to exit. No message has been sent.', parent=root)
-            continue
-        if messagebox.askokcancel('Confirm test peer',
-            f'Only proceed if {peer} is a test endpoint you control or whose operator has agreed to test. No unsolicited traffic to active controllers. Continue?', parent=root):
-            return peer
-        return None
-
-
 def parse_startup(argv=None):
     parser = argparse.ArgumentParser(description='OpenCMU SoftCDU (flight simulation only)')
     modes = parser.add_mutually_exclusive_group()
@@ -317,31 +288,15 @@ def parse_startup(argv=None):
     offline.add_argument('--mock-atc', action='store_true', help='Offline in-process ATC transport')
     offline.add_argument('--protocol-lab', action='store_true', help='Offline Hoppie-format lab')
     parser.add_argument('--persist-atc', action='store_true', help='Keep local test ATC history')
-    profiles = parser.add_mutually_exclusive_group()
-    profiles.add_argument('--live-cpdlc', dest='live_profile', action='store_const', const='Controlled peer')
-    profiles.add_argument('--kusa-trial', dest='live_profile', action='store_const', const='KUSA probe')
-    profiles.add_argument('--live-sim-cpdlc', '--manual-cpdlc', dest='live_profile',
-                          action='store_const', const=LIVE_CPDLC)
-    profiles.add_argument('--response-validation', dest='live_profile', action='store_const', const='Response validation')
-    profiles.add_argument('--local-atc', dest='live_profile', action='store_const', const='Local ATC')
     parser.add_argument('--settings-dir', type=Path, default=ROOT, help='OpenCMU private settings directory')
     args = parser.parse_args(argv)
-    config = read_settings(args.settings_dir)
-    experimental = config.get('experimental_atc', {})
-    if args.live_profile and not args.live:
-        parser.error('Live ATC profiles require explicit --live')
     if ((args.mock_atc or args.protocol_lab) and (args.live or args.configuration or args.persist_atc)
             or args.persist_atc and (args.live or args.configuration or args.development_lab)):
         parser.error('Test transports and persistent local history require compatible offline modes')
     transport = ('Mock ATC' if args.mock_atc else 'Protocol Lab' if args.protocol_lab or args.development_lab
                  else 'Local ATC')
     if args.live:
-        profile = args.live_profile
-        if not profile:
-            configured = (isinstance(experimental, dict) and experimental.get('profile') in MANUAL_PROFILES
-                          and 'peer' not in experimental)
-            profile = LIVE_CPDLC if configured else 'Local ATC'
-        return args.settings_dir, Launch(LIVE, live_atc=profile)
+        return args.settings_dir, Launch(LIVE)
     if args.configuration:
         return args.settings_dir, Launch(CONFIG)
     if args.preview_integrated:
@@ -351,39 +306,10 @@ def parse_startup(argv=None):
     return args.settings_dir, None
 
 
-def live_options(root, settings_root, selection):
+def live_options(root, settings_root):
     """Collect this launch's consent and secret without starting a connection."""
-    config = read_settings(settings_root).get('experimental_atc', {})
-    profile = selection.live_atc
-    options = {'live': True}
-    if profile == 'KUSA probe':
-        if not messagebox.askokcancel('KUSA simulation logon probe',
-            'Use your own simulated flight callsign with an authorized KUSA service. This is an experimental logon and review probe. Keep normal voice communications available.', parent=root):
-            return None
-        options.update(kusa_trial=True, trial_peer='KUSA')
-    elif profile == 'Controlled peer':
-        configured = config.get('peer') if isinstance(config, dict) and config.get('profile') == 'controlled-peer' else None
-        peer = choose_trial_peer(root, configured)
-        if peer is None:
-            return None
-        options['trial_peer'] = peer
-    elif profile == LIVE_CPDLC:
-        options['manual_cpdlc'] = True
-    elif profile == 'Response validation':
-        if not isinstance(config, dict) or config.get('profile') != 'response-validation':
-            messagebox.showerror('Validation profile unavailable',
-                                 'Configure the private consenting-peer response-validation profile first.', parent=root)
-            return None
-        # Validate without starting or dispatching anything.
-        from types import SimpleNamespace
-        try:
-            LiveATC.from_config(SimpleNamespace(mode='live'), config)
-        except ValueError as error:
-            messagebox.showerror('Validation profile unavailable', str(error), parent=root)
-            return None
-        options['response_config'] = config
     if not messagebox.askokcancel('Enable live simulation for this launch?',
-        'Use only authorized simulation services and your own test callsign. Close other SoftCDU or hardware runtimes using that callsign before connecting. No connection starts until you select CONNECT.', parent=root):
+        'Use your connected flight callsign and only services, stations and CPDLC exchanges your simulation network permits. Keep voice available and close other runtimes using that callsign. CONNECT starts the link.', parent=root):
         return None
     credential = resolve_credential(None, settings_root)
     if not credential:
@@ -391,8 +317,7 @@ def live_options(root, settings_root, selection):
                                             show='*', parent=root)
     if not credential or not credential.strip():
         return None
-    options['credential'] = credential
-    return options
+    return {'live': True, 'credential': credential}
 
 
 def run_desktop(settings_root, selection):
@@ -407,7 +332,7 @@ def run_desktop(settings_root, selection):
             return
         options = {}
         if selection.mode == LIVE:
-            options = live_options(root, settings_root, selection)
+            options = live_options(root, settings_root)
             if options is None:
                 root.destroy()
                 if not interactive:

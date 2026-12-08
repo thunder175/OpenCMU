@@ -31,7 +31,7 @@ class ResponseValidationTests(unittest.IsolatedAsyncioTestCase):
         self.peer = ResponseValidationPeer(FIRST, SECOND)
         self.link = Link(lambda: None, root=root, exchange=self.peer.exchange, credential='FAKE')
         self.link.active, self.link.status = 'PAC42', 'LINK READY'
-        self.atc = LiveATC.from_config(self.link)
+        self.atc = LiveATC.validation_fixture(self.link, CONFIG)
         self.session = Session(lambda: None, link=self.link, atc_service=self.atc)
         self.cdu = self.session.cdu
         self.cdu.fields['flight'] = self.link.active
@@ -76,7 +76,7 @@ class ResponseValidationTests(unittest.IsolatedAsyncioTestCase):
         for values in ({'peer_consent': 'true'}, {'peer_consent': False}, {'peers': []},
                        {'peers': [FIRST, 'KUSA']}, {'peers': ['NATX']}, {'peer': FIRST}):
             with self.subTest(values=values), self.assertRaises(ValueError):
-                LiveATC.from_config(self.link, CONFIG | values)
+                LiveATC.validation_fixture(self.link, CONFIG | values)
         self.assertFalse(self.atc.valid_station('OCMUT3'))
         self.assertFalse(self.atc.connect('KUSA', self.link.active))
         self.assertEqual(self.peer.outgoing, [])

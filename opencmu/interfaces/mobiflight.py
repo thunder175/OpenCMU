@@ -59,7 +59,7 @@ class DisplayState:
             try:
                 atc_service = LiveATC.from_config(self.link)
             except ValueError as exc:
-                LOG.warning("Experimental ATC disabled: %s", exc)
+                LOG.warning("Live Simulation CPDLC disabled: %s", exc)
         self.session = Session(
             self.changed.set, link=self.link, atc_service=atc_service,
             structured_requests=captain, atc_history=self.link.root / 'atc_history.json',
