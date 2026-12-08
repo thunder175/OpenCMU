@@ -531,7 +531,9 @@ def html_atlas(pages):
                         if cell else '<span> </span>' for cell in page.cells)
         meta = f'{page.reference} Fig. {page.figure} · ' if page.figure else ''
         controls = ' · '.join(page.controls) or 'No action shown in this state'
-        status = ('Unavailable' if any('NOT IMPLEMENTED' in line for line in text_rows(page.cells))
+        rows = text_rows(page.cells)
+        heading = rows[0].strip()
+        status = ('Unavailable' if any('NOT IMPLEMENTED' in line for line in rows)
                   else 'Experimental' if page.system == 'ATC' and (page.state.startswith('live simulation') or page.state in {
                       'validation', 'LOGON SENDING', 'LOGON RELAYED', 'LOGON ACCEPTED', 'LOGON REJECTED',
                       'UNAVAILABLE', 'RECOVERY REQUIRED', 'UNCERTAIN'}) else 'Implemented')
@@ -539,7 +541,7 @@ def html_atlas(pages):
         frame_id = f'{page.system.lower()}-{slug}-{index}'
         cards.append(
             f'<article id="{frame_id}" data-category="{escape(page.system)}" '
-            f'data-page="{escape(page.screen)}" data-state="{escape(page.state or "default")}">'
+            f'data-page="{escape(page.screen)}" data-heading="{escape(heading)}" data-state="{escape(page.state or "default")}">'
             f'<h2>{escape(page.system)} · {escape(page.screen)} '
             f'<a class="permalink" href="#{frame_id}" aria-label="Link to this frame">#</a></h2>'
             f'<p>{escape(page.state or "default")} · <strong>{status}</strong></p>'
@@ -566,7 +568,7 @@ function filter() {
     for (const card of cards) {
         card.hidden = (category.value && card.dataset.category !== category.value) ||
                        (state.value && card.dataset.state !== state.value) ||
-                       !card.dataset.page.toLowerCase().includes(query);
+                       ![card.dataset.page, card.dataset.heading].some(value => value.toLowerCase().includes(query));
         if (!card.hidden) shown++;
     }
     count.textContent = shown + ' / ' + cards.length + ' frames';

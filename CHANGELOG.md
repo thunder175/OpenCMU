@@ -7,6 +7,8 @@
 - Place ACT CTR and NEXT CTR at the Pegasus positions. Show UTC, direction, status and message previews in the ATC log.
 - Offer normal CDU actions only in eligible states. Show RESET for session recovery and keep a confirmed ATC RECOVERY path in CONFIG diagnostics.
 - Reuse SoftCDU canvas cells and retain recent reviewed history alongside unread entries and unresolved dialogues. Keep separate replay fingerprints and fail closed at replay capacity.
+- Keep transmission eligibility and stale-confirmation checks aligned with the shared worker while leaving message review available.
+- Add the local rotating communications journal and CDU diagnostics. Limit each file to 1 MiB, combined retention to 2 MiB and pending data to 64 KiB.
 - Update the deployment ZIP and searchable CDU atlas. Live interoperability and physical acceptance remain separate from offline verification.
 
 ## 0.8.8b alpha — automated simulated CPDLC handoff

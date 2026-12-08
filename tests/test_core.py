@@ -15,6 +15,10 @@ class Clock:
 
 class Fake:
     active='TEST123'; mode='demo'; status='DEMO ONLINE'; busy=False; error=''
+    @property
+    def transmission_context(self):
+        return ('fixture', self.active) if self.active and not self.busy else None
+
     def visible(self,call): return self.history
     def save(self): pass
     def __init__(self):

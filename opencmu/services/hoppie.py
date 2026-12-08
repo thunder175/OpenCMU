@@ -416,6 +416,7 @@ class Link:
                 action, args = 'poll', ()
                 self._action_number += 1
                 self.busy = True
+                self.wake()
             try:
                 await self.execute(action,args)
             except Exception as exc:

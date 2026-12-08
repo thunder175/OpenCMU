@@ -39,6 +39,12 @@ For the v0.8.9 presentation review and subsequent CDU work, prioritize reference
 
 Transport health, CPDLC recovery and hardware health remain distinct. A hardware bridge loss changes native routing and display eligibility. Only a network or dialogue event can invalidate a live CPDLC session. A successful poll restores transport, while old CPDLC dialogue actions require independent reconciliation. The live log can discard old reviewed and resolved entries while protocol replay and request correlation are retained within their safety limits. [Assessment and measurements](docs/V089_ASSESSMENT.md) · [Protocol evidence and limits](docs/HOPPIE_ICD.md)
 
+## Runtime efficiency requirement
+
+OpenCMU shall remain a lightweight, hardware-first aircraft communications application with minimal impact on its host environment. When operating within MobiFlight, OpenCMU shall avoid materially degrading MobiFlight performance, hardware responsiveness, simulator communication or native FMC functionality.
+
+The MobiFlight captain installation is the primary reference. The shared runtime favors the standard library, the existing worker and event-driven publication. The diagnostic journal uses one event-driven storage writer so a slow filesystem never occupies the Hoppie executor or the MobiFlight event loop. The writer can outlive the bounded shutdown wait if storage stalls. Only significant events enter the journal. CDU rendering, key input, the heartbeat and display publication enqueue bounded in-memory data and read diagnostic counters. Existing ACARS review and private CONFIG saves still use their original local persistence paths. Physical performance acceptance requires the actual simulator and CDU. [Journal design and privacy](docs/COMMS_JOURNAL.md)
+
 ## Original design baseline — 0.6.5
 
 For flight simulation only. One application, multiple terminals.

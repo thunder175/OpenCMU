@@ -30,7 +30,7 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.8b | Automated Hoppie CPDLC facility handoff with independent authorities, dialogue ownership and manual recovery. Independent live acceptance pending |
 | v0.8.9 | Shared runtime boundaries, legacy CPDLC retirement, Pegasus CDU refinements and measured Tk and message-log efficiency |
 | v0.9.0 | Read-only aircraft telemetry |
-| v0.9.5 | Comprehensive efficiency and endurance testing after telemetry and automated airline workflows |
+| v0.9.5 | Comprehensive efficiency and endurance testing after telemetry and automated airline workflows. Reassess communications journal retention and long-duration replay capacity |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 
 FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. Live Simulation request controls are covered by offline fixtures. Independent external and physical verification are pending. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)

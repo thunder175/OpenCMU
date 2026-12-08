@@ -363,6 +363,27 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.session.key(11)
         self.assertEqual(len(self.packets), 1)
 
+    async def test_request_can_be_reviewed_while_busy_but_send_requires_fresh_frame(self):
+        await self.logon()
+        self.session.select(1)
+        self.pages.go('INDEX')
+        self.assertEqual(self.link.submit('poll'), '')
+        self.session.key(2)
+        self.session.key(1)
+        self.cdu.scratch = 'FL350'
+        self.session.key(1)
+        self.session.key(11)
+        self.assertEqual(self.pages.screen, 'VERIFY REQUEST')
+        self.assertNotIn('SEND>', self.display_text())
+        self.session.key(11)
+        await self.drain()
+        self.session.key(11)
+        self.assertEqual(len(self.packets), 1)
+        self.assertIn('SEND>', self.display_text())
+        self.session.key(11)
+        await self.drain()
+        self.assertEqual(self.packets[-1][1].body, 'REQUEST FL350')
+
     async def test_telex_confirmation_is_scoped_to_worker_activity(self):
         self.session.select(2)
         self.cdu.go('TELEX')

@@ -1,11 +1,13 @@
 """Journal lifecycle, isolation and protocol integration with offline fixtures."""
 import asyncio
+import errno
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 from threading import Event
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -13,7 +15,6 @@ from opencmu.services.comms_journal import CommsJournal, CURRENT, FILE_LIMIT, PE
 from opencmu.services.hoppie import Link, ProtocolError
 from opencmu.services.live_atc import LiveATC
 from tests.test_hardware_reliability import MockSocket, connected, hardware_status, mobiflight, running
-from types import SimpleNamespace
 
 
 async def wait_until(predicate):
@@ -190,6 +191,25 @@ asyncio.run(main())
         self.assertEqual([row['error'] for row in rows if 'error' in row],
                          ['UNCLASSIFIED ERROR', 'NETWORK ERROR'])
         self.assertEqual([row['min'] for row in rows if 'min' in row], [4])
+
+    async def test_disk_full_disables_writer_and_retains_ownership(self):
+        original = CommsJournal._write_batches
+
+        class Failing(CommsJournal):
+            def _write_batches(self, _target):
+                class Storage:
+                    def write(self, _data):
+                        raise OSError(errno.ENOSPC, 'fixture disk full')
+                original(self, Storage())
+
+        journal = self.start(Failing(self.root))
+        await wait_until(lambda: journal.status == 'WRITE FAILED')
+        self.assertEqual(journal.failures, 1)
+        self.assertEqual(journal.pending_bytes, 0)
+        self.assertGreater(journal.dropped, 0)
+        competing = self.start()
+        await wait_until(lambda: competing.status == 'IN USE')
+        self.assertFalse(journal._finished.is_set())
 
     async def test_protocol_journal_significant_events_and_no_empty_polls(self):
         replies = []

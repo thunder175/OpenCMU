@@ -76,12 +76,14 @@ Copy root `softcdu.py` to `%LOCALAPPDATA%\OpenCMU` and launch it there; it autom
 
 ## Diagnostics
 
-Open **CONFIG → DIAGNOSTICS** and select **DIAGNOSTIC MODE** at 1L. It defaults to OFF and saves immediately in the private display settings. With it ON, **DETAILS** at 5R opens the link, CPDLC, and hardware pages. Use PREV and NEXT to move among them. The same controls work on the captain CDU and SoftCDU. The hardware page reports current bridge, display transport, and native FMC frame availability on the captain runtime. The pages show fixed states and counters without credentials, paths, or raw network responses. **ATIS RESULTS** remains available at 4R in either mode.
+Open **CONFIG → DIAGNOSTICS** and select **DIAGNOSTIC MODE** at 1L. It defaults to OFF and saves immediately in the private display settings. With it ON, **DETAILS** at 5R opens the link, CPDLC, hardware and communications journal pages. Use PREV and NEXT to move among them. The same controls work on the captain CDU and SoftCDU. The hardware page reports current bridge, display transport, and native FMC frame availability on the captain runtime. The pages show fixed states and counters without credentials, paths, or raw network responses. **ATIS RESULTS** remains available at 4R in either mode.
 
 Ordinary CDU pages keep operational status, review and recovery indications. Development Lab and other offline sessions retain fixture identification independently of the setting. On ATC LOGON/STATUS, KUSA appears as the ATS unit. ACT CTR shows dashes after hub acceptance because the logon and service notices do not identify a controller.
 
 **ATC RECOVERY** at 3R is available from CONFIG → DIAGNOSTICS for a locked, idle CPDLC session, in either diagnostic mode. Review RESET LOCAL SESSION before confirming. It retires local actions and sends no LOGOFF. Confirm PEER CLOSED on ATC LOGON/STATUS after independent reconciliation. For a healthy session use END on ATC LOGON/STATUS.
 
+
+The captain runtime and Live Simulation SoftCDU share the local journal directory `%LOCALAPPDATA%\OpenCMU\logs` on Windows. Only one runtime owns it at a time. The COMMS JOURNAL details page reports file capacity, discarded events, pending bytes and write failures. Support requests should contain only manually sanitized excerpts. [Journal lifecycle and privacy](COMMS_JOURNAL.md)
 
 Native MENU capture is local at `%LOCALAPPDATA%\OpenCMU\native_menu_capture.json`. Scratchpad removed; inspect and redact before sharing. For an explicit manual capture create `capture_native_menu.request` in that directory while the native MENU is visible. Do not share credentials, private history or full cockpit projects.
 

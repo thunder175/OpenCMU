@@ -94,7 +94,9 @@ def main():
     archives = sorted((root / 'dist').glob('OpenCMU_*_alpha.zip'), key=lambda p: p.stat().st_mtime_ns)
     start = time.perf_counter()
     tests = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-q'],
-                           cwd=root, check=True, capture_output=True, text=True)
+                           cwd=root, capture_output=True, text=True)
+    if tests.returncode:
+        raise SystemExit(tests.stderr)
     tests_seconds = time.perf_counter() - start
     tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().strip('\0').split('\0')
     groups = {directory: [root / path for path in tracked if path.startswith(directory + '/')]

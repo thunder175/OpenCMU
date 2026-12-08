@@ -92,7 +92,8 @@ class CommsJournal:
         if credential and credential != self._credential:
             self._credential = credential
             self._secret_forms = tuple(sorted(
-                {credential, quote(credential, safe=''), quote_plus(credential)}, key=len, reverse=True))
+                {credential, quote(credential, safe='', errors='replace'),
+                 quote_plus(credential, errors='replace')}, key=len, reverse=True))
 
     def start(self, component):
         if self.status != 'IDLE':

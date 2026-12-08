@@ -42,6 +42,9 @@ Open CONFIG to choose Generic, Pagani Air Cargo or Custom. Airline changes apply
 
 CONFIG → DIAGNOSTICS has a persistent **Diagnostic Mode** toggle, default OFF. Enable it to view link, CPDLC and hardware details. The operational pages keep their normal link, service and session indications in either mode. Use **ATC RECOVERY** on that page for deliberate local session recovery. ATC LOGON/STATUS shows **RESET** when the session needs reconciliation or a dialogue blocks normal closure.
 
+
+The captain runtime and Live Simulation SoftCDU keep a local communications journal. CONFIG diagnostics shows ownership, capacity and write status. The journal retains up to **1 MiB per file**, with one previous run and up to **64 KiB** of pending data. [Journal location, retention and privacy](docs/COMMS_JOURNAL.md)
+
 D-ATIS offers AUTO, VATSIM and REAL. AUTO checks VATSIM first, and DEP and ARR accept an eligible general bulletin with its reported classification. The ordinary ACARS inbox shows the received METAR, TAF and D-ATIS bulletin text. CONFIG → DIAGNOSTICS → ATIS RESULTS shows provider and selector outcomes. Live ATIS.info and ATIS.guru remain gated pending supported access and usage terms. See [weather policies, provider evidence and diagnostics](docs/WEATHER_PROVIDERS.md).
 
 ## Architecture

@@ -62,3 +62,53 @@ The Python suite retained the transport cases and moved manual station, KUSA, AO
 - Live log retention removes old reviewed and resolved entries in batches. Unread entries remain available across station changes. The replay ledger retains compact fingerprints through the operating session, and current request and answer correlation remains available after log pruning. Capacity limits require reconciliation rather than silently forgetting previously seen entries. The 10,000-message workload measured about 67% less retained heap.
 - Existing hardware publication and heartbeat, ACARS pacing and backoff, and configuration-read behavior stay in their current boundaries. The benchmark did not establish a need to change their timing. The larger endurance and configuration I/O review belongs to v0.9.5.
 - Offline verification includes Python regressions, Tk workflows with synthetic messages and a Lua mock for routing, heartbeat and MSG. Independent live handoff and physical captain acceptance remain open. The earlier KUSA hub logon and service-status observation is partial acceptance. The unavailable FCOM sections and BlueBird guide remain follow-up references. [Page fidelity](PAGE_FIDELITY.md) · [Independent acceptance](INSTALL.md#v088a-independent-cpdlc-acceptance)
+
+## Final refinement against e803d48
+
+The baseline is the previously reviewed v0.8.9 draft at `e803d48`. Both columns use the existing offline benchmark from clean checkouts on the same Linux x86-64 Cloud computer with Python 3.13.5 and Xvfb. That benchmark exercises the offline CDU and the 10,000-uplink retention fixture with journaling disabled. The separately paired results below measure the incremental cost of journaling.
+
+| Metric | e803d48 | Final refinement |
+| --- | ---: | ---: |
+| Production Python SLOC | 6,757 | 7,179 (+422) |
+| Hardware entry point and Lua SLOC | 311 | 311 |
+| Test and fixture SLOC | 6,716 | 7,064 |
+| Development and build tool SLOC | 757 | 957 |
+| Runtime dependencies | 1 | 1 |
+| Deployment ZIP, before adding final measurement text | 234,713 bytes | 244,198 bytes |
+| SoftCDU startup | 182.8 ms | 162.6 ms |
+| Idle CPU | 6.77% | 5.47% |
+| Active CPU | 7.51% | 5.98% |
+| Peak RSS | 40,976 KiB | 40,920 KiB |
+| Retained CPDLC heap after 10,000 uplinks | 1,968.5 KiB | 1,969.2 KiB |
+| Repeated Tk draw | 0.054 ms | 0.053 ms |
+| Shared CDU render | 0.053 ms | 0.053 ms |
+| Shared CDU key processing | 0.000305 ms | 0.000296 ms |
+| Python regression elapsed time | 10.26 s, 240 tests | 11.96 s, 253 tests |
+
+### Enabled and disabled journal workloads
+
+Run `xvfb-run -a python -m tools.benchmark_journal` and repeat with `--disabled`. Each result below is the median of three runs per condition. Tk measures three-second idle and active windows. The active workload applies 20 keys and four synthetic communications events per second, well above the observed cruise event rate. An independent captain mock times key processing and publication to a local WebSocket stand-in, exercising both shared ACARS and the native display. Short and long flights use the real Link worker and LiveATC over a synthetic exchange with compressed time.
+
+| Metric | Journal disabled | Journal enabled |
+| --- | ---: | ---: |
+| Live-mode SoftCDU startup | 133.9 ms | 154.3 ms |
+| Idle CPU | 6.19% | 6.75% |
+| Active CPU | 5.02% | 6.87% |
+| Repeated Tk draw | 0.047 ms | 0.050 ms |
+| Shared CDU render | 0.049 ms | 0.048 ms |
+| Shared CDU key processing | 0.000291 ms | 0.000298 ms |
+| Mock captain publication median / p95 | 0.0688 / 0.1520 ms | 0.0830 / 0.1874 ms |
+| Peak process RSS | 38,780 KiB | 39,816 KiB |
+| Long-haul retained / peak Python heap | 76.4 / 116.5 KiB | 91.2 / 422.8 KiB |
+| Compressed long-haul wall time | 942.8 ms | 970.0 ms |
+
+| Scenario | Polls | Journal events | Current / previous bytes | Peak pending bytes | Dropped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 150 min, two facilities | 152 | 54 | 11,369 / 0 | 11,369 | 0 |
+| 720 min, eight facilities after the short run | 728 | 230 | 50,208 / 11,369 | 14,122 | 0 |
+
+The 256-event synthetic burst wrote 548,562 bytes at a median 17.27 MiB/s to the local OS write cache with 34,388 peak pending bytes. Cap tests saturated a 1 MiB previous file and stopped the current file short of 1 MiB without crossing the limit. A blocked write exercised the 64 KiB pending cap and bounded shutdown. Rotation denial, simulated disk full and an unavailable directory left operational communications and mocked display functions available. The journal adds one event-driven writer and uses the existing diagnostics interface for status. [Limits, lifecycle and privacy](COMMS_JOURNAL.md)
+
+An additional ten-second CPU pair used the same event rate. It measured 4.28% active CPU with the journal disabled and 4.60% with it enabled. Shared render was 0.051 ms in both runs. These short windows and startup figures vary with desktop and runner scheduling. The focused measurements show a small increase in mock captain median latency and process memory. They do not establish real simulator or physical CDU performance.
+
+Long-duration replay capacity, sustained storage stalls and final retention decisions remain for v0.9.5. Windows OS locking and physical MobiFlight behavior still require acceptance on the reference installation. The Boeing 767 FCOM Revision 9 sections and BlueBird guide remain unavailable for direct review. Independent live service and staffed KUSA exchanges are pending. [Reference and fidelity notes](PAGE_FIDELITY.md)
