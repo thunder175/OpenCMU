@@ -16,6 +16,7 @@ class ATCPages:
         self.screen = 'LOGON'
         self.station = '' if getattr(self.service, 'manual_station', False) else getattr(self.service,'peer','')
         self.logon_confirmation = None
+        self.handoff_confirmation = None
         self.page = 0
         self.snapshot = []
         self.selected = None
@@ -38,9 +39,13 @@ class ATCPages:
         pending = self.service.pending
         unread = self.service.unread
         if not self.service.active: self.go('LOGON')
-        elif len(unread)==1 and not any(m is not unread[0] for m in pending): self.open(unread[0])
+        elif len(unread)==1 and not any(m is not unread[0] for m in pending):
+            self.select_unread_log()
+            self.open(unread[0])
         elif len(pending)==1 and not unread: self.open(pending[0])
-        elif pending or unread: self.log_scope='CURRENT'; self.go('LOG')
+        elif pending or unread:
+            self.select_unread_log()
+            self.go('LOG')
         else: self.go('INDEX')
 
     def go(self, screen):
@@ -61,6 +66,10 @@ class ATCPages:
 
     def log_items(self):
         return list(reversed(self.service.archive if self.log_scope=='ARCHIVE' else self.service.messages))
+
+    def select_unread_log(self):
+        self.log_scope = ('CURRENT' if self.service.pending or any(m.unread for m in self.service.messages)
+                          else 'ARCHIVE')
 
     def clear_request(self):
         if self.request_draft is not None:
@@ -102,6 +111,9 @@ class ATCPages:
             if external:
                 if code == 1 and svc.manual_station and svc.can_start:
                     self.station = c.transfer(self.station, svc.valid_station, 4 if svc.manual or live_sim else 8)
+                elif code == 7 and live_sim and svc.can_cancel_handoff:
+                    self.handoff_confirmation = svc.handoff
+                    self.go('CANCEL TRANSFER')
                 elif code==7 and svc.can_end:
                     self.go('END VERIFY')
                 elif code==7 and not svc.locked:
@@ -112,10 +124,11 @@ class ATCPages:
                     elif svc.connect(self.station,c.fields['flight']): self.selected=None
                     else: c.notice=svc.error
                 elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
-                elif code==10 and svc.locked and not svc.inflight: self.go('SESSION RESET')
+                elif code==10 and svc.locked and not svc.inflight and not svc.handoff_pending: self.go('SESSION RESET')
                 elif code==6: self.go('INDEX')
                 elif code==12 and svc.unread:
-                    self.log_scope='CURRENT'; self.go('LOG')
+                    self.select_unread_log()
+                    self.go('LOG')
                 return
             if lab:
                 if code==1 and not svc.locked: self.station=c.transfer(self.station,lambda x:x in ('DEMO','KUSA'),4)
@@ -212,6 +225,13 @@ class ATCPages:
                         self.selected = None
                     else:
                         c.notice = svc.error
+        elif s == 'CANCEL TRANSFER' and live_sim:
+            if code == 6:
+                self.go('LOGON')
+            elif code == 11 and self.confirmation_rendered:
+                if svc.handoff is self.handoff_confirmation:
+                    svc.cancel_handoff()
+                self.go('LOGON')
         elif s=='SESSION RESET' and external:
             if code==6: self.go('LOGON')
             elif code==11 and (not live_sim or self.confirmation_rendered) and svc.reset(): self.go('LOGON')
@@ -339,14 +359,25 @@ class ATCPages:
             f.center(11, mode_label, 1)
         if s=='LOGON' and external:
             f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if svc.manual or live_sim else ' LOGON TO' if svc.kusa_trial else ' TEST PEER','SESSION ',1)
-            f.pair(2,self.station or ('[    ]' if svc.manual or live_sim else '[        ]'),'END>' if svc.can_end else 'START>' if self.station and svc.can_start and svc.online else '')
+            station = self.station
+            if live_sim and svc.locked:
+                station = svc.handoff.source if svc.handoff_pending else svc.station
+            action = ('CANCEL>' if live_sim and svc.can_cancel_handoff else 'END>' if svc.can_end else
+                      'START>' if station and svc.can_start and svc.online else '')
+            f.pair(2, station or ('[    ]' if svc.manual or live_sim else '[        ]'), action)
             f.put(3,' FLT NO',size=1)
             f.pair(4,(c.fields['flight'] if (svc.manual or live_sim) and svc.can_start else svc.flight or c.fields['flight']) or '[      ]','PEER CLOSED>' if svc.can_confirm_closure else '')
-            f.pair(5,'','ACT CTR',size=1)
-            active_center = svc.station if svc.active and svc.station != 'KUSA' else '----'
-            f.pair(6, '', active_center)
+            active_center = svc.current_authority if svc.current_authority not in ('', 'KUSA') else '----'
+            if live_sim:
+                f.pair(5, ' ACT CTR', 'NEXT CTR' if svc.next_authority else '', size=1)
+                f.pair(6, active_center, svc.next_authority)
+                if svc.handoff:
+                    f.center(11, svc.handoff.outcome or 'TRANSFER PENDING', 1)
+            else:
+                f.pair(5, '', 'ACT CTR', size=1)
+                f.pair(6, '', active_center)
             f.put(7,' SERVICE',size=1)
-            f.pair(8,svc.service_availability,'RESET>' if svc.locked and not svc.inflight else '')
+            f.pair(8,svc.service_availability,'RESET>' if svc.locked and not svc.inflight and not svc.handoff_pending else '')
             f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
             f.pair(12,'<ATC INDEX','NEW MSG LOG>' if svc.unread else '')
         elif s == 'VERIFY LOGON':
@@ -358,6 +389,15 @@ class ATCPages:
                 self.confirmation_rendered = True
                 f.pair(10, '', 'CONFIRM>')
             f.pair(12, '<CANCEL')
+        elif s == 'CANCEL TRANSFER':
+            f.heading('CANCEL ATC TRANSFER')
+            if svc.handoff is self.handoff_confirmation and svc.can_cancel_handoff:
+                f.pair(4, 'NEXT CTR', svc.next_authority)
+                if svc.handoff.source_released:
+                    f.center(6, 'CHECK ATC BEFORE LOGON', 1)
+                f.pair(10, '', 'CONFIRM>')
+                self.confirmation_rendered = True
+            f.pair(12, '<RETURN')
         elif s=='SESSION RESET':
             self.confirmation_rendered = True
             f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK ATC FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')

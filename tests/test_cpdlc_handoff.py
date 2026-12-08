@@ -1,0 +1,290 @@
+"""Drive facility handoffs through the real serialized worker with an offline exchange."""
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from opencmu.core.session import Session
+from opencmu.services.cpdlc_codec import Packet, decode
+from opencmu.services.hoppie import Link
+from opencmu.services.live_atc import LiveATC
+
+
+class HandoffTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.frames = []
+        self.polls = 0
+        self.batch = []
+        self.fail_poll = False
+        self.fail_packet = None
+        self.link = Link(lambda: None, root=Path(folder.name), exchange=self.exchange, credential='FIXTURE')
+        self.link.mode = 'live'
+        self.link.active, self.link.status = 'TEST42', 'LINK READY'
+        self.atc = LiveATC.from_config(self.link, {'profile': 'live-sim'})
+        self.session = Session(lambda: None, link=self.link, atc_service=self.atc, external_weather=False)
+        self.session.cdu.fields['flight'] = 'TEST42'
+        self.worker = asyncio.create_task(self.link.run())
+        self.addAsyncCleanup(self.stop)
+
+    async def stop(self):
+        self.worker.cancel()
+        await asyncio.gather(self.worker, return_exceptions=True)
+
+    def exchange(self, code, flight, kind, peer, body):
+        self.link.last_request = 0  # Disable elapsed pacing only in this fixture.
+        self.assertEqual((code, flight), ('FIXTURE', 'TEST42'))
+        if kind == 'poll':
+            self.polls += 1
+            if self.fail_poll:
+                raise TimeoutError()
+            return list(self.batch)
+        if kind == 'cpdlc':
+            packet = decode(body)
+            self.frames.append((peer, packet))
+            if (peer, packet.body) == self.fail_packet:
+                raise TimeoutError()
+        return []
+
+    async def until(self, predicate):
+        async with asyncio.timeout(1):
+            while not predicate():
+                await asyncio.sleep(.002)
+
+    async def settled(self):
+        await self.until(lambda: not self.link.busy)
+
+    async def poll(self, *entries):
+        self.batch = [(peer, 'cpdlc', wire) for peer, wire in entries]
+        self.assertEqual(self.link.submit('poll'), '')
+        await self.settled()
+
+    async def logon(self, station='SIMA'):
+        self.assertTrue(self.atc.connect(station, self.link.active))
+        await self.settled()
+        await self.poll((station, '/data2/10/1/NE/LOGON ACCEPTED'))
+
+    async def transfer_relayed(self):
+        await self.poll(('SIMA', '/data2/11//NE/HANDOVER @SIMB@'))
+        self.assertEqual(self.atc.handoff.phase, 'AWAITING REPLY')
+        self.assertEqual(self.atc.state, 'LOGON RELAYED')
+        self.assertEqual(self.atc.current_authority, '')
+        self.assertEqual(self.atc.next_authority, 'SIMB')
+
+    def text(self):
+        return ''.join(cell[0] if cell else ' ' for cell in json.loads(self.session.render())['Data'])
+
+    async def test_automatic_transfer_without_atc_page_and_correlated_acceptance(self):
+        await self.logon()
+        self.session.select(2)
+        epoch = self.link.connection_epoch
+        source_session = self.atc.session_id
+        await self.transfer_relayed()
+        self.assertEqual(self.frames, [
+            ('SIMA', Packet(1, None, 'Y', 'REQUEST LOGON')),
+            ('SIMA', Packet(2, None, 'N', 'LOGOFF')),
+            ('SIMB', Packet(3, None, 'Y', 'REQUEST LOGON')),
+        ])
+        self.assertEqual(self.session.cdu.mode, 2)
+        self.assertIs(self.link.connection_epoch, epoch)
+        await self.poll(('SIMC', '/data2/20/3/NE/LOGON ACCEPTED'),
+                        ('SIMB', '/data2/20/2/NE/LOGON ACCEPTED'),
+                        ('SIMB', '/data2/21//NE/LOGON ACCEPTED'),
+                        ('SIMA', '/data2/12//R/DELAYED OLD UPLINK'))
+        self.assertEqual(self.atc.next_authority, 'SIMB')
+        self.assertEqual(len(self.link.dispatcher.held), 4)
+        await self.poll(('SIMB', '/data2/20/3/NE/LOGON ACCEPTED'),
+                        ('SIMB', '/data2/21//WU/NEW FACILITY UPLINK'))
+        self.assertEqual((self.atc.current_authority, self.atc.next_authority), ('SIMB', ''))
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER COMPLETE')
+        self.assertEqual(self.atc.session_id, source_session + 1)
+        self.assertTrue(any(msg.body.startswith('HANDOVER') and msg.unread for msg in self.atc.archive))
+        self.assertEqual(self.atc.pending[0].session, self.atc.session_id)
+        self.assertIs(self.link.connection_epoch, epoch)
+
+    async def test_source_dialogue_after_notification_in_same_poll_is_honored(self):
+        await self.logon()
+        await self.poll(('SIMA', '/data2/11//NE/HANDOVER @SIMB'),
+                        ('SIMA', '/data2/12//WU/CONTACT SIMB 123.450'),
+                        ('SIMA', '/data2/11//NE/HANDOVER @SIMB'),
+                        ('SIMA', '/data2/13//NE/HANDOVER SIMB'))
+        self.assertEqual(len(self.frames), 1)
+        self.assertEqual(self.atc.duplicates, 1)
+        self.assertFalse(self.atc.request_ready)
+        self.assertEqual(self.atc.current_authority, 'SIMA')
+        self.assertEqual(self.atc.next_authority, 'SIMB')
+        self.session.select(1)
+        self.session.cdu.atc.go('LOGON')
+        self.assertIn('TRANSFER PENDING', self.text())
+        message = self.atc.pending[0]
+        self.atc.mark_read(message)
+        self.assertTrue(self.atc.respond(message, 'STANDBY'))
+        await self.settled()
+        self.assertEqual(len(self.frames), 2)
+        self.assertTrue(self.atc.respond(message, 'WILCO'))
+        await self.settled()
+        self.assertEqual(self.frames[2:], [
+            ('SIMA', Packet(3, 12, 'N', 'WILCO')),
+            ('SIMA', Packet(4, None, 'N', 'LOGOFF')),
+            ('SIMB', Packet(5, None, 'Y', 'REQUEST LOGON')),
+        ])
+        self.assertIn(message, self.atc.archive)
+        self.assertFalse(self.atc.respond(message, 'WILCO'))
+
+    async def test_waits_for_correlated_answer_to_outstanding_pilot_request(self):
+        await self.logon()
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ALTITUDE', 'FL350')))
+        await self.settled()
+        await self.poll(('SIMA', '/data2/11//NE/HANDOVER SIMB'),
+                        ('SIMA', '/data2/12/2/NE/STANDBY'))
+        self.assertEqual(len(self.frames), 2)
+        await self.poll(('SIMA', '/data2/13/2/NE/UNABLE'))
+        self.assertEqual(self.frames[-2:], [
+            ('SIMA', Packet(3, None, 'N', 'LOGOFF')),
+            ('SIMB', Packet(4, None, 'Y', 'REQUEST LOGON')),
+        ])
+
+    async def test_rejected_target_allows_new_confirmed_manual_logon(self):
+        await self.logon()
+        await self.transfer_relayed()
+        await self.poll(('SIMB', '/data2/21/3/NE/LOGON REJECTED'))
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER REJECTED')
+        self.assertTrue(self.atc.can_start)
+        self.assertEqual(self.atc.current_authority, '')
+        await self.poll(('SIMB', '/data2/22/3/NE/LOGON ACCEPTED'))
+        self.assertEqual(len(self.frames), 3)
+        self.assertTrue(self.atc.connect('SIMC', self.link.active))
+        await self.settled()
+        self.assertEqual(self.frames[-1], ('SIMC', Packet(4, None, 'Y', 'REQUEST LOGON')))
+
+    async def test_target_timeout_runs_without_extra_poll_and_blocks_late_acceptance(self):
+        await self.logon()
+        with patch('opencmu.services.live_atc.HANDOFF_TIMEOUT', .12):
+            await self.transfer_relayed()
+            polls = self.polls
+            await self.until(lambda: self.atc.handoff.outcome == 'TRANSFER TIMEOUT')
+        self.assertEqual(self.polls, polls)
+        self.assertTrue(self.atc.can_confirm_closure)
+        await self.poll(('SIMB', '/data2/21/3/NE/LOGON ACCEPTED'))
+        self.assertEqual(self.atc.current_authority, '')
+        self.assertEqual(len(self.frames), 3)
+        self.assertTrue(self.atc.confirm_peer_closed())
+
+    async def test_source_wait_timeout_keeps_old_dialogue(self):
+        await self.logon()
+        with patch('opencmu.services.live_atc.HANDOFF_TIMEOUT', .10):
+            await self.poll(('SIMA', '/data2/11//WU/CONTACT 123.450'),
+                            ('SIMA', '/data2/12//NE/HANDOVER SIMB'))
+            await self.until(lambda: self.atc.handoff.outcome == 'TRANSFER TIMEOUT')
+        self.assertEqual(len(self.frames), 1)
+        self.assertEqual(self.atc.current_authority, 'SIMA')
+        self.assertEqual(len(self.atc.pending), 1)
+
+    async def test_explicit_cdu_cancel_before_logoff_and_duplicate_cannot_rearm(self):
+        await self.logon()
+        await self.poll(('SIMA', '/data2/11//WU/CONTACT 123.450'),
+                        ('SIMA', '/data2/12//NE/HANDOVER SIMB'))
+        self.session.select(1)
+        pages = self.session.cdu.atc
+        pages.go('LOGON')
+        self.session.key(7)
+        self.assertEqual(pages.screen, 'CANCEL TRANSFER')
+        self.session.key(11)
+        self.assertTrue(self.atc.handoff_pending)
+        self.assertIn('CONFIRM>', self.text())
+        self.session.key(11)
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER CANCELLED')
+        self.assertEqual(self.atc.current_authority, 'SIMA')
+        await self.poll(('SIMA', '/data2/13//NE/HANDOVER @SIMB@'))
+        self.assertFalse(self.atc.handoff_pending)
+        self.assertEqual(len(self.frames), 1)
+
+    async def test_cancel_after_target_logon_needs_reconciliation(self):
+        await self.logon()
+        await self.transfer_relayed()
+        self.assertTrue(self.atc.cancel_handoff())
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER CANCELLED')
+        self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+        await self.poll(('SIMB', '/data2/21/3/NE/LOGON ACCEPTED'))
+        self.assertFalse(self.atc.can_start)
+        self.assertTrue(self.atc.confirm_peer_closed())
+        self.assertTrue(self.atc.can_start)
+
+    async def test_service_withdrawal_in_same_poll_prevents_both_sends(self):
+        await self.logon()
+        await self.poll(('SIMA', '/data2/11//NE/HANDOVER SIMB'),
+                        ('SIMA', '/data2/12//NE/CPDLC NOT IN USE'))
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER UNAVAILABLE')
+        self.assertEqual(self.atc.service_availability, 'UNAVAILABLE')
+        self.assertEqual(len(self.frames), 1)
+
+    async def test_two_distinct_destinations_in_same_poll_require_recovery(self):
+        await self.logon()
+        await self.poll(('SIMA', '/data2/11//NE/HANDOVER SIMB'),
+                        ('SIMA', '/data2/12//NE/HANDOVER SIMC'))
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER CONFLICT')
+        self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+        self.assertEqual(len(self.frames), 1)
+
+    async def test_interrupted_poll_retires_transfer_on_same_acars_link(self):
+        await self.logon()
+        await self.transfer_relayed()
+        self.fail_poll = True
+        await self.poll()
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER INTERRUPTED')
+        self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+        self.assertEqual(self.link.active, 'TEST42')
+        self.fail_poll = False
+        await self.poll(('SIMB', '/data2/20/3/NE/LOGON ACCEPTED'))
+        self.assertEqual(self.atc.current_authority, '')
+        self.assertEqual(len(self.frames), 3)
+
+    async def test_uncertain_old_logoff_never_sends_target_logon(self):
+        await self.logon()
+        self.fail_packet = ('SIMA', 'LOGOFF')
+        await self.poll(('SIMA', '/data2/11//NE/HANDOVER SIMB'))
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER UNCERTAIN')
+        self.assertTrue(self.atc.uncertain)
+        await self.poll(('SIMA', '/data2/11//NE/HANDOVER SIMB'))
+        self.assertEqual(len(self.frames), 2)
+
+    async def test_uncertain_target_logon_never_retries_or_promotes(self):
+        await self.logon()
+        self.fail_packet = ('SIMB', 'REQUEST LOGON')
+        await self.poll(('SIMA', '/data2/11//NE/HANDOVER SIMB'))
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER UNCERTAIN')
+        self.assertTrue(self.atc.uncertain)
+        await self.poll(('SIMB', '/data2/20/3/NE/LOGON ACCEPTED'))
+        self.assertEqual(self.atc.current_authority, '')
+        self.assertEqual(len(self.frames), 3)
+
+    async def test_no_automation_from_ambiguous_or_inapplicable_messages(self):
+        await self.logon()
+        await self.poll(('SIMC', '/data2/11//NE/HANDOVER SIMB'),
+                        ('SIMA', '/data2/11//NE/HANDOVER TO SIMB'),
+                        ('SIMA', '/data2/12//NE/NEXT DATA AUTHORITY SIMB'),
+                        ('SIMA', '/data2/13//NE/HANDOVER SIMB@_@CONTACT SIMB'),
+                        ('SIMA', '/data2/14//WU/HANDOVER SIMB'),
+                        ('SIMA', '/data2/15/42/NE/HANDOVER SIMB'),
+                        ('SIMA', '/data2/16//NE/MONITOR SIMB ON 123.450'))
+        self.assertIsNone(self.atc.handoff)
+        self.assertEqual(self.atc.current_authority, 'SIMA')
+        self.assertEqual(len(self.frames), 1)
+
+    async def test_kusa_controller_updates_never_relogon_and_external_handoff_is_distinct(self):
+        await self.logon('KUSA')
+        await self.poll(('KUSA', '/data2/11//NE/ATC COMMS ESTABLISHED.'),
+                        ('KUSA', '/data2/12//NE/MONITOR KZNY ON 123.450'),
+                        ('KUSA', '/data2/13//NE/HANDOVER @KUSA@'),
+                        ('KUSA', '/data2/14//NE/ATC COMMS TERMINATED.'),
+                        ('KUSA', '/data2/15//NE/ATC COMMS ESTABLISHED.'))
+        self.assertEqual(len(self.frames), 1)
+        self.assertEqual(self.atc.current_authority, 'KUSA')
+        await self.poll(('KUSA', '/data2/16//NE/HANDOVER @SIMB@'))
+        self.assertEqual(self.frames[-2:], [
+            ('KUSA', Packet(2, None, 'N', 'LOGOFF')),
+            ('SIMB', Packet(3, None, 'Y', 'REQUEST LOGON')),
+        ])
