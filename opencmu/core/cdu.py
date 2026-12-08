@@ -102,6 +102,10 @@ class CDU:
             message['reviewed'] = True
             changed = True
         if changed:
+            if getattr(self.link, 'journal', None):
+                self.link.journal_event('acars', 'message_reviewed', direction=message['direction'],
+                                        flight=message['owner'], facility=message['peer'],
+                                        outcome='VIEWED' if message['reviewed'] else 'OPENED')
             self.link.save()
 
     def message_pages(self):
@@ -215,6 +219,20 @@ class CDU:
         elif code==25: self.notice='USE LINE SELECT KEY'
         elif 1<=code<=12: self.lsk(code)
 
+    def link_action(self):
+        if self.link.busy:
+            return '', 'LINK BUSY'
+        if self.link.active:
+            if getattr(self.atc.service, 'locked', False):
+                return '', 'END ATC SESSION FIRST'
+            return 'disconnect', ''
+        if CALL(self.fields['flight']):
+            return 'connect', ''
+        return '', 'ENTER CALLSIGN'
+
+    def can_request_loadsheet(self):
+        return bool(self.link.active) and not self.link.busy and self.link.loadsheet.status not in ('SENDING', 'REQUESTED')
+
     def lsk(self,code):
         s=self.screen
         if code==6 and s not in ('HOME','ATC HOME'):
@@ -249,7 +267,12 @@ class CDU:
                 elif code==8: self.field('destination',ICAO,4)
         elif s=='STATUS':
             if code==1: self.field('flight',CALL,8)
-            elif code==11: self.act('disconnect' if self.link.active else 'connect',self.fields['flight'])
+            elif code == 11:
+                action, reason = self.link_action()
+                if action:
+                    self.act(action, self.fields['flight'])
+                else:
+                    self.notice = reason
         elif s == 'ATIS':
             self.atis.key(self, code)
         elif s == ATIS_STATIONS:
@@ -272,12 +295,19 @@ class CDU:
             elif code==8:
                 self.editor_parent=s; self.edit_lines=self.drafts[s].copy(); self.go('EDITOR')
             elif code==11:
-                body='\n'.join(x for x in self.drafts[s] if x.strip()); data=(self.recipients[s],body)
+                data = self.draft_data(s)
                 if not self.link.active: self.notice='CONNECT FIRST'
-                elif self.link.busy: self.notice='LINK BUSY'
+                elif self.link.busy: self.confirm=None; self.notice='LINK BUSY'
                 elif not all(data): self.notice='CHECK TO / MESSAGE'
-                elif self.confirm!=data: self.confirm=data; self.notice='PRESS SEND AGAIN'
-                else: self.confirm=None; self.act('telex',*data)
+                elif self.confirm != (data, self.link.transmission_context):
+                    self.confirm = data, self.link.transmission_context
+                    self.notice = 'PRESS SEND AGAIN'
+                else:
+                    self.confirm = None
+                    if s == 'TELEX':
+                        self.act('telex', *data)
+                    else:
+                        self.act('telex', *data, 'aoc')
         elif s=='EDITOR':
             if code==11:
                 self.drafts[self.editor_parent]=self.edit_lines.copy(); self.back(); return
@@ -307,12 +337,11 @@ class CDU:
     def loadsheet_key(self, code):
         service = self.link.loadsheet
         if self.screen == 'LOADSHEET':
-            if code == 7 and service.status not in ('SENDING', 'REQUESTED'):
-                if not self.link.active:
-                    self.notice = 'CONNECT FIRST'
-                else:
-                    self.go('LOADSHEET SEND')
-                    self.loadsheet_confirm = service.epoch
+            if code == 7 and self.can_request_loadsheet():
+                self.go('LOADSHEET SEND')
+                self.loadsheet_confirm = service.epoch, self.link.transmission_context
+            elif code == 7 and not self.link.active:
+                self.notice = 'CONNECT FIRST'
             elif code == 8 and (service.latest_received or service.received):
                 if service.latest_reply_edition:
                     self.pac_pages.select(self, service.latest_reply_edition)
@@ -325,7 +354,7 @@ class CDU:
                 service.fail()
         elif self.screen == 'LOADSHEET SEND':
             if code == 7:
-                confirmed = self.loadsheet_confirm is service.epoch
+                confirmed = self.loadsheet_confirm == (service.epoch, self.link.transmission_context) and self.can_request_loadsheet()
                 self.back()
                 self.notice = service.submit(self.link) if confirmed else 'REVIEW REQUEST AGAIN'
         elif code == 11 and self.page == len(self.loadsheet_pages())-1:
@@ -336,6 +365,9 @@ class CDU:
                 self.notice = 'LOADSHEET RECEIVED'
             else:
                 self.notice = 'CHECK CURRENT REPLY'
+
+    def draft_data(self, screen):
+        return self.recipients[screen], '\n'.join(line for line in self.drafts[screen] if line.strip())
 
     def message_template(self, screen):
         key = {'TELEX': 'telex', 'OPS COMMS': 'operations', 'MX COMMS': 'maintenance',
@@ -370,7 +402,7 @@ class CDU:
             service = self.link.loadsheet
             heading('LOADSHEET STATUS' if service.structured else 'ACARS LOADSHEET')
             label(1, ' LOAD CONTROL')
-            request = '' if service.status in ('SENDING', 'REQUESTED') else 'REQUEST>'
+            request = 'REQUEST>' if self.can_request_loadsheet() else ''
             pair(2, service.profile.load_control, request)
             label(3, ' STATE')
             if service.structured:
@@ -394,7 +426,7 @@ class CDU:
             service = self.link.loadsheet
             heading('ACARS LOADSHEET SEND')
             label(1, ' RECIPIENT')
-            pair(2, service.profile.load_control, 'CONFIRM>' if self.loadsheet_confirm is service.epoch else '')
+            pair(2, service.profile.load_control, 'CONFIRM>' if self.loadsheet_confirm == (service.epoch, self.link.transmission_context) and self.can_request_loadsheet() else '')
             label(3, ' REQUEST TEXT')
             request = service.profile.loadsheet_request
             for row, start in enumerate(range(0, len(request), COLS), 4):
@@ -435,7 +467,9 @@ class CDU:
             label(1,' CALLSIGN'); pair(2,val('flight',8))
             label(3,' LINK STATE'); pair(4,self.link.status)
             label(5,' ROUTE'); pair(6,val('origin',4)+'-'+val('destination',4))
-            pair(10,'','DISCONNECT*' if self.link.active else 'CONNECT*')
+            action, _ = self.link_action()
+            if action:
+                pair(10, '', action.upper() + '*')
         elif s == 'ATIS':
             self.atis.render(self, frame)
         elif s == ATIS_STATIONS:
@@ -452,7 +486,10 @@ class CDU:
             label(1,' RECVR CLSGN'); pair(2,self.recipients[s] or '[        ]')
             pair(4,'<TEMPLATE' if self.message_template(s) and not any(self.drafts[s]) else '', 'ENTR TXT>')
             for i,line in enumerate(self.drafts[s]): put(5+i,line)
-            if self.link.active and not self.link.busy and self.recipients[s] and any(self.drafts[s]): pair(10,'','CONFIRM*' if self.confirm else 'SEND*')
+            data = self.draft_data(s)
+            if self.link.transmission_context and all(data):
+                prompt = 'CONFIRM*' if self.confirm == (data, self.link.transmission_context) else 'SEND*'
+                pair(10, '', prompt)
         elif s=='EDITOR':
             heading('ACARS MSG ENTRY',f'{self.page+1}/2')
             for i,idx in enumerate(range(4) if self.page==0 else (4,)):

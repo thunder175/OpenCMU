@@ -57,16 +57,25 @@ class PageAtlasTests(unittest.TestCase):
     def test_transfer_shows_current_and_next_authority_until_correlated_acceptance(self):
         states = {
             'transfer pending with source dialogue': ('SIMA', 'SIMB', 'TRANSFER PENDING'),
-            'transfer awaiting next facility': ('----', 'SIMB', 'TRANSFER PENDING'),
+            'transfer awaiting next facility': ('', 'SIMB', 'TRANSFER PENDING'),
             'transfer complete': ('SIMB', '', 'TRANSFER COMPLETE'),
         }
         for state, (current, target, status) in states.items():
             with self.subTest(state=state):
                 page = next(p for p in self.pages if p.screen == 'LOGON' and p.state == state)
                 rows = text_rows(page.cells)
-                self.assertTrue(rows[6].startswith(current))
-                self.assertTrue(rows[6].rstrip().endswith(target or current))
+                self.assertEqual(rows[6].strip(), current)
+                self.assertEqual(rows[8][20:].strip(), target)
                 self.assertEqual(rows[11].strip(), status)
+
+    def test_atc_log_shows_pegasus_summary_and_adjacent_review_key(self):
+        page = next(p for p in self.pages if p.state == 'logon denial unread')
+        rows = text_rows(page.cells)
+        self.assertIn('RX', rows[1])
+        self.assertTrue(rows[1].endswith('NEW'))
+        self.assertTrue(rows[2].startswith('FLIGHT PLAN NOT HELD'))
+        self.assertTrue(rows[2].endswith('>'))
+        self.assertEqual(page.cells[24][2], 1)
 
     def test_acars_menu_select_and_return(self):
         folder = tempfile.TemporaryDirectory()

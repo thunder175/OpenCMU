@@ -41,6 +41,7 @@ async def watch_hardware_status(state):
     url = None
     token = secrets.randbelow(1000000) + 1
     logged = False
+    link = getattr(state, 'link', None)
     try:
         while True:
             try:
@@ -57,12 +58,16 @@ async def watch_hardware_status(state):
                 if reset is state.display_reset:
                     state.display_reset = None
                 if not logged:
+                    if link is not None:
+                        link.journal_event('hardware', 'state', component='heartbeat', outcome='READY')
                     LOG.warning('OpenCMU hardware heartbeat publishing')
                     logged = True
                 await asyncio.sleep(.5)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                if logged and link is not None:
+                    link.journal_event('hardware', 'state', component='heartbeat', outcome='UNAVAILABLE')
                 if logged or url is not None:
                     LOG.warning('Hardware status unavailable: %s', exc)
                 else:

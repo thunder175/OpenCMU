@@ -1,12 +1,12 @@
 """Local simulation test service. No networking or aircraft control."""
 from dataclasses import asdict
-from datetime import datetime, timezone
 from pathlib import Path
 import json
 import os
 import re
 import tempfile
 from .atc_interface import Message
+from .atc_log import ATCLog
 from .structured_atc import RequestDraft, RequestReply, normalize_request
 
 SCENARIOS = {
@@ -18,14 +18,12 @@ SCENARIOS = {
              'END OF LOCAL TEST. THIS IS NOT A CLEARANCE.', True),
 }
 
-class VirtualATC:
+class VirtualATC(ATCLog):
     def __init__(self, history_path=None, *, structured_requests=False):
-        self.station = ''; self.flight = ''; self.active = False
-        self.messages = []; self.archive = []; self.next_id = 1; self.session_id = 0
+        super().__init__()
         self.history_path = Path(history_path) if history_path else None
         self.storage_error = False; self._blocked = False
         self.structured_requests = structured_requests
-        self._request_draft = None
         self._load()
 
     def _load(self):
@@ -74,13 +72,6 @@ class VirtualATC:
                 try: temp.unlink(missing_ok=True)
                 except OSError: pass
 
-    def record(self, direction, body, *, status='OPEN', unread=True, response_required=True, save=True, request_ref=None):
-        now = datetime.now(timezone.utc)
-        m = Message(self.next_id,direction,body,now.strftime('%H%MZ'),status,unread,response_required,self.flight,self.session_id,now.strftime('%Y-%m-%d'),request_ref)
-        self.next_id += 1; self.messages.append(m)
-        if save: self.save()
-        return m
-
     def connect(self, station, flight):
         if self.active or station != 'DEMO' or not re.fullmatch('[A-Z0-9]{1,8}',flight): return False
         self.archive.extend(self.messages); self.messages.clear(); self.session_id += 1
@@ -89,12 +80,7 @@ class VirtualATC:
         return True
 
     def disconnect(self):
-        self.active = False
-        for m in self.messages:
-            if m.status in ('OPEN','STANDBY','PENDING'): m.status='CLOSED'
-            m.unread=False
-        self._request_draft = None
-        self.save()
+        self.close_log()
 
     def inject(self, scenario='basic'):
         if not self.active or scenario not in SCENARIOS: return False
@@ -119,10 +105,6 @@ class VirtualATC:
             return None
         self._request_draft = RequestDraft(self.session_id, kind, entry)
         return self._request_draft
-
-    def cancel_request(self, draft):
-        if draft is self._request_draft:
-            self._request_draft = None
 
     def submit_request(self, draft):
         if (not self.request_ready or draft is None or draft is not self._request_draft
@@ -150,17 +132,11 @@ class VirtualATC:
                     request_ref=outgoing.ident)
         return True
 
-    def mark_read(self,msg):
-        if msg.unread and any(m is msg for m in self.messages):
-            msg.unread=False; self.save()
-
     def respond(self,msg,response):
         if not self.active or not any(m is msg for m in self.messages) or msg.direction!='RX' or not msg.response_required or msg.status not in ('OPEN','STANDBY') or response not in ('WILCO','UNABLE','STANDBY') or (msg.status=='STANDBY' and response=='STANDBY'): return False
         msg.status=response; msg.unread=False
         self.record('TX',f'{response} / MSG {msg.ident}',status='SENT',unread=False,response_required=False)
         return True
 
-    @property
-    def unread(self): return [m for m in self.messages if m.unread]
     @property
     def pending(self): return [m for m in self.messages if m.direction=='RX' and m.response_required and m.status in ('OPEN','STANDBY')]

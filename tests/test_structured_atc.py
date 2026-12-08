@@ -115,22 +115,22 @@ class StructuredRequestTests(unittest.TestCase):
         lab.accept(True)
         self.assertIsNone(lab.prepare_request('VOICE', ''))
 
-    def test_live_profiles_never_expose_structured_requests(self):
+    def test_fixture_profile_does_not_expose_live_structured_requests(self):
         with tempfile.TemporaryDirectory() as folder:
-            for peer in ('TESTPEER', 'KUSA'):
-                link = Link(lambda: None, root=Path(folder))
-                link.mode, link.active, link.status = 'live', 'TEST1', 'CONNECTED'
-                service = LiveATC(link, peer, kusa_trial=peer == 'KUSA')
-                service.active = True
-                service.flight, service.station, service.state = 'TEST1', peer, 'LOGON ACCEPTED'
-                session = Session(lambda: None, link=link, atc_service=service, structured_requests=True)
-                session.select(1)
-                self.assertEqual(session.cdu.atc.screen, 'INDEX')
-                self.assertNotIn('<REQUEST', row(session.render(), 4))
-                session.key(2)
-                self.assertEqual(session.cdu.atc.screen, 'INDEX')
-                self.assertIsNone(service.prepare_request('VOICE', ''))
-                self.assertTrue(link.actions.empty())
+            link = Link(lambda: None, root=Path(folder))
+            link.mode, link.active, link.status = 'live', 'TEST1', 'CONNECTED'
+            service = LiveATC(link, validation_peers=('OCMUT1',))
+            service.active = True
+            service.flight, service.station, service.state = 'TEST1', 'OCMUT1', 'LOGON ACCEPTED'
+            session = Session(lambda: None, link=link, atc_service=service, structured_requests=True)
+            session.select(1)
+            self.assertEqual(session.cdu.atc.screen, 'INDEX')
+            self.assertNotIn('<REQUEST', row(session.render(), 4))
+            session.key(2)
+            self.assertEqual(session.cdu.atc.screen, 'INDEX')
+            self.assertIsNone(service.prepare_request('VOICE', ''))
+            self.assertTrue(link.actions.empty())
+            self.assertNotIsInstance(service, VirtualATC)
 
     def test_page_workflow_and_clean_headings(self):
         service = VirtualATC(structured_requests=True)

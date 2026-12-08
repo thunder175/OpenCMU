@@ -5,7 +5,7 @@ from dataclasses import asdict
 from .. import __version__
 from ..core.configuration import read_settings, save_airline, save_settings_section, settings_snapshot
 from ..display.renderer import COLS, Frame
-from .diagnostics import DETAILS, DIAGNOSTIC_TITLES, render_details
+from .diagnostics import DETAILS, DIAGNOSTIC_TITLES, RECOVERY, render_details, render_recovery
 from .weather_config import ATIS_RESULTS, WEATHER_CONFIG, TITLES as WEATHER_TITLES, WeatherConfig
 from ..services.airline import AirlineProfile, PROFILE_REGISTRY, SERVICES, TEMPLATES, profile_values, validate_profile
 
@@ -25,7 +25,7 @@ TITLES = {target: label for label, target in INDEX.values() if target != 'STATUS
 TITLES.update({'SYSTEM CONFIG': 'OPENCMU CONFIG', 'CONFIG FIELDS': 'AIRLINE FIELDS',
                'CONFIG REQUEST': 'LOADSHEET REQUEST', 'CONFIG TEMPLATES': 'MESSAGE TEMPLATES',
                'CONFIG TEMPLATE': 'EDIT TEMPLATE', 'CONFIG SAVE': 'VERIFY AIRLINE SAVE',
-               DETAILS: 'DIAGNOSTICS'})
+               DETAILS: 'DIAGNOSTICS', RECOVERY: 'RESET LOCAL SESSION'})
 TITLES.update(WEATHER_TITLES)
 SCREENS = frozenset(TITLES)
 PRESETS = tuple(PROFILE_REGISTRY)
@@ -49,6 +49,8 @@ class ConfigPages:
         self.restart_required = False
 
     def discard(self):
+        self.recovery_context = None
+        self.recovery_rendered = False
         self.staged = None
         self.original = None
         self.snapshot = None
@@ -146,8 +148,18 @@ class ConfigPages:
             self.weather.begin()
             c.go(WEATHER_CONFIG)
             return
+        if s == RECOVERY:
+            service = c.atc.service
+            if code == 11 and self.recovery_rendered and self.recovery_context == service.recovery_context:
+                service.reset()
+                c.back()
+            return
         if s == 'CONFIG DIAGNOSTICS':
-            if code == 1:
+            if code == 9 and getattr(c.atc.service, 'can_reset', False):
+                self.recovery_context = c.atc.service.recovery_context
+                self.recovery_rendered = False
+                c.go(RECOVERY)
+            elif code == 1:
                 self.toggle_diagnostics(c)
             elif code == 10 and getattr(c.link, 'weather', None):
                 c.go(ATIS_RESULTS)
@@ -256,7 +268,8 @@ class ConfigPages:
         screen = c.screen
         frame = Frame()
         frame.heading(TITLES[screen])
-        action(frame, 6, 'RETURN')
+        if screen != RECOVERY:
+            action(frame, 6, 'RETURN')
         if screen in WEATHER_TITLES:
             self.weather.render(c, frame)
         elif screen == 'SYSTEM CONFIG':
@@ -267,10 +280,16 @@ class ConfigPages:
             action(frame, 1, 'ON' if self.diagnostic_mode else 'OFF')
             frame.put(3, 'VERSION', size=1)
             frame.put(4, __version__)
+            if getattr(c.atc.service, 'can_reset', False):
+                action(frame, 9, 'ATC RECOVERY')
             if getattr(c.link, 'weather', None):
                 action(frame, 10, 'ATIS RESULTS')
             if self.diagnostic_mode:
                 action(frame, 11, 'DETAILS')
+        elif screen == RECOVERY:
+            self.recovery_rendered = (self.recovery_context is not None
+                                      and self.recovery_context == c.atc.service.recovery_context)
+            render_recovery(frame, self.recovery_rendered)
         elif screen == DETAILS:
             render_details(c, frame, self.hardware_status)
         elif screen in ('CONFIG AIRLINE', 'CONFIG AOC', 'CONFIG PROFILES', 'CONFIG FIELDS',
@@ -299,7 +318,7 @@ class ConfigPages:
     @staticmethod
     def atc_mode(c):
         service = c.atc.service
-        if not getattr(service, 'external_trial', False):
+        if not getattr(service, 'network_atc', False):
             return 'LOCAL / OFFLINE'
         return 'CPDLC ENABLED' if service.live_sim else 'OFFLINE FIXTURE'
 
@@ -360,12 +379,16 @@ class ConfigPages:
             for r, (line, size) in enumerate(pages[c.page], 2):
                 frame.put(r, line, size=size)
             self.review_seen.add(c.page)
-            if c.page == len(pages)-1 and len(self.review_seen) == len(pages):
+            if self.busy(c):
+                frame.put(10, 'END SESSION FIRST', size=1)
+            elif c.scratch:
+                frame.put(10, 'CLEAR SCRATCHPAD', size=1)
+            elif c.page == len(pages)-1 and len(self.review_seen) == len(pages):
                 action(frame, 11, 'SAVE')
             else:
                 frame.put(10, 'REVIEW ALL PAGES', size=1)
             action(frame, 12, 'CANCEL')
         if screen in ('CONFIG AIRLINE', 'CONFIG PROFILES', 'CONFIG AOC'):
-            if data != self.original:
+            if data != self.original and not self.busy(c) and not c.scratch:
                 action(frame, 11, 'VERIFY')
             action(frame, 12, 'DISCARD')

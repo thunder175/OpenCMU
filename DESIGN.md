@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.8b
+# OpenCMU design history through v0.8.9
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -25,6 +25,25 @@ Documented avionics presentation and interaction conventions take precedence ove
 Record each intentional deviation from the reference documentation with its supporting rationale in [PAGE_FIDELITY.md](docs/PAGE_FIDELITY.md).
 
 For the v0.8.9 presentation review and subsequent CDU work, prioritize reference fidelity first, intuitive implementation second, and software convenience third.
+
+## v0.8.9 shared runtime boundaries
+
+| Boundary | Current implementation |
+| --- | --- |
+| Session and communications | `core/session.py` composes shared application state, communications services and airline functionality. `services/hoppie.py` owns the serialized ACARS transport. `services/live_atc.py` owns CPDLC session identity, dialogue correlation, delivery and authority transitions. |
+| Operational and synthetic ATC | CDU pages consume the common operations in `services/atc_interface.py`. `services/atc_log.py` provides common record creation and reading. VirtualATC owns synthetic behavior and optional local disk history. |
+| Page definitions and logical display | `core/cdu.py` coordinates scratchpad and navigation. `pages/` owns shared action eligibility and presentation. `display/renderer.py` emits the logical 24 × 14 frame. |
+| Aircraft integration | `aircraft/` provides the FlightFactor stock loader and MENU presentation contract. The Lua router preserves the captain device routes and native FMC fallback. FlightFactor 757/767 remains the supported aircraft family. |
+| Terminal integration | `interfaces/mobiflight.py` owns hardware publication and lifecycle. `interfaces/softcdu.py` owns Tk UI, desktop keys and standalone lifecycle. Both hand off logical keys and render state to the shared session. |
+| Airline and offline tooling | Airline profiles remain data and service definitions. `interfaces/development.py` composes offline fixtures and synthetic identities. |
+
+Transport health, CPDLC recovery and hardware health remain distinct. A hardware bridge loss changes native routing and display eligibility. Only a network or dialogue event can invalidate a live CPDLC session. A successful poll restores transport, while old CPDLC dialogue actions require independent reconciliation. The live log can discard old reviewed and resolved entries while protocol replay and request correlation are retained within their safety limits. [Assessment and measurements](docs/V089_ASSESSMENT.md) · [Protocol evidence and limits](docs/HOPPIE_ICD.md)
+
+## Runtime efficiency requirement
+
+OpenCMU shall remain a lightweight, hardware-first aircraft communications application with minimal impact on its host environment. When operating within MobiFlight, OpenCMU shall avoid materially degrading MobiFlight performance, hardware responsiveness, simulator communication or native FMC functionality.
+
+The MobiFlight captain installation is the primary reference. The shared runtime favors the standard library, the existing worker and event-driven publication. The diagnostic journal uses one event-driven storage writer so a slow filesystem never occupies the Hoppie executor or the MobiFlight event loop. The writer can outlive the bounded shutdown wait if storage stalls. Only significant events enter the journal. CDU rendering, key input, the heartbeat and display publication enqueue bounded in-memory data and read diagnostic counters. Existing ACARS review and private CONFIG saves still use their original local persistence paths. Physical performance acceptance requires the actual simulator and CDU. [Journal design and privacy](docs/COMMS_JOURNAL.md)
 
 ## Original design baseline — 0.6.5
 

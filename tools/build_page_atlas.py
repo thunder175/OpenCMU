@@ -19,7 +19,8 @@ from opencmu.core.session import Session
 from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
 from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
-from opencmu.pages.diagnostics import DETAILS
+from opencmu.pages.diagnostics import DETAILS, RECOVERY
+from opencmu.services.comms_journal import CommsJournal
 from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
 from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
 from opencmu.pages.weather_config import ATIS_RESULTS
@@ -218,7 +219,7 @@ def build_pages():
     pages = []
     with (tempfile.TemporaryDirectory() as folder,
           patch('opencmu.core.cdu.datetime', FixedClock),
-          patch('opencmu.services.virtual_atc.datetime', FixedClock),
+          patch('opencmu.services.atc_log.datetime', FixedClock),
           patch('opencmu.services.hoppie.datetime', FixedClock)):
         root = Path(folder)
         (root/'config.json').write_text(json.dumps({'airline': {'preset': 'pagani-air-cargo',
@@ -242,9 +243,13 @@ def build_pages():
                 session.key(1)
                 pages.append(capture(session, 'CONFIG', target, 'diagnostic mode on'))
                 session.key(11)
-                for name in ('transport', 'protocol', 'hardware'):
+                for name in ('transport', 'protocol', 'hardware', 'journal not enabled'):
                     pages.append(capture(session, 'CONFIG', DETAILS, name))
                     session.key(29)
+                link.journal = CommsJournal(root)
+                link.journal.status = 'FILE LIMIT'
+                pages.append(capture(session, 'CONFIG', DETAILS, 'journal capacity reached'))
+                link.journal = None
                 session.key(6)
                 session.key(1)
             if target == 'CONFIG FLIGHT':
@@ -398,6 +403,7 @@ def build_pages():
             atc.selected = uplink
             atc.response = 'WILCO'
             atc.logon_confirmation = ('OCMUT1', 'PAC42', trial.connection_generation)
+            atc.recovery_context = trial.recovery_context
             if name == 'LOG':
                 atc.log_scope = 'CURRENT'
             if name == 'VERIFY REQUEST':
@@ -433,6 +439,8 @@ def build_pages():
         live.flight = c.fields['flight'] = link.active
         live.logon_id = live.session_id = 1
         live.state, live.active = 'LOGON ACCEPTED', True
+        atc.go('LOGON')
+        pages.append(capture(session, 'ATC', 'LOGON', 'healthy live session'))
         live.receive('PAC42', 'SIMA', '/data2/21//WU/' + BODY)
         atc.go('LOGON')
         pages.append(capture(session, 'ATC', 'LOGON', 'live simulation with unread uplink'))
@@ -500,6 +508,12 @@ def build_pages():
         c.go('STATUS')
         pages.append(capture(session, 'ACARS', 'STATUS', 'operational link'))
         session.config()
+        session.key(5)
+        pages.append(capture(session, 'CONFIG', 'CONFIG DIAGNOSTICS', 'live reconciliation available'))
+        session.key(9)
+        pages.append(capture(session, 'CONFIG', RECOVERY, 'operator-initiated recovery'))
+        session.key(6)
+        session.key(6)
         session.key(8)
         pages.append(capture(session, 'CONFIG', 'CONFIG ATC', 'live simulation KUSA'))
         session.menu()
@@ -517,7 +531,9 @@ def html_atlas(pages):
                         if cell else '<span> </span>' for cell in page.cells)
         meta = f'{page.reference} Fig. {page.figure} · ' if page.figure else ''
         controls = ' · '.join(page.controls) or 'No action shown in this state'
-        status = ('Unavailable' if any('NOT IMPLEMENTED' in line for line in text_rows(page.cells))
+        rows = text_rows(page.cells)
+        heading = rows[0].strip()
+        status = ('Unavailable' if any('NOT IMPLEMENTED' in line for line in rows)
                   else 'Experimental' if page.system == 'ATC' and (page.state.startswith('live simulation') or page.state in {
                       'validation', 'LOGON SENDING', 'LOGON RELAYED', 'LOGON ACCEPTED', 'LOGON REJECTED',
                       'UNAVAILABLE', 'RECOVERY REQUIRED', 'UNCERTAIN'}) else 'Implemented')
@@ -525,7 +541,7 @@ def html_atlas(pages):
         frame_id = f'{page.system.lower()}-{slug}-{index}'
         cards.append(
             f'<article id="{frame_id}" data-category="{escape(page.system)}" '
-            f'data-page="{escape(page.screen)}" data-state="{escape(page.state or "default")}">'
+            f'data-page="{escape(page.screen)}" data-heading="{escape(heading)}" data-state="{escape(page.state or "default")}">'
             f'<h2>{escape(page.system)} · {escape(page.screen)} '
             f'<a class="permalink" href="#{frame_id}" aria-label="Link to this frame">#</a></h2>'
             f'<p>{escape(page.state or "default")} · <strong>{status}</strong></p>'
@@ -552,7 +568,7 @@ function filter() {
     for (const card of cards) {
         card.hidden = (category.value && card.dataset.category !== category.value) ||
                        (state.value && card.dataset.state !== state.value) ||
-                       !card.dataset.page.toLowerCase().includes(query);
+                       ![card.dataset.page, card.dataset.heading].some(value => value.toLowerCase().includes(query));
         if (!card.hidden) shown++;
     }
     count.textContent = shown + ' / ' + cards.length + ' frames';

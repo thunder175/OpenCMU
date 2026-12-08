@@ -1,7 +1,10 @@
 """Opt-in Hoppie CPDLC for flight simulation and offline protocol fixtures.
 For flight simulation only. Facility transfers use explicit simulation protocol messages.
 """
-from .virtual_atc import VirtualATC
+from dataclasses import dataclass
+from hashlib import sha256
+
+from .atc_log import ATCLog
 from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
 from .hoppie import CALL
 from .cpdlc_handoff import HANDOFF_TIMEOUT, Handoff, handoff_destination
@@ -11,8 +14,31 @@ from time import monotonic
 
 VALIDATION_PEER = re.compile(r'OCMUT[A-Z0-9]{1,3}')
 VALIDATION_PENDING = frozenset(('OPEN', 'REVIEWED', 'STANDBY'))
-ACTIONABLE_STATES = VALIDATION_PENDING | {'QUEUED', 'SENDING'}
+ACTIONABLE_STATES = VALIDATION_PENDING | {'QUEUED'}
 REQUEST_PENDING = frozenset(('PENDING', 'STANDBY', 'REPLY OPEN'))
+REVIEWED_HISTORY = 512
+PRUNE_INTERVAL = 64
+SESSION_REPLAY_LIMIT = 16_384
+LAUNCH_REPLAY_LIMIT = 65_536
+
+
+@dataclass(frozen=True, slots=True)
+class SeenUplink:
+    fingerprint: bytes
+    mrn: int | None
+    handoff: bool
+
+
+def packet_fingerprint(packet):
+    # Include the canonical decoded fields, even for unknown response attributes.
+    # An exact duplicate with leading zeros in its wire IDs stays a duplicate.
+    content = f'{packet.min}/{packet.mrn}/{packet.ra}/{packet.body}'
+    return sha256(content.encode('utf-8', errors='surrogatepass')).digest()
+
+
+def replay_identity(owner, peer, fingerprint):
+    scope = f'{owner}/{peer}/'.encode('ascii')
+    return sha256(scope + fingerprint).digest()
 LOGON_DENIALS = frozenset((
     'LOGON REJECTED', 'LOGON FAILED', 'UNABLE', 'UNABLE LOGON, REVERT TO VOICE',
     'FLIGHT PLAN NOT HELD',
@@ -35,13 +61,15 @@ UNAVAILABLE_NOTICES = frozenset({
 })
 
 
-class LiveATC(VirtualATC):
-    external_trial=True
-    def __init__(self,link,peer='',*,kusa_trial=False,manual_station=False,manual=False,validation_peers=(),live_sim=False):
+class LiveATC(ATCLog):
+    network_atc = True
+    require_review = True
+
+    def __init__(self, link, *, validation_peers=()):
         super().__init__()
-        if live_sim and (link.mode != 'live' or peer or manual or kusa_trial or validation_peers):
-            raise ValueError('Live Simulation requires a live link and pilot-selected station')
-        self.live_sim = live_sim
+        self.live_sim = not validation_peers
+        if self.live_sim and link.mode != 'live':
+            raise ValueError('Live Simulation requires a live link')
         self.handoff = None
         self.requests = {}  # Local wire MIN to current outbound request
         self.request_answers = {}  # Local wire MIN to the first recognized final uplink
@@ -49,28 +77,66 @@ class LiveATC(VirtualATC):
         self.manual_logon_deadline = None
         self.validation_peers = frozenset(validation_peers)
         self.response_validation = bool(self.validation_peers)
-        if self.response_validation and (peer or manual or kusa_trial or not all(
-                VALIDATION_PEER.fullmatch(value) for value in self.validation_peers)):
-            raise ValueError('Response validation requires explicitly agreed OCMUT test peers')
-        if manual and (peer or kusa_trial):
-            raise ValueError('Manual mode requires pilot station selection')
-        if not (manual or self.response_validation or live_sim) and (not CALL.fullmatch(peer) or peer in ('SERVER','DEMO') or (peer=='KUSA') != bool(kusa_trial)):
-            raise ValueError('Choose a private cooperating test peer')
-        self.link=link; self.peer=peer; self.station=peer; self.kusa_trial=kusa_trial
-        self.manual = manual
-        self.sequential = manual or self.response_validation or live_sim
-        self.require_review = self.response_validation or live_sim
-        self.manual_station = self.sequential or (manual_station and not kusa_trial)
+        if not all(VALIDATION_PEER.fullmatch(value) for value in self.validation_peers):
+            raise ValueError('Response validation requires an OCMUT fixture peer')
+        self.link = link
+        self.peer = ''
         self.dialogues = {}  # Current peer MIN to local inbound message
         self.session_stations = {}
-        self.reused_station = False
-        self.prior_unreferenced = {}
+        self.prior_unreferenced = set()
+        self._unreferenced_count = 0
+        self._log_changes = 0
         self.connection_generation = 0
         self.state='OFF'; self.error=''; self.uncertain=False
         self.service_availability = 'UNKNOWN'
         self.refs={}; self.seen={}; self.next_min=1; self.logon_id=None
         self.duplicates=0; self.rejected=0; self.inflight=False
         link.cpdlc_handler=self
+
+    def _journal_state(self, event, previous, outcome):
+        self.link.journal_event('cpdlc', event, session=self.session_id, flight=self.flight,
+                                facility=self.peer, previous=previous, outcome=outcome)
+
+    def _set_state(self, state):
+        previous = self.state
+        self.state = state
+        if previous != state:
+            self._journal_state('session_state', previous, state)
+
+    def _set_service(self, state):
+        previous = self.service_availability
+        self.service_availability = state
+        if previous != state:
+            self._journal_state('service_state', previous, state)
+
+    def _handoff_event(self, transfer):
+        self.link.journal_event('cpdlc', 'handoff', session=self.session_id, flight=self.flight,
+                                facility=transfer.source, target=transfer.target,
+                                outcome=transfer.outcome or transfer.phase)
+
+    def _reject(self, peer, reason, packet=None):
+        self.link.journal_event('cpdlc', 'packet_rejected', throttle=True, session=self.session_id,
+                                flight=self.flight, facility=peer, error=reason, direction='RX',
+                                min=packet.min if packet else None, mrn=packet.mrn if packet else None)
+        return False
+
+    def _journal_message(self, message, packet=None, *, review=False):
+        if self.link.journal is None:
+            return
+        fields = {}
+        if packet is not None:
+            fields.update(min=packet.min, mrn=packet.mrn, body=packet.body)
+        self.link.journal_event('cpdlc', 'message_reviewed' if review else 'message',
+                                session=message.session, flight=message.flight,
+                                facility=self.session_stations.get(message.session, self.peer),
+                                direction=message.direction, message_id=message.ident,
+                                outcome=message.status, **fields)
+
+    def record(self, direction, body, *, packet=None, **fields):
+        message = super().record(direction, body, **fields)
+        if packet is not None:
+            self._journal_message(message, packet)
+        return message
 
     @classmethod
     def from_config(cls, link, config=None):
@@ -83,9 +149,9 @@ class LiveATC(VirtualATC):
         if profile == 'local':
             return None
         if link.mode != 'live':
-            raise ValueError('experimental ATC requires live ACARS mode')
+            raise ValueError('Live Simulation requires live ACARS mode')
         if profile == 'live-sim' and not {'peer', 'peers', 'peer_consent'}.intersection(config):
-            return cls(link, live_sim=True)
+            return cls(link)
         raise ValueError('Select live-sim for authorized CPDLC or local for local ATC')
 
     @classmethod
@@ -99,31 +165,53 @@ class LiveATC(VirtualATC):
     def valid_station(self, value):
         if self.response_validation:
             return value in self.validation_peers
-        if self.live_sim:
-            return re.fullmatch(r'[A-Z]{4}', value) is not None and value != 'DEMO'
-        if self.manual:
-            return re.fullmatch(r'[A-Z0-9]{4}', value) is not None and value != 'DEMO'
-        return value == self.peer
+        return re.fullmatch(r'[A-Z]{4}', value) is not None and value != 'DEMO'
 
     @property
     def can_start(self):
-        return not self.locked and (self.sequential or not self.session_id)
+        return not self.locked
+
+    def can_logon(self, station, flight):
+        return (self.can_start and self.online and not self.link.busy
+                and self.valid_station(station) and flight == self.link.active and flight != station)
 
     @property
     def can_confirm_closure(self):
-        return not self.inflight and ((not self.live_sim and self.state == 'END RELAYED') or
-            self.sequential and self.state in ('RECOVERY REQUIRED', 'UNCERTAIN', 'REVIEW REQUIRED'))
+        return not self.inflight and (
+            self.state in ('RECOVERY REQUIRED', 'UNCERTAIN', 'REVIEW REQUIRED')
+            or (self.response_validation and self.state == 'END RELAYED')
+        )
 
     @property
     def can_end(self):
         return (self.state == 'LOGON ACCEPTED' and self.online and not self.inflight
-                and not self.uncertain and not self.handoff_pending and not self.pending and not self.pending_request)
+                and not self.link.busy and not self.uncertain and not self.handoff_pending
+                and not self.pending and not self.pending_request)
 
     @property
     def locked(self):
         if self.live_sim and self.state == 'END RELAYED':
             return False
-        return self.state not in ('OFF', 'REJECTED', 'LOGON REJECTED', 'PEER CLOSED', 'LOCAL CLOSED')
+        return self.state not in ('OFF', 'LOGON REJECTED', 'PEER CLOSED')
+    @property
+    def can_reset(self):
+        return self.locked and not self.inflight and not self.handoff_pending
+
+    @property
+    def needs_recovery(self):
+        return self.can_reset and (
+            self.can_confirm_closure or self.pending_request or bool(self.pending)
+            or any(message.status == 'CONFLICT' for message in self.dialogues.values())
+            or (self.handoff is not None and self.handoff.source_released
+                and self.handoff.outcome in ('TRANSFER CANCELLED', 'TRANSFER INTERRUPTED', 'TRANSFER TIMEOUT'))
+        )
+
+    @property
+    def recovery_context(self):
+        if self.can_reset:
+            return self.session_id, self.connection_generation, self.flight, self.state
+        return None
+
     @property
     def link_online(self):
         return self.link.mode == 'live' and bool(self.link.active) and self.link.status in ('LINK READY', 'CONNECTED')
@@ -134,14 +222,16 @@ class LiveATC(VirtualATC):
 
     @property
     def responses_enabled(self):
-        return (not (self.kusa_trial or self.manual) and self.state == 'LOGON ACCEPTED'
+        return not self.link.busy and self.responses_available
+
+    @property
+    def responses_available(self):
+        return (self.state == 'LOGON ACCEPTED'
                 and self.service_availability == 'AVAILABLE' and self.online
                 and not self.inflight and not self.uncertain)
 
     @property
     def pending(self):
-        if not self.require_review:
-            return super().pending
         return [m for m in self.dialogues.values() if m.status in VALIDATION_PENDING]
 
     @property
@@ -155,6 +245,10 @@ class LiveATC(VirtualATC):
 
     @property
     def request_ready(self):
+        return not self.link.busy and self.request_available
+
+    @property
+    def request_available(self):
         return (self.live_sim and self.active and self.state == 'LOGON ACCEPTED' and self.online
                 and not self.uncertain and not self.inflight and self._request_service_available()
                 and not self.handoff_pending and not self.pending_request and self.next_min < MAX_MESSAGE_ID)
@@ -164,7 +258,7 @@ class LiveATC(VirtualATC):
         return LIVE_REQUEST_KINDS
 
     def prepare_request(self, kind, entry):
-        if self.request_ready and live_request_body(kind, entry):
+        if self.request_available and live_request_body(kind, entry):
             self._request_draft = RequestDraft(self.session_id, kind, entry, live=True)
             return self._request_draft
         return None
@@ -185,6 +279,7 @@ class LiveATC(VirtualATC):
                 message.status = 'PENDING'
             elif not ok and message.status in ('QUEUED', 'STALE'):
                 message.status = 'UNCERTAIN' if ok is False else 'NOT SENT'
+            self._journal_message(message, packet)
 
         if not self._send('Y', draft.body, None, complete, guard=permitted):
             return False
@@ -220,6 +315,8 @@ class LiveATC(VirtualATC):
 
     def expire_manual_logon(self):
         if self.manual_logon_deadline is not None and monotonic() >= self.manual_logon_deadline:
+            self.link.journal_event('cpdlc', 'logon_timeout', session=self.session_id, flight=self.flight,
+                                    facility=self.peer, min=self.logon_id, error='LOGON TIMEOUT')
             self.connection_reset()
             self.error = 'LOGON TIMEOUT - ASK ATC'
             self.link.wake()
@@ -242,10 +339,11 @@ class LiveATC(VirtualATC):
         """Keep the old authority before LOGOFF, or reconcile a relayed target logon."""
         phase = self.handoff.phase
         self.handoff.outcome = outcome
+        self._handoff_event(self.handoff)
         if phase == 'AWAITING REPLY':
             self.connection_reset()
         elif self.handoff.source_released:
-            self.state = 'END RELAYED'
+            self._set_state('END RELAYED')
         self.link.wake()
 
     def _observe_handoff(self, packet, target):
@@ -265,6 +363,7 @@ class LiveATC(VirtualATC):
                 or (self.handoff and self.handoff.source == self.peer and self.handoff.outcome != 'TRANSFER COMPLETE')):
             return 'INFO'
         self.handoff = Handoff(self.peer, target, monotonic() + HANDOFF_TIMEOUT)
+        self._handoff_event(self.handoff)
         self._request_draft = None
         return 'INFO'
 
@@ -290,34 +389,39 @@ class LiveATC(VirtualATC):
 
         def complete(ok, packet):
             self.record('TX', packet.body, status='RELAYED' if ok else 'NOT SENT' if ok is None else 'UNKNOWN',
-                        unread=False, response_required=False)
+                        unread=False, response_required=False, packet=packet)
             if not transfer.pending:
                 return
             if ok is False:
                 transfer.outcome = 'TRANSFER UNCERTAIN' if self.uncertain else 'TRANSFER INTERRUPTED'
+                self._handoff_event(transfer)
             elif ok is None:
                 if monotonic() >= transfer.deadline:
                     self._stop_handoff('TRANSFER TIMEOUT')
                 elif closing and (self.pending or self.pending_request):
                     transfer.phase = 'DRAINING'
+                    self._handoff_event(transfer)
                     self.error = ''
                 else:
                     self._stop_handoff('TRANSFER STOPPED')
             elif closing:
                 transfer.source_released = True
                 self.active = False
-                self._begin_session(transfer.target, self.peer, self.flight, preserve_unread=True)
-                self.state = 'TRANSFER PENDING'
+                self._begin_session(transfer.target, self.peer, self.flight)
+                self._set_state('TRANSFER PENDING')
                 transfer.phase = 'LOGON READY'
+                self._handoff_event(transfer)
             else:
                 self.logon_id = packet.min
-                self.state = 'LOGON RELAYED'
+                self._set_state('LOGON RELAYED')
                 transfer.phase = 'AWAITING REPLY'
+                self._handoff_event(transfer)
                 transfer.deadline = monotonic() + HANDOFF_TIMEOUT
 
         if self._send('N' if closing else 'Y', 'LOGOFF' if closing else 'REQUEST LOGON', None,
                       complete, guard=permitted):
             transfer.phase = 'LOGOFF SENDING' if closing else 'LOGON SENDING'
+            self._handoff_event(transfer)
         else:
             self._stop_handoff('TRANSFER STOPPED')
 
@@ -325,18 +429,22 @@ class LiveATC(VirtualATC):
         self.manual_logon_deadline = None
         if self.handoff_pending:
             self.handoff.outcome = 'TRANSFER INTERRUPTED'
+            self._handoff_event(self.handoff)
         self.connection_generation += 1
         if not self.locked or self.state == 'RECOVERY REQUIRED':
             return
         self.active = False
-        self.service_availability = 'UNKNOWN'
+        self._set_service('UNKNOWN')
         self.invalidate_pending()
-        self.state = 'RECOVERY REQUIRED'
+        self._set_state('RECOVERY REQUIRED')
         self.error = 'CHECK PEER / RESET'
 
     def _send(self,ra,body,mrn,complete,*,guard=None):
         if not self.online or self.inflight or self.uncertain or self.link.active!=self.flight:
             self.error='CHECK LINK / SESSION'; return False
+        if self.link.busy:
+            self.error = 'LINK BUSY'
+            return False
         limit = MAX_MESSAGE_ID if self.live_sim else 63
         if self.next_min > limit or (self.next_min == limit and body != 'LOGOFF'):
             self.error = 'ID LIMIT - END SESSION'
@@ -352,6 +460,10 @@ class LiveATC(VirtualATC):
 
         def done(ok):
             self.inflight=False
+            if ok is False:
+                self.link.journal_event('cpdlc', 'delivery_uncertain', session=self.session_id,
+                                        flight=flight, facility=peer, direction='TX', min=packet.min,
+                                        mrn=packet.mrn, error='DELIVERY UNKNOWN')
             if epoch is not self.link.connection_epoch or generation != self.connection_generation:
                 complete(None if ok is None else False, packet)
                 self.link.wake()
@@ -359,9 +471,9 @@ class LiveATC(VirtualATC):
             if ok is None:
                 self.error = 'RESPONSE NOT SENT'
             if ok is False:
-                self.uncertain=True; self.error='DELIVERY UNKNOWN'; self.state='UNCERTAIN'
+                self.uncertain=True; self.error='DELIVERY UNKNOWN'; self._set_state('UNCERTAIN')
                 self.active = False
-                self.service_availability = 'UNKNOWN'
+                self._set_service('UNKNOWN')
             complete(ok,packet)
             if ok is False:
                 self.invalidate_pending()
@@ -373,54 +485,48 @@ class LiveATC(VirtualATC):
     def connect(self,station,flight):
         if self.locked or not self.online or not self.valid_station(station) or flight!=self.link.active or flight==station:
             self.error='CHECK FLIGHT ID / LINK'; return False
-        # Legacy trials allow one session. Sequential profiles retain the launch-wide ID budget.
-        if not self.can_start:
-            self.error='RESTART WITH FRESH ID'; return False
         previous_peer, previous_flight = self.peer, self.flight
-        if self.sequential:
-            self.peer = station
+        self.peer = station
         self.flight=flight
         def complete(ok,p):
             if ok:
                 self.logon_id=p.min
-                self.state = 'LOGON RELAYED'
+                self._set_state('LOGON RELAYED')
                 self.manual_logon_deadline = monotonic() + MANUAL_LOGON_TIMEOUT
             elif ok is None and self.state == 'LOGON SENDING':
-                self.state = 'LOGON REJECTED'  # Guard stopped transmission before network I/O.
+                self._set_state('LOGON REJECTED')  # Guard stopped transmission before network I/O.
                 self.error = 'LOGON NOT SENT'
             self.record('TX', p.body, status='RELAYED' if ok else 'NOT SENT' if ok is None else 'UNKNOWN',
-                        unread=False, response_required=False)
+                        unread=False, response_required=False, packet=p)
         if not self._send('Y','REQUEST LOGON',None,complete):
             self.peer, self.flight = previous_peer, previous_flight
             return False
         self.handoff = None
         self._begin_session(station, previous_peer, previous_flight)
-        self.state = 'LOGON SENDING'
+        self._set_state('LOGON SENDING')
         return True
 
-    def _begin_session(self, station, previous_peer, previous_flight, *, preserve_unread=False):
-        if self.sequential:
-            if self.live_sim and self.seen:
-                prior = self.prior_unreferenced.setdefault((previous_flight, previous_peer), set())
-                prior.update(packet for packet in self.seen.values() if packet.mrn is None)
-            self.reused_station = self.manual and station in self.session_stations.values()
-            if not preserve_unread:
-                for message in self.messages:
-                    message.unread = False
-            self.archive.extend(self.messages)
-            self.messages.clear()
-            self.seen.clear()
-            if not self.response_validation:
-                self.refs.clear()
-            self.dialogues.clear()
-            self.requests.clear()
-            self.request_answers.clear()
-            self.logon_reply_id = None
-            self.service_availability = 'UNKNOWN'
-            self.logon_id = None
-            self.peer = self.station = station
+    def _begin_session(self, station, previous_peer, previous_flight):
+        if self.live_sim:
+            self.prior_unreferenced.update(
+                replay_identity(previous_flight, previous_peer, uplink.fingerprint)
+                for uplink in self.seen.values() if uplink.mrn is None
+            )
+        self.archive.extend(self.messages)
+        self.messages.clear()
+        self.seen.clear()
+        self._unreferenced_count = 0
+        self.refs.clear()
+        self.dialogues.clear()
+        self.requests.clear()
+        self.request_answers.clear()
+        self.logon_reply_id = None
+        self._set_service('UNKNOWN')
+        self.logon_id = None
+        self.peer = self.station = station
         self.session_id += 1
         self.session_stations[self.session_id] = station
+        self.prune_reviewed_log()
 
     def receive(self,owner,peer,raw):
         # False means preserve in the existing diagnostic inbox.
@@ -428,84 +534,78 @@ class LiveATC(VirtualATC):
         if self.handoff_pending and self.handoff.phase == 'AWAITING REPLY' and monotonic() >= self.handoff.deadline:
             self._stop_handoff('TRANSFER TIMEOUT')
         if (not self.online or owner != self.flight or peer != self.peer
-                or self.state not in ('LOGON RELAYED', 'LOGON ACCEPTED', 'LOGON REJECTED', 'REJECTED')):
-            return False
+                or self.state not in ('LOGON RELAYED', 'LOGON ACCEPTED', 'LOGON REJECTED')):
+            return self._reject(peer, 'SESSION OR FACILITY')
         try: p=decode(raw)
         except CodecError:
             self.rejected+=1
-            if self.kusa_trial: self._diagnostic(raw)
-            return False
-        if self.state in ('LOGON REJECTED', 'REJECTED'):
-            if p.mrn == self.logon_id and self.seen.get(p.min) == p:
+            return self._reject(peer, 'INVALID PACKET')
+        fingerprint = packet_fingerprint(p)
+        earlier = self.seen.get(p.min)
+        if self.state == 'LOGON REJECTED':
+            if p.mrn == self.logon_id and earlier and earlier.fingerprint == fingerprint:
                 self.duplicates += 1
                 return True
-            return False
+            return self._reject(peer, 'SESSION OR FACILITY', p)
         if self.response_validation and (p.min < 1 or p.mrn != self.logon_id):
             # The validation peer must correlate uplinks to the current logon.
             self.rejected += 1
-            return False
+            return self._reject(peer, 'CORRELATION', p)
         request = self.requests.get(p.mrn)
         if self.live_sim and (p.min < 1 or (p.mrn is not None and p.mrn != self.logon_id and request is None)):
             self.rejected += 1
-            return False
-        if self.manual and ((p.mrn is not None and p.mrn != self.logon_id)
-                            or (self.reused_station and p.mrn is None)):
-            # An unsolicited uplink has no session discriminator on the wire.
+            return self._reject(peer, 'CORRELATION', p)
+        if self.live_sim and p.mrn is None and replay_identity(owner, peer, fingerprint) in self.prior_unreferenced:
             self.rejected += 1
-            return False
-        if self.live_sim and p.mrn is None and p in self.prior_unreferenced.get((owner, peer), ()):
-            self.rejected += 1
-            return False
-        if p.min in self.seen:
-            if self.seen[p.min]==p: self.duplicates+=1; return True
+            return self._reject(peer, 'REPLAY', p)
+        if earlier:
+            if earlier.fingerprint == fingerprint:
+                self.duplicates += 1
+                return True
             self.rejected += 1
             message = self.dialogues.get(p.min)
             if self.live_sim:
-                earlier_ref = self.seen[p.min].mrn
+                earlier_ref = earlier.mrn
                 conflicting_ref = earlier_ref if earlier_ref in self.requests else p.mrn
                 if conflicting_ref in self.requests:
                     return self._request_conflict(conflicting_ref, p)
                 if self.state == 'LOGON RELAYED' or p.min == self.logon_reply_id or (
-                        self.handoff_pending and handoff_destination(self.seen[p.min].body)):
+                        self.handoff_pending and earlier.handoff):
                     self.connection_reset()
             if message and message.status in ACTIONABLE_STATES:
                 message.status = 'CONFLICT'
                 self.link.wake()
-            return False
+            return self._reject(peer, 'MIN CONFLICT', p)
+        if (len(self.seen) >= SESSION_REPLAY_LIMIT
+                or (self.live_sim and p.mrn is None
+                    and len(self.prior_unreferenced) + self._unreferenced_count >= LAUNCH_REPLAY_LIMIT)):
+            self.rejected += 1
+            self.connection_reset()
+            self.error = 'UPLINK LIMIT - CHECK ATC'
+            self.link.wake()
+            return self._reject(peer, 'UPLINK LIMIT', p)
         body=p.body.strip().upper()
         text = ' '.join(body.replace('@_@', ' ').replace('@', ' ').split())
         kusa = self.live_sim and peer == 'KUSA'
         notice = text.rstrip('.')
-        if self.state=='LOGON RELAYED':
-            if p.mrn is None or p.mrn != self.logon_id or p.ra not in ('N', 'NE'):
-                if self.kusa_trial: self._diagnostic(raw)
-                return False
-            # Correlation determines where the message is reviewed. Only a known
-            # outcome can change the session or end its reply timer.
-            self.record('RX', p.body, status='INFO', response_required=False)
-            accepted = notice == 'LOGON ACCEPTED'
-            denied = notice in LOGON_DENIALS or (kusa and notice == KUSA_OUTSIDE_COVERAGE)
-            if accepted or denied:
-                self.manual_logon_deadline = None
-                self.active = accepted
-                self.logon_reply_id = p.min
-                self.state = 'LOGON ACCEPTED' if accepted else 'LOGON REJECTED' if self.sequential else 'REJECTED'
-                if self.handoff_pending and self.handoff.phase == 'AWAITING REPLY':
-                    self.handoff.outcome = 'TRANSFER COMPLETE' if accepted else 'TRANSFER REJECTED'
+        if self.state == 'LOGON RELAYED':
+            if not self._receive_logon_reply(p, notice, kusa):
+                return self._reject(peer, 'CORRELATION', p)
         elif self.live_sim and text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY')):
             status = self._observe_handoff(p, handoff_destination(p.body))
-            self.record('RX', self._display_text(p), status=status, response_required=False)
+            self.record('RX', self._display_text(p), status=status, response_required=False, packet=p)
         else:
             informational = p.ra in ('N', 'NE')
             management = informational or not self.response_validation
             if management and (text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY'))
                                or notice in ('LOGOFF', 'LOG OFF', 'END SERVICE')
                                or (kusa and informational and notice == KUSA_OUTSIDE_COVERAGE)):
-                self.record('RX',self._display_text(p),status='INFO',response_required=False)
+                self.record('RX', self._display_text(p), status='INFO', response_required=False, packet=p)
                 if self.handoff_pending:
                     self.handoff.outcome = 'TRANSFER INTERRUPTED'
-                self.state='REVIEW REQUIRED'; self.active=False; self.error='CHECK ATC / SESSION'
-                self.service_availability = 'UNKNOWN'
+                    self._handoff_event(self.handoff)
+                self._set_state('REVIEW REQUIRED'); self.active=False; self.error='CHECK ATC / SESSION'
+                self._set_service('UNKNOWN')
                 self.invalidate_pending()
             elif management and body.startswith(('LOGON ACCEPTED', 'LOGON REJECTED', 'REQUEST LOGON')):
                 return False
@@ -523,36 +623,59 @@ class LiveATC(VirtualATC):
                     if request.status not in REQUEST_PENDING and not (available or unavailable):
                         return False
 
-                supported = (reply_required and (p.mrn is None or self.sequential) and not self.kusa_trial
-                             and self.service_availability != 'UNAVAILABLE')
+                supported = reply_required and self.service_availability != 'UNAVAILABLE'
                 if available or supported:
-                    self.service_availability = 'AVAILABLE'
+                    self._set_service('AVAILABLE')
                 final_answer = request is not None and request.status in REQUEST_PENDING and (supported or denial)
                 if final_answer:
                     request.status = 'REPLY OPEN' if supported else 'UNABLE'
                 elif request and request.status != 'REPLY OPEN' and informational and notice == 'STANDBY':
                     request.status = 'STANDBY'
                 if unavailable:
-                    self.service_availability = 'UNAVAILABLE'
+                    self._set_service('UNAVAILABLE')
                     self.invalidate_pending()
                     if self.handoff_pending:
                         self._stop_handoff('TRANSFER UNAVAILABLE')
-                status = ('READ ONLY' if self.manual else 'OPEN') if supported else ('INFO' if informational else 'UNSUPPORTED')
-                m = self.record('RX', self._display_text(p), status=status, response_required=supported and not self.manual)
-                self.refs[m.ident] = p
+                status = 'OPEN' if supported else ('INFO' if informational else 'UNSUPPORTED')
+                m = self.record('RX', self._display_text(p), status=status, response_required=supported, packet=p)
                 if final_answer:
                     self.request_answers[p.mrn] = m
-                if supported and not self.manual:
+                if supported:
+                    self.refs[m.ident] = p
                     self.dialogues[p.min] = m
-        self.seen[p.min]=p; self.link.wake(); return True
+        if self.live_sim and p.mrn is None:
+            self._unreferenced_count += 1
+        self.seen[p.min] = SeenUplink(fingerprint, p.mrn, bool(
+            self.live_sim and text.startswith('HANDOVER') and handoff_destination(p.body)))
+        self.log_changed()
+        self.link.wake()
+        return True
+
+    def _receive_logon_reply(self, p, notice, kusa):
+        if p.mrn is None or p.mrn != self.logon_id or p.ra not in ('N', 'NE'):
+            return False
+        # Correlation determines where the message is reviewed. Only a known
+        # outcome can change the session or end its reply timer.
+        self.record('RX', p.body, status='INFO', response_required=False, packet=p)
+        accepted = notice == 'LOGON ACCEPTED'
+        denied = notice in LOGON_DENIALS or (kusa and notice == KUSA_OUTSIDE_COVERAGE)
+        if accepted or denied:
+            self.manual_logon_deadline = None
+            self.active = accepted
+            self.logon_reply_id = p.min
+            self._set_state('LOGON ACCEPTED' if accepted else 'LOGON REJECTED')
+            if self.handoff_pending and self.handoff.phase == 'AWAITING REPLY':
+                self.handoff.outcome = 'TRANSFER COMPLETE' if accepted else 'TRANSFER REJECTED'
+                self._handoff_event(self.handoff)
+        return True
 
     def _request_conflict(self, reference, packet):
         self.requests[reference].status = 'CONFLICT'
         original = self.request_answers.get(reference)
         if original and original.status != 'RELAYED':
             original.status = 'CONFLICT'
-        message = self.record('RX', self._display_text(packet), status='CONFLICT', response_required=False)
-        self.refs[message.ident] = packet
+        self.record('RX', self._display_text(packet), status='CONFLICT', response_required=False, packet=packet)
+        self.log_changed()
         self.connection_reset()
         self.error = 'CONFLICT - CHECK ATC'
         self.link.wake()
@@ -562,28 +685,66 @@ class LiveATC(VirtualATC):
     def _display_text(packet):
         return packet.body.replace('@_@', '\n').replace('@', '\n')
 
-    def _diagnostic(self,raw):
-        body=str(raw)[:16000]
-        if not any(m.body==body and m.status=='UNVERIFIED' for m in self.messages):
-            self.record('RX',body,status='UNVERIFIED',response_required=False)
-        self.error='CHECK ATC LOG'; self.link.wake()
-
     @property
     def unread(self):
         return super().unread + [msg for msg in self.archive if msg.unread]
 
+    @property
+    def last_uplink_min(self):
+        return next(reversed(self.seen), None)
+
     def mark_read(self, msg):
-        if any(msg is item for item in self.archive):
-            msg.unread = False
+        if not msg.unread:
+            return
+        if msg.session != self.session_id:
+            if any(msg is item for item in self.archive):
+                msg.unread = False
+                self._journal_message(msg, review=True)
+                self.log_changed()
             return
         super().mark_read(msg)
-        if self.require_review and msg.session == self.session_id and not msg.unread and msg.status == 'OPEN':
-            msg.status = 'REVIEWED'
+        if not msg.unread:
+            if msg.status == 'OPEN':
+                msg.status = 'REVIEWED'
+            self._journal_message(msg, review=True)
+            self.log_changed()
+
+    def log_changed(self):
+        if len(self.archive) + len(self.messages) <= REVIEWED_HISTORY:
+            return
+        self._log_changes += 1
+        if self._log_changes >= PRUNE_INTERVAL:
+            self.prune_reviewed_log()
+
+    def prune_reviewed_log(self):
+        self._log_changes = 0
+        if len(self.archive) + len(self.messages) <= REVIEWED_HISTORY:
+            return
+
+        def reviewed(message):
+            return (not message.unread and message.status not in REQUEST_PENDING | {'QUEUED'}
+                    and not (message.response_required and message.status in ACTIONABLE_STATES)
+                    and not (message.session == self.session_id and message.status == 'CONFLICT'))
+
+        eligible = [message.ident for group in (self.archive, self.messages) for message in group
+                    if reviewed(message)]
+        if len(eligible) <= REVIEWED_HISTORY:
+            return
+        discarded = set(eligible[:-REVIEWED_HISTORY])
+        self.archive[:] = [message for message in self.archive if message.ident not in discarded]
+        self.messages[:] = [message for message in self.messages if message.ident not in discarded]
+        self.dialogues = {minimum: message for minimum, message in self.dialogues.items()
+                          if message.ident not in discarded}
+        for ident in discarded:
+            self.refs.pop(ident, None)
+        retained_sessions = {message.session for message in self.archive} | {self.session_id}
+        self.session_stations = {session: station for session, station in self.session_stations.items()
+                                 if session in retained_sessions}
 
     def response_choices(self, msg):
-        if self.kusa_trial or self.manual or not msg or msg.session != self.session_id:
+        if not msg or msg.session != self.session_id:
             return ()
-        if self.require_review and msg.status not in VALIDATION_PENDING:
+        if msg.status not in VALIDATION_PENDING:
             return ()
         packet = self.refs.get(msg.ident)
         if not packet:
@@ -591,11 +752,12 @@ class LiveATC(VirtualATC):
         return tuple(response for response in RESPONSES.get(packet.ra, ())
                      if response != 'STANDBY' or msg.status != 'STANDBY')
 
-    def can_respond_to(self, msg):
-        return (self.responses_enabled and msg is not None and msg.session == self.session_id
+    def can_respond_to(self, msg, *, for_send=True):
+        enabled = self.responses_enabled if for_send else self.responses_available
+        return (enabled and msg is not None and msg.session == self.session_id
                 and msg.direction == 'RX' and msg.response_required
                 and any(m is msg for m in self.messages)
-                and msg.status in (('REVIEWED', 'STANDBY') if self.require_review else ('OPEN', 'STANDBY')))
+                and msg.status in ('REVIEWED', 'STANDBY'))
 
     def respond(self, msg, response):
         if not self.can_respond_to(msg) or msg.unread or response not in self.response_choices(msg):
@@ -606,12 +768,11 @@ class LiveATC(VirtualATC):
         original_status = msg.status
         packet = self.refs[msg.ident]
         request = self.requests.get(packet.mrn)
-        queued_status = 'QUEUED' if self.require_review else 'SENDING'
         outgoing = None
 
         def complete(ok, packet):
-            status = 'RELAYED' if ok else 'NOT SENT' if ok is None else 'UNCERTAIN' if self.require_review else 'UNKNOWN'
-            if msg.status == queued_status:
+            status = 'RELAYED' if ok else 'NOT SENT' if ok is None else 'UNCERTAIN'
+            if msg.status == 'QUEUED':
                 session_available = self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
                 if ok is None:
                     msg.status = original_status if session_available else 'STALE'
@@ -621,24 +782,20 @@ class LiveATC(VirtualATC):
                     msg.status = status
             if ok and request and request.status == 'REPLY OPEN' and response != 'STANDBY':
                 request.status = 'ANSWERED'
-            if self.require_review:
-                outgoing.status = status
-                self.refs[outgoing.ident] = packet
-            else:
-                self.record('TX', f'{wire_text} / MSG {msg.ident}', status=status, unread=False,
-                            response_required=False)
+            outgoing.status = status
+            self._journal_message(outgoing, packet)
+            self.log_changed()
 
         def still_queued():
             return (self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
-                    and msg.session == self.session_id and msg.status == queued_status
+                    and msg.session == self.session_id and msg.status == 'QUEUED'
                     and (request is None or request.status == 'REPLY OPEN'))
 
         if not self._send(NO_RESPONSE, wire_text, packet.min, complete, guard=still_queued):
             return False
-        msg.status = queued_status
-        if self.require_review:
-            outgoing = self.record('TX', f'{wire_text} / MSG {msg.ident}', status='QUEUED',
-                                   unread=False, response_required=False)
+        msg.status = 'QUEUED'
+        outgoing = self.record('TX', f'{wire_text} / MSG {msg.ident}', status='QUEUED',
+                               unread=False, response_required=False)
         return True
 
     def disconnect(self):
@@ -646,17 +803,17 @@ class LiveATC(VirtualATC):
             self.error='REVIEW / CLOSE MESSAGES'; return False
         def complete(ok,p):
             self.record('TX', 'LOGOFF', status='RELAYED' if ok else 'NOT SENT' if ok is None else 'UNKNOWN',
-                        unread=False, response_required=False)
+                        unread=False, response_required=False, packet=p)
             if ok is None and self.state == 'END SENDING':
                 self.connection_reset()
                 self.error = 'LOGOFF NOT SENT'
             if ok:
                 self.active = False
-                self.service_availability = 'UNKNOWN'
-                self.state = 'END RELAYED'
+                self._set_service('UNKNOWN')
+                self._set_state('END RELAYED')
                 self.error = '' if self.live_sim else 'CHECK REMOTE PEER'
         if not self._send(NO_RESPONSE, 'LOGOFF', None, complete): return False
-        self.state='END SENDING'; return True
+        self._set_state('END SENDING'); return True
 
     def confirm_peer_closed(self):
         """Record the operator's independent confirmation of remote closure."""
@@ -664,26 +821,21 @@ class LiveATC(VirtualATC):
             return False
         if self.live_sim:
             self.invalidate_pending()
-        super().disconnect()
-        if self.require_review:
-            for msg in self.dialogues.values():
-                if msg.status in ('RELAYED', 'REVIEWED'):
-                    msg.status = 'CLOSED'
-        self.state = 'PEER CLOSED'
+        self.close_log(clear_unread=False)
+        for msg in self.dialogues.values():
+            if msg.status in ('RELAYED', 'REVIEWED'):
+                msg.status = 'CLOSED'
+        self._set_state('PEER CLOSED')
         self.uncertain = False
-        self.service_availability = 'UNKNOWN'
+        self._set_service('UNKNOWN')
         self.error = ''
         return True
 
     def reset(self):
-        if self.inflight or not self.locked: return False
-        if self.sequential:
-            self.connection_reset()
-            self.error = 'VERIFY PEER CLOSED'
-            return True
-        super().disconnect(); self.state='LOCAL CLOSED'; self.uncertain=False
-        self.service_availability = 'UNKNOWN'
-        self.error='LOCAL ONLY - CHECK PEER'; return True
+        if not self.can_reset: return False
+        self.connection_reset()
+        self.error = 'VERIFY PEER CLOSED'
+        return True
 
     # Never send synthetic scenarios or arbitrary test messages externally.
     def inject(self,scenario='basic'): return False
