@@ -16,6 +16,7 @@ PUBLISH_INTERVAL = 1.0
 RETRY_SECONDS = 5.0
 REBASE_DELAY = .25
 WIRE_LIMIT = 65536
+DISCOVERY_FALLBACK_LIMIT = 4 * 1024 * 1024
 
 
 class AcquisitionError(Exception):
@@ -27,22 +28,21 @@ class ContextChange(Exception):
     """The sparse cache must be replaced by a new full baseline."""
 
 
-def discover():
-    """Single bounded, direct loopback GET. No redirects or proxy."""
-    params = [('filter[name]', name) for name in DISCOVERY_NAMES]
+def _read_catalog(names, limit):
+    params = [('filter[name]', name) for name in names]
     params.append(('fields', 'id,name,value_type'))
     connection = HTTPConnection(HOST, PORT, timeout=2)
     try:
         connection.request('GET', f'{API}/datarefs?{urlencode(params)}')
         response = connection.getresponse()
-        if response.status == 404:
-            raise AcquisitionError('NO FLIGHT LOADED', State.UNAVAILABLE)
+        if response.status == 404 and names:
+            return None
         if response.status == 403:
             raise AcquisitionError('WEB API DISABLED', State.UNAVAILABLE)
         if response.status != 200:
             raise AcquisitionError('DISCOVERY FAILED')
-        payload = response.read(WIRE_LIMIT + 1)
-        if len(payload) > WIRE_LIMIT:
+        payload = response.read(limit + 1)
+        if len(payload) > limit:
             raise AcquisitionError('DISCOVERY FAILED')
         result = json.loads(payload)
         if not isinstance(result, dict) or not isinstance(result.get('data'), list):
@@ -50,6 +50,19 @@ def discover():
         return result['data']
     finally:
         connection.close()
+
+
+def discover(names=DISCOVERY_NAMES):
+    """Use one filtered loopback GET, with one capped catalog fallback on 404."""
+    records = _read_catalog(names, WIRE_LIMIT)
+    if records is not None:
+        return records
+    records = _read_catalog((), DISCOVERY_FALLBACK_LIMIT)
+    if not records:
+        raise AcquisitionError('NO FLIGHT LOADED', State.UNAVAILABLE)
+    wanted = frozenset(names)
+    return [row for row in records if isinstance(row, dict) and
+            isinstance(row.get('name'), str) and row['name'] in wanted]
 
 
 def context_change(previous, update, elapsed):

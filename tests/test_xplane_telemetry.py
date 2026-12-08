@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from opencmu.aircraft.xplane import XPlaneTelemetry, context_change, discover
+from opencmu.aircraft.xplane import AcquisitionError, DISCOVERY_FALLBACK_LIMIT, XPlaneTelemetry, context_change, discover
 from opencmu.aircraft.xplane_mapping import NATIVE, mapping, normalize
 from opencmu.services.telemetry.model import Quality, State
 
@@ -88,6 +88,41 @@ class NativeMappings(unittest.TestCase):
             self.assertIn('filter%5Bname%5D=sim%2F', path)
             self.assertEqual(client.request.call_count, 1)
             client.close.assert_called_once_with()
+
+    def test_discovery_preserves_partial_results_and_bounds_404_fallback(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        wanted = NATIVE['fuel_kg'].name
+        unknown = 'sim/unknown/dataref'
+        listed = [{'name': wanted}, {'name': 'sim/unused'}]
+        for status in (200, 404):
+            with self.subTest(status=status), patch('opencmu.aircraft.xplane.HTTPConnection') as factory:
+                client = factory.return_value
+                payload = listed[:1] if status == 200 else listed
+                response = SimpleNamespace(status=200, read=Mock(return_value=json.dumps({'data': payload}).encode()))
+                client.getresponse.side_effect = ([response] if status == 200 else
+                                                  [SimpleNamespace(status=404), response])
+                self.assertEqual(discover((wanted, unknown)), listed[:1])
+                self.assertEqual(client.request.call_count, 1 if status == 200 else 2)
+                if status == 404:
+                    self.assertNotIn('filter', client.request.call_args.args[1])
+                    response.read.assert_called_once_with(DISCOVERY_FALLBACK_LIMIT + 1)
+
+    def test_discovery_only_calls_empty_full_catalog_no_flight(self):
+        from types import SimpleNamespace
+
+        for status, payload, reason in ((200, b'{"data":[]}', 'NO FLIGHT LOADED'),
+                                        (404, b'', 'DISCOVERY FAILED'),
+                                        (200, b' ' * (DISCOVERY_FALLBACK_LIMIT + 1), 'DISCOVERY FAILED')):
+            with self.subTest(reason=reason), patch('opencmu.aircraft.xplane.HTTPConnection') as factory:
+                client = factory.return_value
+                client.getresponse.side_effect = [SimpleNamespace(status=404),
+                                                 SimpleNamespace(status=status, read=lambda _: payload)]
+                with self.assertRaises(AcquisitionError) as raised:
+                    discover()
+                self.assertEqual(raised.exception.reason, reason)
+                self.assertEqual(client.request.call_count, 2)
 
     def test_discontinuities_and_valid_dateline_midnight_and_rate_changes(self):
         initial = dict(latitude_deg=50, longitude_deg=179.999, altitude_msl_ft=10000, utc_seconds=86399,
