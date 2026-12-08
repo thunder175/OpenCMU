@@ -48,6 +48,9 @@ BOUNDS = {
     'indicated_airspeed_kt': (0, 1500),
     'pressure_altitude_ft': (-4000, 150000),
     'simulation_rate': (0, 128),
+    'raw_vertical_speed_fpm': (-50000, 50000),
+    'normal_g': (-30, 30),
+    'agl_ft': (-100, 150000),
 }
 FIELDS = (*TEXT, *BOUNDS, *FLAGS, 'engine_count', 'engine_running', 'engine_fuel_flow_kgph')
 MAX_ENGINES = 16
@@ -60,6 +63,10 @@ class Reading:
     value: str | float | int | bool | tuple | None = None
 
 
+UNSUPPORTED = Reading(Quality.UNSUPPORTED)
+MISSING = Reading(Quality.MISSING)
+INVALID = Reading(Quality.INVALID)
+STALE = Reading(Quality.STALE)
 NO_VALUES = MappingProxyType(dict.fromkeys(FIELDS, Reading(Quality.UNAVAILABLE)))
 
 
@@ -136,6 +143,10 @@ class TelemetryStore:
         self.clock = clock
         self._current = Snapshot(simulator, provider, mapping, State.UNAVAILABLE)
 
+    @property
+    def generation(self):
+        return self._current.generation
+
     def reset(self, state, *, error='', new_context=False):
         self._current = replace(self._current, state=state, sampled_at=None, readings=NO_VALUES,
                                 generation=self._current.generation + int(new_context), error=error)
@@ -145,13 +156,13 @@ class TelemetryStore:
         readings = {}
         for field in FIELDS:
             if field not in supported:
-                reading = Reading(Quality.UNSUPPORTED)
+                reading = UNSUPPORTED
             elif field not in values or (field in ('engine_running', 'engine_fuel_flow_kgph')
                                          and engine_count is None):
-                reading = Reading(Quality.MISSING)
+                reading = MISSING
             else:
                 value = checked(field, values[field], engine_count)
-                reading = Reading(Quality.VALID, value) if value is not None else Reading(Quality.INVALID)
+                reading = Reading(Quality.VALID, value) if value is not None else INVALID
             readings[field] = reading
         state = (State.REPLAY if readings['replay'].value else
                  State.PAUSED if readings['paused'].value else State.CONNECTED)
@@ -159,7 +170,7 @@ class TelemetryStore:
                                 readings=MappingProxyType(readings), error='')
 
     def _stale(self, error):
-        readings = {name: Reading(Quality.STALE) if item.quality == Quality.VALID else item
+        readings = {name: STALE if item.quality == Quality.VALID else item
                     for name, item in self._current.readings.items()}
         return replace(self._current, state=State.STALE, readings=MappingProxyType(readings), error=error)
 

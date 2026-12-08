@@ -7,7 +7,8 @@ from time import monotonic
 from urllib.parse import urlencode
 
 from ..services.telemetry.model import FIELDS, FRESH_SECONDS, NullTelemetry, State, TelemetryStore, number
-from .xplane_mapping import DISCOVERY_NAMES, mapping, native_text, normalize
+from ..services.telemetry.landing import LandingCapture
+from .xplane_mapping import DISCOVERY_NAMES, LANDING, NATIVE, discovery_names, mapping, native_text, normalize
 
 HOST = '127.0.0.1'
 PORT = 8086
@@ -108,18 +109,29 @@ def context_change(previous, update, elapsed):
 class XPlaneTelemetry:
     """One latest native sample. Lifetimes are independent of the CDU and ACARS."""
 
-    def __init__(self, wake, event, *, clock=monotonic, discover_refs=discover, connect=None):
+    def __init__(self, wake, event, *, clock=monotonic, discover_refs=discover, connect=None, landing=False):
         self.store = TelemetryStore('X-PLANE 12', 'NATIVE WEB API', 'NATIVE DATAREFS', clock=clock)
         self.wake, self.event, self.clock = wake, event, clock
         self.discover_refs = discover_refs
         self.connect = connect
+        self.specs = NATIVE | LANDING if landing else NATIVE
+        self.capture = LandingCapture() if landing else None
         self._ever_sampled = False
         self._available = False
 
     def snapshot(self):
         return self.store.snapshot()
 
+    def landing_status(self):
+        return self.capture.status(self.clock()) if self.capture is not None else ('OFF', 0)
+
+    def landing_window(self):
+        if self.capture is not None:
+            return self.capture.window(self.clock())
+
     def _status(self, state, error='', *, rebase=False):
+        if self.capture is not None:
+            self.capture.clear()
         previous = self.store.snapshot()
         if state == State.STALE:
             self.store.mark_stale(error)
@@ -138,7 +150,7 @@ class XPlaneTelemetry:
         self._status(error.state, error.reason)
 
     def _publish(self, raw, supported, sampled_at):
-        self.store.publish(normalize(raw), supported, sampled_at)
+        self.store.publish(normalize(raw, self.specs), supported, sampled_at)
         if not self._available:
             event = 'recovered' if self._ever_sampled else 'connected'
             self.event('telemetry', event, component='X-PLANE')
@@ -149,6 +161,10 @@ class XPlaneTelemetry:
         await socket.send(json.dumps({'type': 'dataref_subscribe_values', 'req_id': 1,
                                       'params': {'datarefs': [{'id': int(ident)} for ident in selected]}}))
         supported = set(selected.values()).intersection(FIELDS)
+        capture = self.capture
+        if capture is not None:
+            capture.setup(supported, {name: spec.scale for name, spec in self.specs.items()},
+                          self.store.generation)
         raw = {}
         last_update = self.clock()
         previous_publication = None
@@ -182,6 +198,8 @@ class XPlaneTelemetry:
                            throttle=True)
                 raise ContextChange
             raw.update(update)
+            if capture is not None:
+                capture.observe(raw, update, now)
             last_update = now
             if previous_publication is None or now - previous_publication >= PUBLISH_INTERVAL:
                 previous_publication = now
@@ -200,7 +218,8 @@ class XPlaneTelemetry:
         try:
             while True:
                 try:
-                    selected = mapping(await asyncio.to_thread(self.discover_refs))
+                    names = () if self.specs is NATIVE else (discovery_names(self.specs),)
+                    selected = mapping(await asyncio.to_thread(self.discover_refs, *names), self.specs)
                     if not set(selected.values()).intersection(FIELDS):
                         raise AcquisitionError('NO NATIVE DATAREFS', State.UNAVAILABLE)
                     async with connect(f'ws://{HOST}:{PORT}{API}', proxy=None, open_timeout=3,
@@ -230,5 +249,5 @@ def configure_telemetry(settings, wake, event):
     if not isinstance(values, dict) or type(values.get('enabled', False)) is not bool:
         return NullTelemetry(State.UNAVAILABLE, 'CHECK TELEMETRY CONFIG')
     if values.get('enabled', False):
-        return XPlaneTelemetry(wake, event)
+        return XPlaneTelemetry(wake, event, landing=values.get('landing_capture') is True)
     return NullTelemetry()

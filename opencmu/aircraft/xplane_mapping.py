@@ -53,14 +53,25 @@ NATIVE = {
     'flight_clock': NativeField('sim/time/total_flight_time_sec', 'float'),
     'uptime': NativeField('sim/time/total_running_time_sec', 'float'),
 }
-DISCOVERY_NAMES = tuple(name for spec in NATIVE.values() for name in (spec.name, spec.fallback) if name)
+LANDING = {
+    'raw_vertical_speed_fpm': NativeField('sim/flightmodel/position/local_vy', 'float', METERS_TO_FEET * 60),
+    'normal_g': NativeField('sim/flightmodel/forces/g_nrml', 'float'),
+    'agl_ft': NativeField('sim/flightmodel/position/y_agl', 'float', METERS_TO_FEET),
+}
 
 
-def mapping(records):
+def discovery_names(specs):
+    return tuple(dict.fromkeys(name for spec in specs.values() for name in (spec.name, spec.fallback) if name))
+
+
+DISCOVERY_NAMES = discovery_names(NATIVE)
+
+
+def mapping(records, specs=NATIVE):
     by_name = {row['name']: row for row in records if isinstance(row, dict)
                and isinstance(row.get('name'), str) and type(row.get('id')) is int and row['id'] >= 0}
     selected = {}
-    for name, spec in NATIVE.items():
+    for name, spec in specs.items():
         for candidate in (spec.name, spec.fallback):
             row = by_name.get(candidate)
             if row and row.get('value_type') == spec.wire_type:
@@ -92,7 +103,12 @@ def _flag(value):
     return bool(value) if type(value) is int and value in (0, 1) else None
 
 
-def normalize(raw):
+def scaled(value, factor):
+    if number(value, -1e9, 1e9):
+        return value if factor == 1 else value * factor
+
+
+def normalize(raw, specs=NATIVE | LANDING):
     values = {}
     count = raw.get('engine_count')
     for field, value in raw.items():
@@ -113,5 +129,5 @@ def normalize(raw):
             else:
                 values[field] = None
         else:
-            values[field] = value * NATIVE[field].scale if number(value, -1e9, 1e9) else None
+            values[field] = scaled(value, specs[field].scale)
     return values
