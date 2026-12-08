@@ -317,6 +317,49 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.atc.can_end)
         self.assertEqual(len(self.packets), 2)
 
+    async def test_healthy_status_hides_reset_but_config_can_recover(self):
+        await self.logon()
+        self.session.select(1)
+        self.pages.go('LOGON')
+        self.assertNotIn('RESET>', self.display_text())
+        self.session.key(10)
+        self.assertEqual(self.pages.screen, 'LOGON')
+        self.assertIn('END>', self.display_text())
+
+        self.session.config()
+        self.session.key(1)
+        self.assertNotIn('DISCONNECT*', self.display_text())
+        self.session.key(11)
+        self.assertEqual(self.link.active, 'TEST42')
+        self.session.key(6)
+        self.session.key(5)
+        self.assertFalse(self.cdu.config.diagnostic_mode)
+        self.assertIn('ATC RECOVERY>', self.display_text())
+        self.session.key(9)
+        self.session.key(11)
+        self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
+        self.assertIn('NO REMOTE LOGOFF SENT', self.display_text())
+        self.session.key(11)
+        self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+        self.assertEqual(self.cdu.screen, 'CONFIG DIAGNOSTICS')
+        self.assertEqual([packet.body for _, packet in self.packets], ['REQUEST LOGON'])
+
+    async def test_reset_confirmation_rejects_changed_session_context(self):
+        await self.logon()
+        self.session.config()
+        self.session.key(5)
+        self.session.key(9)
+        self.assertIn('CONFIRM>', self.display_text())
+        self.atc.connection_reset()
+        self.session.key(11)
+        self.assertNotIn('CONFIRM>', self.display_text())
+        self.assertIn('SESSION CHANGED', self.display_text())
+        self.assertEqual(self.atc.error, 'CHECK PEER / RESET')
+
+    def display_text(self):
+        cells = json.loads(self.session.render())['Data']
+        return ''.join(cell[0] if cell else ' ' for cell in cells)
+
     async def test_cdu_reset_recovers_when_unresolved_request_blocks_end(self):
         await self.logon()
         self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ALTITUDE', 'FL350')))

@@ -2,6 +2,16 @@
 from ..services.hoppie import POLL_DELAYS
 
 DETAILS = 'CONFIG DIAGNOSTIC DETAILS'
+RECOVERY = 'CONFIG ATC RECOVERY'
+
+
+def render_recovery(frame, available):
+    frame.heading('RESET LOCAL SESSION')
+    frame.center(4, 'CHECK ATC FIRST' if available else 'SESSION CHANGED')
+    frame.center(6, 'NO REMOTE LOGOFF SENT', size=1)
+    frame.pair(10, '', 'CONFIRM>' if available else '')
+    frame.pair(12, '<CANCEL')
+
 DIAGNOSTIC_TITLES = ('LINK DIAGNOSTICS', 'CPDLC DIAGNOSTICS', 'HARDWARE STATUS')
 
 LINK_ERRORS = {

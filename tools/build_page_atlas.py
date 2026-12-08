@@ -19,7 +19,7 @@ from opencmu.core.session import Session
 from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
 from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
-from opencmu.pages.diagnostics import DETAILS
+from opencmu.pages.diagnostics import DETAILS, RECOVERY
 from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
 from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
 from opencmu.pages.weather_config import ATIS_RESULTS
@@ -398,6 +398,7 @@ def build_pages():
             atc.selected = uplink
             atc.response = 'WILCO'
             atc.logon_confirmation = ('OCMUT1', 'PAC42', trial.connection_generation)
+            atc.recovery_context = trial.recovery_context
             if name == 'LOG':
                 atc.log_scope = 'CURRENT'
             if name == 'VERIFY REQUEST':
@@ -433,6 +434,8 @@ def build_pages():
         live.flight = c.fields['flight'] = link.active
         live.logon_id = live.session_id = 1
         live.state, live.active = 'LOGON ACCEPTED', True
+        atc.go('LOGON')
+        pages.append(capture(session, 'ATC', 'LOGON', 'healthy live session'))
         live.receive('PAC42', 'SIMA', '/data2/21//WU/' + BODY)
         atc.go('LOGON')
         pages.append(capture(session, 'ATC', 'LOGON', 'live simulation with unread uplink'))
@@ -500,6 +503,12 @@ def build_pages():
         c.go('STATUS')
         pages.append(capture(session, 'ACARS', 'STATUS', 'operational link'))
         session.config()
+        session.key(5)
+        pages.append(capture(session, 'CONFIG', 'CONFIG DIAGNOSTICS', 'live reconciliation available'))
+        session.key(9)
+        pages.append(capture(session, 'CONFIG', RECOVERY, 'operator-initiated recovery'))
+        session.key(6)
+        session.key(6)
         session.key(8)
         pages.append(capture(session, 'CONFIG', 'CONFIG ATC', 'live simulation KUSA'))
         session.menu()

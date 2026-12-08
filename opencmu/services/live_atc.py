@@ -98,6 +98,10 @@ class LiveATC(ATCLog):
     def can_start(self):
         return not self.locked
 
+    def can_logon(self, station, flight):
+        return (self.can_start and self.online and not self.link.busy
+                and self.valid_station(station) and flight == self.link.active and flight != station)
+
     @property
     def can_confirm_closure(self):
         return not self.inflight and (
@@ -115,6 +119,25 @@ class LiveATC(ATCLog):
         if self.live_sim and self.state == 'END RELAYED':
             return False
         return self.state not in ('OFF', 'LOGON REJECTED', 'PEER CLOSED')
+    @property
+    def can_reset(self):
+        return self.locked and not self.inflight and not self.handoff_pending
+
+    @property
+    def needs_recovery(self):
+        return self.can_reset and (
+            self.can_confirm_closure or self.pending_request or bool(self.pending)
+            or any(message.status == 'CONFLICT' for message in self.dialogues.values())
+            or (self.handoff is not None and self.handoff.source_released
+                and self.handoff.outcome in ('TRANSFER CANCELLED', 'TRANSFER INTERRUPTED', 'TRANSFER TIMEOUT'))
+        )
+
+    @property
+    def recovery_context(self):
+        if self.can_reset:
+            return self.session_id, self.connection_generation, self.flight, self.state
+        return None
+
     @property
     def link_online(self):
         return self.link.mode == 'live' and bool(self.link.active) and self.link.status in ('LINK READY', 'CONNECTED')
@@ -638,7 +661,7 @@ class LiveATC(ATCLog):
         return True
 
     def reset(self):
-        if self.inflight or not self.locked: return False
+        if not self.can_reset: return False
         self.connection_reset()
         self.error = 'VERIFY PEER CLOSED'
         return True

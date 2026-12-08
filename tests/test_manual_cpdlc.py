@@ -25,13 +25,13 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
             'simbrief': {'pilot_id': '42'},
         }))
         self.calls = []
-        self.fail = False
+        self.fail_send = False
         self.incoming = []
 
         def exchange(code, owner, kind, peer, body):
             self.assertEqual(code, 'FAKE')
             self.calls.append((kind, owner, peer, body))
-            if self.fail and kind == 'cpdlc':
+            if self.fail_send and kind == 'cpdlc':
                 raise TimeoutError()
             return self.incoming if kind == 'poll' else []
 
@@ -97,8 +97,9 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         await self.drain()
         self.assertEqual(self.calls[-1][2], 'KUSA')
         self.assertEqual(self.atc.state, 'LOGON RELAYED')
-        self.assertIn('ACT CTR', self.text())
+        self.assertNotIn('ACT CTR', self.text())
         self.packet('KUSA', 'LOGON ACCEPTED', mrn=self.atc.logon_id)
+        self.assertIn('ACT CTR', self.text())
         self.assertEqual(self.atc.service_availability, 'UNKNOWN')
         self.packet('KUSA', 'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION', min=11)
         self.assertEqual(self.atc.service_availability, 'UNAVAILABLE')
@@ -144,7 +145,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_uncertain_logoff_reconnect_and_explicit_reconciliation(self):
         await self.start('NATX')
-        self.fail = True
+        self.fail_send = True
         self.assertTrue(self.atc.disconnect())
         await self.drain()
         self.assertEqual(self.atc.state, 'UNCERTAIN')
@@ -152,7 +153,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.atc.reset())
         self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
         self.link.clear_connection()
-        self.fail = False
+        self.fail_send = False
         self.assertEqual(self.link.submit('connect', 'TEST1'), '')
         await self.drain()
         self.assertFalse(self.atc.connect('EGGX', 'TEST1'))
