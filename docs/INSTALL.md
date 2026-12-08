@@ -1,4 +1,4 @@
-# Installation — v0.8.8a alpha
+# Installation — v0.8.8b alpha
 
 ## Desktop quick start
 
@@ -154,7 +154,7 @@ No hardware setup change is needed for this milestone. The existing overlay, bri
 
 In standalone and Integrated Preview CONFIG, stage a profile with changed addresses and templates. Attempt an early SAVE, inspect every before/after review page, and confirm the final SAVE or cancel. Check active, staged, and restart-required indications. Verify an active link or locked ATC session blocks save. On restart confirm the Pagani default PGI prefix, PACLD loadsheet service and manually addressable dispatch. The prefix must leave the active flight callsign unchanged.
 
-Verify launch from a directory containing spaces and confirm that the extracted archive contains only Start_OpenCMU.bat as its desktop launcher. Exercise the startup selector and the offline reset with synthetic data. Physical acceptance of the new configuration pages remains pending. Follow the parked hardware procedures above without changing the Lua router, hardware mappings, or MobiFlight startup. External automatic handoffs remain deferred and independent peer interoperability still needs validation.
+Verify launch from a directory containing spaces and confirm that the extracted archive contains only Start_OpenCMU.bat as its desktop launcher. Exercise the startup selector and the offline reset with synthetic data. Physical acceptance of the new configuration pages remains pending. Follow the parked hardware procedures above without changing the Lua router, hardware mappings, or MobiFlight startup.
 
 ### v0.8.7g weather acceptance
 
@@ -184,3 +184,13 @@ Verify Live Simulation during an ordinary authorized simulated flight on SoftCDU
 #### Partial KUSA acceptance
 
 The operator reported a successful live KUSA logon on SoftCDU v0.8.8a. The Hoppie message log and CDU showed REQUEST LOGON, LOGON ACCEPTED, and CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION. The CDU showed an accepted logon with unavailable controller service. Staffed bidirectional CPDLC and physical CDU acceptance remain pending.
+
+
+### v0.8.8b simulated handoff acceptance
+
+Verify the feature during an authorized simulation session only after any required software approval. Use an independently implemented facility that supports explicit Hoppie HANDOVER. Keep the existing voice link available and follow the network and controller procedures. [Protocol and network requirements](HOPPIE_ICD.md#automated-facility-handoff)
+
+- Confirm that ACT CTR shows the old facility and NEXT CTR shows the named target while a source dialogue is open. Review and respond to any actual source traffic normally. Verify that a response goes to the source.
+- With the source dialogues finished, verify LOGOFF is relayed to the source and REQUEST LOGON to the target. The target becomes current only after a matching acceptance. Check that the ACARS connection, flight plan, and accepted loadsheet continue across the transfer. Repeat on the MobiFlight captain setup with native FMC displayed during the transition.
+- Use offline fixtures for conflicting notifications, cancellation, timeout, a failed poll, and uncertain sends. On the CDU, CANCEL is available while waiting for source dialogues or a target reply. After a relayed target logon, reconcile its state through ATC before confirming closure and starting manually. An unsupported transfer can be completed using the existing manual workflow.
+- Verify ordinary controller changes within KUSA without initiating another KUSA logon. Record endpoint and terminal versions and redacted observations. Independent live and physical handoff acceptance remain pending.

@@ -1,10 +1,30 @@
-# OpenCMU design history through v0.8.8a
+# OpenCMU design history through v0.8.8b
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
 ## Reference implementation
 
 OpenCMU is hardware-first and MobiFlight-centric. The FlightFactor 757/767 with a Winwing PFP-4 captain CDU is the primary integration reference. Native FMC coexistence, the existing hardware mapping, Lua routing, the bridge probe and the heartbeat define the physical integration contract. Changes to shared communications pages use that contract through the captain runtime. SoftCDU provides a complementary standalone terminal with the same communications logic, synthetic cockpit preview, and an offline development and validation surface.
+
+## CDU human-machine interface design principle
+
+Use these design authorities in priority order, within their respective scopes.
+
+| Priority | Design authority |
+| --- | --- |
+| 1 | Honeywell Pegasus FMS documentation for CDU layout, prompts and interaction |
+| 2 | Boeing 757/767 FCOM for system behavior and operational indications |
+| 3 | BlueBird 757 documentation for ACARS/AOC implementation and presentation |
+| 4 | Hoppie protocol requirements and corroborated simulation implementations |
+| 5 | OpenCMU design principles where reference documentation is silent |
+
+Actionable line-select key (LSK) prompts shall appear only when the associated function is available and appropriate to the current system state, unless the applicable reference documentation explicitly specifies otherwise.
+
+Documented avionics presentation and interaction conventions take precedence over OpenCMU-specific interface preferences. Where the references are silent, favor minimal visual clutter, contextual actions, consistent navigation, and separation of operational information from engineering diagnostics.
+
+Record each intentional deviation from the reference documentation with its supporting rationale in [PAGE_FIDELITY.md](docs/PAGE_FIDELITY.md).
+
+For the v0.8.9 presentation review and subsequent CDU work, prioritize reference fidelity first, intuitive implementation second, and software convenience third.
 
 ## Original design baseline — 0.6.5
 
@@ -377,3 +397,12 @@ The Boeing 767 FCOM Revision 9, sections 5.40, 5.45, 5.50 and 11.34, provides su
 The shared CDU keeps operational state on the ACARS link and ATC pages. The ATC scratchpad uses current send errors while the session or message line reports progress. KUSA appears as the ATS unit with a separate service indication and a blank ACT CTR because the hub does not identify a specific controller. The operator confirmed this distinction in an initial live SoftCDU KUSA logon with unavailable controller service. Staffed exchanges and physical CDU acceptance remain pending.
 
 CONFIG → DIAGNOSTICS persists the display-only setting, default OFF. Its details pages use allowlisted status text, numeric protocol counters, and read-only captain integration flags. Offline identification remains present independently. The separate v0.8.9 FCOM presentation review remains on the roadmap.
+
+
+### v0.8.8b automated simulated CPDLC handoff
+
+The shared live service follows an exact Hoppie HANDOVER from the current facility with its existing flight identity and accepted session. The link worker evaluates the transfer after processing the complete poll batch, then waits for source replies and requests to settle. It relays LOGOFF before sending the target's new REQUEST LOGON. Both transmissions use the existing connection epoch, queue, pacing and delivery guards. Timeout wakes are local and preserve the poll schedule.
+
+The source retains dialogue ownership until its LOGOFF is relayed. The target is shown separately until its matching logon acceptance, and prior messages remain attributed to their original session. A known remote rejection releases the local session for a manual logon. An unanswered relayed logon or uncertain send requires reconciliation. KUSA service and controller changes remain part of one hub session unless a supported HANDOVER explicitly names a different facility.
+
+Pegasus §17, especially figures 17-8 through 17-11, distinguishes ACT CTR from NEXT CTR during transfer. The CDU puts both identifiers on the same line to retain separate link, service and recovery controls in the existing frame. This uses the project’s Boeing 767 FCOM Revision 9 notes for concise dialogue and alert presentation. The broader FCOM review remains on the v0.8.9 roadmap. [Hoppie protocol evidence and limits](docs/HOPPIE_ICD.md#automated-facility-handoff)

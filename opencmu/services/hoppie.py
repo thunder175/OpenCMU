@@ -344,6 +344,7 @@ class Link:
         if self.mode=='live' and self.cpdlc_handler:
             records=[(peer,kind,body) for peer,kind,body in records if not
                      (kind.upper()=='CPDLC' and self.cpdlc_handler.receive(self.active,peer,body))]
+            self.cpdlc_handler.advance()
         counts = self.dispatcher.dispatch(records, owner=self.active, mode=self.mode)
         if counts[0]: self.save()
         if self.dispatcher.storage_error:
@@ -356,13 +357,27 @@ class Link:
 
     async def run(self):
         while True:
-            timeout=None if self.next_poll is None else max(0,self.next_poll-time.monotonic())
+            handler = self.cpdlc_handler
+            if handler:
+                handler.advance()
+            atc_deadline = handler.worker_deadline if handler else None
+            deadlines = [value for value in (self.next_poll, atc_deadline) if value is not None]
+            timeout = max(0, min(deadlines) - time.monotonic()) if deadlines else None
             try:
-                action,args=await asyncio.wait_for(self.actions.get(),timeout) if timeout is not None else await self.actions.get()
+                if not self.actions.empty():
+                    action, args = self.actions.get_nowait()
+                elif timeout is None:
+                    action, args = await self.actions.get()
+                else:
+                    action, args = await asyncio.wait_for(self.actions.get(), timeout)
             except asyncio.TimeoutError:
-                if not self.active: self.next_poll=None; continue
-                if self.busy: self.next_poll=time.monotonic()+1; continue
-                action,args='poll',(); self.busy=True
+                if atc_deadline is not None and time.monotonic() >= atc_deadline:
+                    continue  # Handle ATC expiry without making another network poll.
+                if not self.active:
+                    self.next_poll = None
+                    continue
+                action, args = 'poll', ()
+                self.busy = True
             try:
                 await self.execute(action,args)
             except Exception as exc:

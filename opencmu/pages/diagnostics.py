@@ -64,6 +64,9 @@ def render_details(c, frame, hardware_status):
             ('DUPLICATES / REJECTED', f'{getattr(service, "duplicates", 0)} / {getattr(service, "rejected", 0)}'),
             ('CURRENT LINK ERROR', error),
         )
+        transfer = getattr(service, 'handoff', None)
+        if transfer:
+            rows += (('TRANSFER ' + transfer.source + ' / ' + transfer.target, transfer.outcome or transfer.phase),)
     elif hardware_status is None:
         rows = (('TERMINAL', 'SOFTWARE CDU'), ('HARDWARE INTEGRATION', 'NOT ATTACHED'))
     else:

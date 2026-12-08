@@ -47,12 +47,26 @@ class PageAtlasTests(unittest.TestCase):
                 page = next(p for p in self.pages if p.state == state)
                 rows = text_rows(page.cells)
                 self.assertTrue(rows[2].startswith('KUSA'))
-                self.assertTrue(rows[6].endswith('----'))
+                self.assertEqual(rows[6].strip(), '----')
                 self.assertTrue(rows[8].startswith(service))
                 self.assertNotIn('LIVE SIMULATION', '\n'.join(rows))
                 self.assertTrue(rows[10].endswith('LOGON ACCEPTED'))
         config = next(p for p in self.pages if p.state == 'live simulation KUSA')
         self.assertIn('CPDLC ENABLED', '\n'.join(text_rows(config.cells)))
+
+    def test_transfer_shows_current_and_next_authority_until_correlated_acceptance(self):
+        states = {
+            'transfer pending with source dialogue': ('SIMA', 'SIMB', 'TRANSFER PENDING'),
+            'transfer awaiting next facility': ('----', 'SIMB', 'TRANSFER PENDING'),
+            'transfer complete': ('SIMB', '', 'TRANSFER COMPLETE'),
+        }
+        for state, (current, target, status) in states.items():
+            with self.subTest(state=state):
+                page = next(p for p in self.pages if p.screen == 'LOGON' and p.state == state)
+                rows = text_rows(page.cells)
+                self.assertTrue(rows[6].startswith(current))
+                self.assertTrue(rows[6].rstrip().endswith(target or current))
+                self.assertEqual(rows[11].strip(), status)
 
     def test_acars_menu_select_and_return(self):
         folder = tempfile.TemporaryDirectory()

@@ -188,6 +188,30 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             await self.drain()
             self.assertEqual((self.calls[-1][2], decode(self.calls[-1][3]).mrn), ('KUSA', 14))
 
+    async def test_worker_transfers_while_captain_displays_native_fmc(self):
+        self.compose()
+        state = self.state
+        state.native = synthetic_menu()
+
+        def paced_fixture(*args):
+            self.link.last_request = 0
+            return self.exchange(*args)
+
+        self.link.exchange = paced_fixture
+        async with running(self.link.run()):
+            await self.logon()
+            state.session.select(0)
+            self.assertEqual(state.current(), state.native)
+            await self.poll(('SIMA', 'cpdlc', '/data2/13//NE/HANDOVER @SIMB@'),
+                            ('DISPATCH', 'telex', 'MOCK ACARS'))
+            self.assertEqual(self.service.next_authority, 'SIMB')
+            self.assertEqual(self.link.history[-1]['body'], 'MOCK ACARS')
+            self.assertEqual(state.current(), state.native)
+            await self.poll(('SIMB', 'cpdlc', '/data2/12/3/NE/LOGON ACCEPTED'))
+            self.assertEqual(self.service.current_authority, 'SIMB')
+            self.assertEqual(state.current(), state.native)
+            self.assertEqual(self.link.active, 'TEST1')
+
     async def test_mixed_poll_msg_native_fmc_and_relayed_response(self):
         self.compose()
         state = self.state
