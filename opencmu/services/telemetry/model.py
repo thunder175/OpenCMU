@@ -52,7 +52,8 @@ BOUNDS = {
     'normal_g': (-30, 30),
     'agl_ft': (-100, 150000),
 }
-FIELDS = (*TEXT, *BOUNDS, *FLAGS, 'engine_count', 'engine_running', 'engine_fuel_flow_kgph')
+ENGINE_ARRAYS = ('engine_running', 'engine_fuel_flow_kgph', 'engine_n1_pct', 'engine_n2_pct')
+FIELDS = (*TEXT, *BOUNDS, *FLAGS, 'engine_count', *ENGINE_ARRAYS)
 MAX_ENGINES = 16
 FRESH_SECONDS = 4.0
 
@@ -117,12 +118,14 @@ def checked(field, value, engine_count):
     elif field == 'engine_count':
         if type(value) is int and 0 <= value <= MAX_ENGINES:
             return value
-    elif field in ('engine_running', 'engine_fuel_flow_kgph'):
+    elif field in ENGINE_ARRAYS:
         if isinstance(value, (list, tuple)) and engine_count is not None and len(value) == engine_count:
             if field == 'engine_running' and all(type(member) is bool for member in value):
                 return tuple(value)
-            if field == 'engine_fuel_flow_kgph' and all(number(member, 0, 100000) for member in value):
-                return tuple(value)
+            if field != 'engine_running':
+                upper = 100000 if field == 'engine_fuel_flow_kgph' else 160
+                if all(number(member, 0, upper) for member in value):
+                    return tuple(value)
     elif number(value, *BOUNDS[field]) and not (field == 'utc_seconds' and value == 86400):
         return value % 360 if field == 'wind_from_true_deg' else value
     return None
@@ -151,14 +154,13 @@ class TelemetryStore:
         self._current = replace(self._current, state=state, sampled_at=None, readings=NO_VALUES,
                                 generation=self._current.generation + int(new_context), error=error)
 
-    def publish(self, values, supported, sampled_at):
+    def publish(self, values, supported, sampled_at, *, mapping=None, error=''):
         engine_count = checked('engine_count', values.get('engine_count'), None)
         readings = {}
         for field in FIELDS:
             if field not in supported:
                 reading = UNSUPPORTED
-            elif field not in values or (field in ('engine_running', 'engine_fuel_flow_kgph')
-                                         and engine_count is None):
+            elif field not in values or (field in ENGINE_ARRAYS and engine_count is None):
                 reading = MISSING
             else:
                 value = checked(field, values[field], engine_count)
@@ -167,7 +169,8 @@ class TelemetryStore:
         state = (State.REPLAY if readings['replay'].value else
                  State.PAUSED if readings['paused'].value else State.CONNECTED)
         self._current = replace(self._current, state=state, sampled_at=sampled_at,
-                                readings=MappingProxyType(readings), error='')
+                                readings=MappingProxyType(readings), mapping=mapping or self._current.mapping,
+                                error=error)
 
     def _stale(self, error):
         readings = {name: STALE if item.quality == Quality.VALID else item

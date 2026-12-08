@@ -8,7 +8,8 @@ from urllib.parse import urlencode
 
 from ..services.telemetry.model import FIELDS, FRESH_SECONDS, NullTelemetry, State, TelemetryStore, number
 from ..services.telemetry.landing import LandingCapture
-from .xplane_mapping import DISCOVERY_NAMES, LANDING, NATIVE, discovery_names, mapping, native_text, normalize
+from .xplane_definitions import ENGINE_FIELDS, aircraft_key, definitions
+from .xplane_mapping import DISCOVERY_NAMES, LANDING, NATIVE, discovery_names, mapping, native_text, normalize, text_field
 
 HOST = '127.0.0.1'
 PORT = 8086
@@ -16,6 +17,7 @@ API = '/api/v1'
 PUBLISH_INTERVAL = 1.0
 RETRY_SECONDS = 5.0
 REBASE_DELAY = .25
+CONTEXT_NUMBERS = ('altitude_msl_ft', 'ground_speed_kt', 'latitude_deg', 'longitude_deg', 'utc_seconds')
 WIRE_LIMIT = 65536
 DISCOVERY_FALLBACK_LIMIT = 4 * 1024 * 1024
 
@@ -106,15 +108,25 @@ def context_change(previous, update, elapsed):
     return ''
 
 
+def _native_context(values, corrections):
+    return values | {field: values[field] * factor for field, factor in corrections.items()
+                     if field in values and number(values[field], -1e9, 1e9)}
+
+
 class XPlaneTelemetry:
     """One latest native sample. Lifetimes are independent of the CDU and ACARS."""
 
-    def __init__(self, wake, event, *, clock=monotonic, discover_refs=discover, connect=None, landing=False):
+    def __init__(self, wake, event, *, clock=monotonic, discover_refs=discover, connect=None, landing=False,
+                 aircraft_definitions=(), definition_error=False):
         self.store = TelemetryStore('X-PLANE 12', 'NATIVE WEB API', 'NATIVE DATAREFS', clock=clock)
         self.wake, self.event, self.clock = wake, event, clock
         self.discover_refs = discover_refs
         self.connect = connect
-        self.specs = NATIVE | LANDING if landing else NATIVE
+        self.base_specs = NATIVE | LANDING if landing else NATIVE
+        self.specs = self.base_specs
+        self.aircraft_definitions = aircraft_definitions
+        self.definition_error = 'CHECK TELEMETRY CONFIG' if definition_error else ''
+        self.overrides = {}
         self.capture = LandingCapture() if landing else None
         self._ever_sampled = False
         self._available = False
@@ -149,8 +161,21 @@ class XPlaneTelemetry:
         self._available = False
         self._status(error.state, error.reason)
 
-    def _publish(self, raw, supported, sampled_at):
-        self.store.publish(normalize(raw, self.specs), supported, sampled_at)
+    def _select_aircraft(self, encoded):
+        path = text_field('aircraft_id', encoded)
+        fields = self.aircraft_definitions.get(aircraft_key(path), {})
+        overrides = {name: spec for name, spec in fields.items()
+                     if name in self.base_specs or name in ENGINE_FIELDS}
+        if overrides == self.overrides:
+            return False
+        self.overrides = overrides
+        self.specs = self.base_specs | overrides if overrides else self.base_specs
+        return True
+
+    def _publish(self, raw, supported, sampled_at, aircraft_confirmed):
+        label = 'AIRCRAFT OVERRIDE' if self.overrides and aircraft_confirmed else 'NATIVE DATAREFS'
+        self.store.publish(normalize(raw, self.specs), supported, sampled_at, mapping=label,
+                           error=self.definition_error)
         if not self._available:
             event = 'recovered' if self._ever_sampled else 'connected'
             self.event('telemetry', event, component='X-PLANE')
@@ -165,6 +190,9 @@ class XPlaneTelemetry:
         if capture is not None:
             capture.setup(supported, {name: spec.scale for name, spec in self.specs.items()},
                           self.store.generation)
+        corrections = {field: self.specs[field].scale / NATIVE[field].scale for field in CONTEXT_NUMBERS
+                       if field in self.overrides and self.specs[field].scale != NATIVE[field].scale}
+        aircraft_confirmed = not self.overrides
         raw = {}
         last_update = self.clock()
         previous_publication = None
@@ -190,20 +218,33 @@ class XPlaneTelemetry:
             if not update:
                 continue
             now = self.clock()
-            changed = context_change(raw, update, now - last_update)
+            if now - last_update >= FRESH_SECONDS:
+                raise AcquisitionError('NO NATIVE UPDATES', State.STALE)
+            if corrections:
+                # Discontinuity thresholds use the original native units.
+                changed = context_change(_native_context(raw, corrections), _native_context(update, corrections),
+                                         now - last_update)
+            else:
+                changed = context_change(raw, update, now - last_update)
+            if self.aircraft_definitions and 'aircraft_id' in update:
+                if self._select_aircraft(update['aircraft_id']):
+                    changed = changed or 'AIRCRAFT MAPPING'
+                aircraft_confirmed = True
             if changed:
                 self._available = False
                 self._status(State.CHANGED, changed, rebase=True)
                 self.event('telemetry', 'context_changed', component='X-PLANE', outcome=changed,
                            throttle=True)
                 raise ContextChange
+            if not aircraft_confirmed:
+                update = {field: value for field, value in update.items() if field not in self.overrides}
             raw.update(update)
             if capture is not None:
                 capture.observe(raw, update, now)
             last_update = now
             if previous_publication is None or now - previous_publication >= PUBLISH_INTERVAL:
                 previous_publication = now
-                self._publish(raw, supported, now)
+                self._publish(raw, supported, now, aircraft_confirmed)
 
     async def run(self):
         from importlib import import_module
@@ -249,5 +290,8 @@ def configure_telemetry(settings, wake, event):
     if not isinstance(values, dict) or type(values.get('enabled', False)) is not bool:
         return NullTelemetry(State.UNAVAILABLE, 'CHECK TELEMETRY CONFIG')
     if values.get('enabled', False):
-        return XPlaneTelemetry(wake, event, landing=values.get('landing_capture') is True)
+        aircraft, invalid = definitions(values.get('aircraft_definitions', []))
+        return XPlaneTelemetry(wake, event, landing=values.get('landing_capture') is True,
+                               aircraft_definitions=aircraft,
+                               definition_error=invalid or type(values.get('landing_capture', False)) is not bool)
     return NullTelemetry()

@@ -298,7 +298,8 @@ class ConfigPages:
         elif screen == DETAILS:
             render_details(c, frame, self.hardware_status)
         elif screen == TELEMETRY:
-            render_telemetry(frame, c.telemetry.snapshot(), c.page)
+            landing = getattr(c.telemetry, 'landing_status', None) if c.page == 3 else None
+            render_telemetry(frame, c.telemetry.snapshot(), c.page, landing() if landing else ('OFF', 0))
         elif screen in ('CONFIG AIRLINE', 'CONFIG AOC', 'CONFIG PROFILES', 'CONFIG FIELDS',
                         'CONFIG REQUEST', 'CONFIG TEMPLATES', 'CONFIG TEMPLATE', 'CONFIG SAVE'):
             self.render_airline(c, frame)

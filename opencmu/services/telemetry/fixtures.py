@@ -49,7 +49,8 @@ class FixtureTelemetry:
             replay=False, engine_count=2, engine_running=tuple(i < running for i in range(2)),
             engine_fuel_flow_kgph=tuple(2300 if i < running else 0 for i in range(2)),
         )
-        self.supported = set(FIELDS)
+        self.supported = set(FIELDS) - {'engine_n1_pct', 'engine_n2_pct', 'raw_vertical_speed_fpm',
+                                         'normal_g', 'agl_ft'}
         if scenario == 'Missing datarefs':
             self.supported -= {'oat_c', 'wind_from_true_deg', 'wind_speed_kt'}
         elif scenario == 'Invalid values':

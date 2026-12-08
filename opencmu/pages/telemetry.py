@@ -33,7 +33,7 @@ def engine_state(snapshot):
     return ''.join('Y' if running else '-' for running in value) or 'NONE'
 
 
-def render_telemetry(frame, snapshot, page):
+def render_telemetry(frame, snapshot, page, capture=('OFF', 0)):
     frame.heading(TITLES[page], f'{page + 1}/{len(TITLES)}')
     if page == 0:
         age = snapshot.age()
@@ -74,9 +74,17 @@ def render_telemetry(frame, snapshot, page):
              display(snapshot, 'simulation_rate', '.0f')),
         )
     else:
+        phase, count = capture
+        engine_readings = (snapshot.readings[name] for name in ('engine_n1_pct', 'engine_n2_pct'))
+        engine_states = tuple(f'{len(item.value)} ENG' if item.quality == Quality.VALID else
+                              QUALITY_LABELS.get(item.quality, item.quality.value) for item in engine_readings)
         lines = (
             ('VERTICAL FPM', 'IAS KT', display(snapshot, 'vertical_speed_fpm', '+.0f'), display(snapshot, 'indicated_airspeed_kt', '.0f')),
             ('PRESS ALT FT', 'CONTEXT', display(snapshot, 'pressure_altitude_ft', '.0f'), str(snapshot.generation)),
+            ('RAW VERT FPM', 'NORMAL G', display(snapshot, 'raw_vertical_speed_fpm', '+.0f'),
+             display(snapshot, 'normal_g', '.2f')),
+            ('LAND CAPTURE', 'SAMPLES', phase, str(count)),
+            ('N1', 'N2', *engine_states),
         )
     if page >= 2 and snapshot.provider == 'OFFLINE FIXTURE':
         frame.center(11, 'OFFLINE FIXTURE', size=1)

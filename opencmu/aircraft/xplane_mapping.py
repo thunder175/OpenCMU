@@ -4,7 +4,7 @@ import binascii
 from dataclasses import dataclass
 import re
 
-from ..services.telemetry.model import FLAGS, MAX_ENGINES, number
+from ..services.telemetry.model import ENGINE_ARRAYS, FLAGS, MAX_ENGINES, number
 
 METERS_TO_FEET = 1 / .3048
 MS_TO_KNOTS = 3600 / 1852
@@ -16,6 +16,7 @@ class NativeField:
     wire_type: str
     scale: float = 1
     fallback: str = ''
+    first_index: int = 0
 
 
 NATIVE = {
@@ -75,7 +76,7 @@ def mapping(records, specs=NATIVE):
         for candidate in (spec.name, spec.fallback):
             row = by_name.get(candidate)
             if row and row.get('value_type') == spec.wire_type:
-                selected[str(row['id'])] = name
+                selected.setdefault(str(row['id']), name)
                 break
     return selected
 
@@ -90,7 +91,7 @@ def native_text(raw):
     return ''
 
 
-def _text_field(field, raw):
+def text_field(field, raw):
     value = native_text(raw)
     if field == 'icao_type':
         return value.upper() if re.fullmatch(r'[A-Z0-9]{2,4}', value.upper()) else None
@@ -115,19 +116,28 @@ def normalize(raw, specs=NATIVE | LANDING):
         if field in ('flight_clock', 'uptime'):
             continue
         if field in ('aircraft_id', 'icao_type'):
-            values[field] = _text_field(field, value)
+            values[field] = text_field(field, value)
         elif field in FLAGS:
             values[field] = _flag(value)
         elif field == 'engine_count':
             values[field] = value
-        elif field in ('engine_running', 'engine_fuel_flow_kgph'):
+        elif field in ENGINE_ARRAYS:
+            spec = specs[field]
+            start = spec.first_index
             if (type(count) is int and isinstance(value, list)
-                    and 0 <= count <= len(value) <= MAX_ENGINES):
-                values[field] = tuple(_flag(item) if field == 'engine_running' else
-                                      item * 3600 if number(item, 0, 100) else None
-                                      for item in value[:count])
+                    and 0 <= count <= MAX_ENGINES and start + count <= len(value) <= MAX_ENGINES + start):
+                members = value[start:start + count]
+                if field == 'engine_running':
+                    values[field] = tuple(_flag(item) for item in members)
+                else:
+                    values[field] = tuple(
+                        None if (spec.wire_type == 'int_array' and type(item) is not int)
+                        or not number(item, 0, 1e9) else scaled(item, spec.scale)
+                        for item in members)
             else:
                 values[field] = None
+        elif specs[field].wire_type == 'int' and type(value) is not int:
+            values[field] = None
         else:
             values[field] = scaled(value, specs[field].scale)
     return values
