@@ -76,6 +76,11 @@ Copy root `softcdu.py` to `%LOCALAPPDATA%\OpenCMU` and launch it there; it autom
 
 ## Diagnostics
 
+Open **CONFIG → DIAGNOSTICS** and select **DIAGNOSTIC MODE** at 1L. It defaults to OFF and saves immediately in the private display settings. With it ON, **DETAILS** at 5R opens the link, CPDLC, and hardware pages. Use PREV and NEXT to move among them. The same controls work on the captain CDU and SoftCDU. The hardware page reports current bridge, display transport, and native FMC frame availability on the captain runtime. The pages show fixed states and counters without credentials, paths, or raw network responses. **ATIS RESULTS** remains available at 4R in either mode.
+
+Ordinary CDU pages keep operational status, review and recovery indications. Development Lab and other offline sessions retain fixture identification independently of the setting. On ATC LOGON/STATUS, KUSA appears as the ATS unit. ACT CTR stays blank because hub logon and service availability do not identify a specific controller.
+
+
 Native MENU capture is local at `%LOCALAPPDATA%\OpenCMU\native_menu_capture.json`. Scratchpad removed; inspect and redact before sharing. For an explicit manual capture create `capture_native_menu.request` in that directory while the native MENU is visible. Do not share credentials, private history or full cockpit projects.
 
 ### Native MENU acknowledgement regression check
@@ -174,3 +179,8 @@ Verify Live Simulation during an ordinary authorized simulated flight on SoftCDU
 4. When leaving the station's service, resolve pending dialogues, select END and confirm. END RELAYED records the successful submission of LOGOFF. A new confirmed logon can follow. Check that prior messages archive and ACARS, the adopted OFP and accepted loadsheet remain available. When revisiting an ATS unit, verify that new uplinks may arrive without a reference after a correlated logon.
 5. If END is blocked by an unresolved request or reply, use RESET and confirm the local reset. It retires local actions without transmitting LOGOFF. Keep voice available and confirm PEER CLOSED only after resolving remote state. If delivery was uncertain, reconcile via voice before any repeat or new logon.
 6. Record the software, simulator and terminal revisions, facility, observed results and redacted protocol references for independent review. Document discrepancies separately from successful flows. The offline suite verifies the implemented behavior. Independent KUSA, other live facility and physical CDU acceptance remain pending. [Protocol evidence and limits](HOPPIE_ICD.md)
+
+
+#### Partial KUSA acceptance
+
+The operator reported a successful live KUSA logon on SoftCDU v0.8.8a. The Hoppie message log and CDU showed REQUEST LOGON, LOGON ACCEPTED, and CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION. The CDU showed an accepted logon with unavailable controller service. Staffed bidirectional CPDLC and physical CDU acceptance remain pending.

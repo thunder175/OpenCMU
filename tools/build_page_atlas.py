@@ -19,6 +19,7 @@ from opencmu.core.session import Session
 from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
 from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
+from opencmu.pages.diagnostics import DETAILS
 from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
 from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
 from opencmu.pages.weather_config import ATIS_RESULTS
@@ -238,6 +239,14 @@ def build_pages():
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', ATIS_RESULTS, 'no ATIS lookup'))
                 session.key(6)
+                session.key(1)
+                pages.append(capture(session, 'CONFIG', target, 'diagnostic mode on'))
+                session.key(11)
+                for name in ('transport', 'protocol', 'hardware'):
+                    pages.append(capture(session, 'CONFIG', DETAILS, name))
+                    session.key(29)
+                session.key(6)
+                session.key(1)
             if target == 'CONFIG FLIGHT':
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))
@@ -455,6 +464,9 @@ def build_pages():
             kusa.receive('PAC42', 'KUSA', f'/data2/{min_id}/{reference}/NE/{body}')
             atc.go('LOGON')
             pages.append(capture(session, 'ATC', 'LOGON', state))
+        session.select(2)
+        c.go('STATUS')
+        pages.append(capture(session, 'ACARS', 'STATUS', 'operational link'))
         session.config()
         session.key(8)
         pages.append(capture(session, 'CONFIG', 'CONFIG ATC', 'live simulation KUSA'))

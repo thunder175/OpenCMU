@@ -1,5 +1,6 @@
 """Unified CPDLC over a fixture exchange. No external traffic."""
 import asyncio
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,6 +73,53 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(kind=kind, value=value):
                 self.assertEqual(live_request_body(kind, value), expected)
+
+    async def test_operational_pages_follow_kusa_state_without_sticky_notices(self):
+        def rows():
+            cells = json.loads(self.session.render())['Data']
+            text = ''.join(cell[0] if cell else ' ' for cell in cells)
+            return [text[row:row+24].strip() for row in range(0, len(text), 24)]
+
+        self.session.select(2)
+        self.cdu.go('STATUS')
+        self.assertEqual(rows()[3], 'LINK STATE')
+        self.assertNotIn('NETWORK MODE', rows())
+        self.assertNotIn('OFFLINE FIXTURE', ' '.join(rows()))
+        self.link.error = 'TLS VERIFY ERROR'
+        self.assertEqual(rows()[13], 'SECURE LINK ERROR')
+        self.link.error = ''
+        self.session.select(1)
+        self.cdu.scratch = 'KUSA'
+        self.session.key(1)
+        self.session.key(7)
+        self.session.render()
+        self.session.key(11)
+        self.assertIn('LOGON SENDING', rows()[10])
+        self.assertEqual(rows()[13], '')
+        await self.drain()
+        self.assertIn('LOGON RELAYED', rows()[10])
+        await self.poll(('KUSA', '/data2/11/1/NE/LOGON ACCEPTED'),
+                        ('KUSA', '/data2/12//NE/CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'))
+        for enabled in (False, True):
+            self.cdu.config.diagnostic_mode = enabled
+            frame = rows()
+            self.assertIn('KUSA', frame[2])
+            self.assertEqual(frame[6], '----')
+            self.assertIn('UNAVAILABLE', frame[8])
+            self.assertIn('LOGON ACCEPTED', frame[10])
+            self.assertIn('NEW MSG LOG>', frame[12])
+            self.assertEqual(frame[13], '')
+            self.assertNotIn('LIVE SIMULATION', ' '.join(frame))
+        await self.poll(('KUSA', '/data2/13//NE/ATC COMMS ESTABLISHED.'))
+        self.assertTrue(rows()[8].startswith('AVAILABLE'))
+        self.assertEqual(rows()[6], '----')
+        self.session.key(7)
+        self.session.render()
+        self.session.key(11)
+        self.assertIn('END SENDING', rows()[10])
+        await self.drain()
+        self.assertIn('END RELAYED', rows()[10])
+        self.assertEqual(rows()[13], '')
 
     async def test_confirmed_request_and_reply_dialogue(self):
         self.session.select(1)

@@ -63,6 +63,7 @@ class DisplayState:
         self.session = Session(
             self.changed.set, link=self.link, atc_service=atc_service,
             structured_requests=captain, atc_history=self.link.root / 'atc_history.json',
+            hardware_status=lambda: (self.bridge_ready, self.display_ready, self.native is not None),
         )
         self.app = self.session.cdu
 

@@ -40,6 +40,25 @@ class PhysicalCompositionTests(unittest.TestCase):
             self.assertFalse(service.responses_enabled)
             self.assertFalse(service.request_ready)
 
+    def test_captain_diagnostics_share_persistent_config_and_read_integration_state(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            state = mobiflight.DisplayState(root=root, captain=True)
+            state.session.config()
+            for key in (5, 1, 11, 29, 29):
+                state.session.key(key)
+            self.assertTrue(state.app.config.diagnostic_mode)
+            self.assertIn('MOBIFLIGHT CDU', frame_text(state.current()))
+            self.assertIn('NOT READY', frame_text(state.current()))
+            state.bridge_ready = state.display_ready = True
+            state.native = synthetic_menu()
+            frame = frame_text(state.current())
+            self.assertNotIn('NOT READY', frame)
+            self.assertIn('NATIVE FMC FRAME', frame)
+            self.assertIn('AVAILABLE', frame)
+            reopened = mobiflight.DisplayState(root=root, captain=True)
+            self.assertTrue(reopened.app.config.diagnostic_mode)
+
     def test_opt_in_requires_captain_live_link_and_valid_profile(self):
         cases = [
             ('live', {}, True),

@@ -109,7 +109,7 @@ class ATCPages:
                     elif svc.sequential and svc.can_start and svc.link_online:
                         self.logon_confirmation = (self.station, c.fields['flight'], svc.connection_generation)
                         self.go('VERIFY LOGON')
-                    elif svc.connect(self.station,c.fields['flight']): self.selected=None; c.notice='LOGON QUEUED'
+                    elif svc.connect(self.station,c.fields['flight']): self.selected=None
                     else: c.notice=svc.error
                 elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
                 elif code==10 and svc.locked and not svc.inflight: self.go('SESSION RESET')
@@ -210,12 +210,11 @@ class ATCPages:
                         c.notice = 'REVIEW LOGON AGAIN'
                     elif svc.connect(draft[0], draft[1]):
                         self.selected = None
-                        c.notice = 'LOGON QUEUED'
                     else:
                         c.notice = svc.error
         elif s=='SESSION RESET' and external:
             if code==6: self.go('LOGON')
-            elif code==11 and (not live_sim or self.confirmation_rendered) and svc.reset(): self.go('LOGON'); c.notice=svc.error
+            elif code==11 and (not live_sim or self.confirmation_rendered) and svc.reset(): self.go('LOGON')
         elif s=='PEER CLOSE VERIFY' and external:
             if code==6: self.go('LOGON')
             elif code==11 and (not live_sim or self.confirmation_rendered) and svc.confirm_peer_closed(): self.go('LOGON')
@@ -262,7 +261,11 @@ class ATCPages:
                     self.go('UPLINK'); self.page=len(self.body_pages())-1
                     c.notice='RESPONSE NOT AVAILABLE'
                     return
-                if svc.respond(self.selected,self.response): self.go('UPLINK'); self.page=len(self.body_pages())-1; c.notice='SEND QUEUED' if external else 'LAB SEND ACCEPTED' if lab else 'LOCAL RESPONSE SAVED'
+                if svc.respond(self.selected, self.response):
+                    self.go('UPLINK')
+                    self.page = len(self.body_pages()) - 1
+                    if not external:
+                        c.notice = 'LAB SEND ACCEPTED' if lab else 'LOCAL RESPONSE SAVED'
                 else: c.notice=getattr(svc,'error','') or 'RESPONSE NOT AVAILABLE'
         elif s=='FREE TEXT':
             if code==1: self.draft=c.transfer(self.draft)
@@ -279,7 +282,11 @@ class ATCPages:
                 if live_sim and (not self.confirmation_rendered or c.fields['flight'] != svc.flight):
                     return
                 if svc.disconnect() is False: c.notice=svc.error
-                else: self.draft=''; self.go('LOGON'); c.notice=svc.state if (lab or external) else 'LOCAL SESSION ENDED'
+                else:
+                    self.draft = ''
+                    self.go('LOGON')
+                    if not external:
+                        c.notice = svc.state if lab else 'LOCAL SESSION ENDED'
 
     def response_keys(self):
         svc=self.service; m=self.selected
@@ -326,19 +333,18 @@ class ATCPages:
         external=getattr(svc,'external_trial',False)
         validation = getattr(svc, 'response_validation', False)
         live_sim = getattr(svc, 'live_sim', False)
-        mode_label = ('LIVE SIMULATION' if live_sim else 'RESPONSE VALIDATION' if validation else
-                      'KUSA LOGON PROBE' if getattr(svc, 'kusa_trial', False) else
-                      'CPDLC REVIEW ONLY' if external and svc.manual else
-                      'LIVE SIM TRIAL' if external else 'OFFLINE PROTOCOL LAB' if lab else
-                      'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
-        f.center(11, mode_label, 1)
+        if not live_sim:
+            mode_label = ('OFFLINE FIXTURE' if external else 'OFFLINE PROTOCOL LAB' if lab else
+                          'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
+            f.center(11, mode_label, 1)
         if s=='LOGON' and external:
             f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if svc.manual or live_sim else ' LOGON TO' if svc.kusa_trial else ' TEST PEER','SESSION ',1)
             f.pair(2,self.station or ('[    ]' if svc.manual or live_sim else '[        ]'),'END>' if svc.can_end else 'START>' if self.station and svc.can_start and svc.online else '')
             f.put(3,' FLT NO',size=1)
             f.pair(4,(c.fields['flight'] if (svc.manual or live_sim) and svc.can_start else svc.flight or c.fields['flight']) or '[      ]','PEER CLOSED>' if svc.can_confirm_closure else '')
             f.pair(5,'','ACT CTR',size=1)
-            f.pair(6,'',svc.station if svc.active else '----')
+            active_center = svc.station if svc.active and svc.station != 'KUSA' else '----'
+            f.pair(6, '', active_center)
             f.put(7,' SERVICE',size=1)
             f.pair(8,svc.service_availability,'RESET>' if svc.locked and not svc.inflight else '')
             f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
@@ -468,7 +474,9 @@ class ATCPages:
             f.pair(12,'','LOG>')
         elif s=='VERIFY RESPONSE':
             f.heading('VERIFY RESPONSE'); f.put(2, response_wire_text(self.response) if external or lab else self.response); f.put(4,f'MSG {self.selected.ident}')
-            if validation or live_sim:
+            if live_sim:
+                f.pair(6, 'ATS UNIT', svc.station)
+            elif validation:
                 packet = svc.refs[self.selected.ident]
                 f.pair(6, 'PEER', svc.peer)
                 f.pair(8, 'UPLINK MIN', str(packet.min))
@@ -499,6 +507,7 @@ class ATCPages:
         else:
             f.heading('ATC '+s)
         notice = c.notice or (svc.error if external and not c.scratch else '')
-        warning = notice and notice not in ('LOGON QUEUED', 'SEND QUEUED', 'END SENDING')
-        f.put(13, notice or c.scratch, color='a' if external and warning else 'g')
+        if notice == 'LINK BUSY' and not c.link.busy:
+            notice = ''
+        f.put(13, notice or c.scratch, color='a' if external and notice else 'g')
         return f.encode()

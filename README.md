@@ -19,7 +19,7 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | FlightFactor 757/767 captain PFP-4 integration via MobiFlight and FlyWithLua | 767 native display, keys and enhanced MENU user tested |
 | Local ATC and mock transport / protocol lab | User tested |
 | Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |
-| Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Independent KUSA and other live facility acceptance pending |
+| Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Initial KUSA logon and unavailable-service indication confirmed live on SoftCDU. Staffed exchanges and physical acceptance pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
 
@@ -36,6 +36,8 @@ SoftCDU uses Python's standard library and Tk. Hardware and the complete regress
 ## CDU pages and airline profiles
 
 Open CONFIG to choose Generic, Pagani Air Cargo or Custom. Airline changes apply after restart. Generic TELEX works with a manually entered recipient, and the Pagani parser is optional. See the [portable airline profile schema](docs/AIRLINE_PROFILE.md) and [page fidelity matrix](docs/PAGE_FIDELITY.md). Generate a local offline atlas with `python tools/build_page_atlas.py`, or open `docs/opencmu-page-atlas.html` from the deployment ZIP.
+
+CONFIG → DIAGNOSTICS has a persistent **Diagnostic Mode** toggle, default OFF. Enable it to view link, CPDLC and hardware details. The operational pages keep their normal link, service and session indications in either mode.
 
 D-ATIS offers AUTO, VATSIM and REAL. AUTO checks VATSIM first, and DEP and ARR accept an eligible general bulletin with its reported classification. The ordinary ACARS inbox shows the received METAR, TAF and D-ATIS bulletin text. CONFIG → DIAGNOSTICS → ATIS RESULTS shows provider and selector outcomes. Live ATIS.info and ATIS.guru remain gated pending supported access and usage terms. See [weather policies, provider evidence and diagnostics](docs/WEATHER_PROVIDERS.md).
 

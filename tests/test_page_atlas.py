@@ -47,10 +47,12 @@ class PageAtlasTests(unittest.TestCase):
                 page = next(p for p in self.pages if p.state == state)
                 rows = text_rows(page.cells)
                 self.assertTrue(rows[2].startswith('KUSA'))
+                self.assertTrue(rows[6].endswith('----'))
                 self.assertTrue(rows[8].startswith(service))
+                self.assertNotIn('LIVE SIMULATION', '\n'.join(rows))
                 self.assertTrue(rows[10].endswith('LOGON ACCEPTED'))
         config = next(p for p in self.pages if p.state == 'live simulation KUSA')
-        self.assertIn('LIVE SIMULATION', '\n'.join(text_rows(config.cells)))
+        self.assertIn('CPDLC ENABLED', '\n'.join(text_rows(config.cells)))
 
     def test_acars_menu_select_and_return(self):
         folder = tempfile.TemporaryDirectory()

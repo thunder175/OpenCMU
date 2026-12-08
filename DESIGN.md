@@ -370,3 +370,10 @@ The service supports one pending flight-level, speed or direct-to request. Unsol
 The serialized link keeps its 15-second HTTP timeout and three-second pacing. Sustained failures extend only polling. A successful poll resumes the usual interval and leaves previously invalidated CPDLC actions retired. Station, flight, connection generation, connection epoch and action eligibility are checked before a queued CPDLC send goes to the exchange. Recovery after an uncertain transmission requires independent reconciliation. [Hoppie interface and evidence](docs/HOPPIE_ICD.md)
 
 The Boeing 767 FCOM Revision 9, sections 5.40, 5.45, 5.50 and 11.34, provides supplementary presentation references identified for later review. The roadmap records dialogue terminology, acceptance and rejection prompts, ATC LOG summaries, interface and configuration distinctions, dedicated terminals, and alert categories. The v0.8.8a changes use the existing shared pages and Pegasus references. [Presentation review milestones](ROADMAP.md#boeing-767-presentation-review)
+
+
+### v0.8.8a operational presentation cleanup
+
+The shared CDU keeps operational state on the ACARS link and ATC pages. The ATC scratchpad uses current send errors while the session or message line reports progress. KUSA appears as the ATS unit with a separate service indication and a blank ACT CTR because the hub does not identify a specific controller. The operator confirmed this distinction in an initial live SoftCDU KUSA logon with unavailable controller service. Staffed exchanges and physical CDU acceptance remain pending.
+
+CONFIG → DIAGNOSTICS persists the display-only setting, default OFF. Its details pages use allowlisted status text, numeric protocol counters, and read-only captain integration flags. Offline identification remains present independently. The separate v0.8.9 FCOM presentation review remains on the roadmap.

@@ -360,6 +360,15 @@ def exercise_development_startup_and_fixtures():
             try:
                 assert 'OFFLINE' in window.title() and not app.live
                 assert app.link.exchange is not http_exchange
+                app.mode(2)
+                app.cdu.go('STATUS')
+                for enabled in (False, True):
+                    app.cdu.config.diagnostic_mode = enabled
+                    cells = json.loads(app.session.render())['Data']
+                    text = ''.join(cell[0] if cell else ' ' for cell in cells)
+                    assert 'OFFLINE FIXTURE' in text and 'NETWORK MODE' not in text
+                app.cdu.config.diagnostic_mode = False
+                app.menu()
                 assert app.session.flight.simbrief.params == {'userid': '1'}
                 assert app.session.flight.simbrief.path.parent == path
                 scenarios(app, wait)
