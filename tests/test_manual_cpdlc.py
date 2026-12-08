@@ -1,4 +1,4 @@
-"""Manual profile exercises the shared link, CDU and in-memory archives offline."""
+"""Pilot-selected facilities exercise the shared link, CDU and in-memory archives offline."""
 import asyncio
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock
 
 from opencmu.core.session import Session
-from opencmu.services.cpdlc_codec import decode
+from opencmu.services.cpdlc_codec import MAX_MESSAGE_ID, decode
 from opencmu.services.hoppie import Link
 from opencmu.services.live_atc import LiveATC
 from tests.test_pagani_loadsheet import RAW
@@ -20,7 +20,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
         (root / 'config.json').write_text(json.dumps({
-            'mode': 'live', 'experimental_atc': {'profile': 'manual'},
+            'mode': 'live', 'experimental_atc': {'profile': 'live-sim'},
             'airline': {'preset': 'pagani-air-cargo'},
             'simbrief': {'pilot_id': '42'},
         }))
@@ -37,7 +37,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
 
         self.link = Link(lambda: None, root=root, exchange=exchange, credential='FAKE')
         self.link.active, self.link.status = 'TEST1', 'CONNECTED'
-        self.atc = LiveATC(self.link, manual=True)
+        self.atc = LiveATC.from_config(self.link)
         self.session = Session(lambda: None, link=self.link, atc_service=self.atc)
         self.cdu = self.session.cdu
         self.cdu.fields['flight'] = 'TEST1'
@@ -67,8 +67,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.atc.disconnect())
         await self.drain()
         self.assertEqual(self.atc.state, 'END RELAYED')
-        self.assertFalse(self.atc.connect('NATX', self.link.active))
-        self.assertTrue(self.atc.confirm_peer_closed())
+        self.assertTrue(self.atc.can_start)
 
     def text(self):
         return ''.join(cell[0] if cell else ' ' for cell in json.loads(self.session.render())['Data'])
@@ -93,6 +92,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.session.key(11)
         self.assertEqual(self.calls, [])
         self.session.key(7)
+        self.text()
         self.session.key(11)
         await self.drain()
         self.assertEqual(self.calls[-1][2], 'KUSA')
@@ -111,10 +111,10 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         previous_logon = self.atc.logon_id
         self.packet('NATX', 'TEST UPLINK', min=12, ra='WU')
         msg = self.atc.messages[-1]
-        self.assertEqual(msg.status, 'READ ONLY')
+        self.assertEqual(msg.status, 'OPEN')
         self.assertEqual(self.atc.service_availability, 'AVAILABLE')
         self.assertFalse(self.atc.respond(msg, 'WILCO'))
-        self.assertEqual(self.atc.response_choices(msg), ())
+        self.assertIn('WILCO', self.atc.response_choices(msg))
         for mode in (0, 2, 1):
             self.session.select(mode)
             self.assertTrue(self.session.msg)
@@ -134,8 +134,8 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.packet('NATX', 'LOGON ACCEPTED', mrn=previous_logon)
         self.assertEqual(self.atc.state, 'LOGON RELAYED')
         self.packet('NATX', 'LOGON ACCEPTED', mrn=self.atc.logon_id)
-        self.packet('NATX', 'LATE UNCORRELATED', min=14)
-        self.assertIn('LATE UNCORRELATED', self.link.dispatcher.held[-1]['body'])
+        self.packet('NATX', 'TEST UPLINK', min=12, ra='WU')
+        self.assertIn('TEST UPLINK', self.link.dispatcher.held[-1]['body'])
         self.packet('NATX', 'CORRELATED UPLINK', min=15, mrn=self.atc.logon_id)
         self.assertEqual(self.atc.messages[-1].body, 'CORRELATED UPLINK')
         ids = [decode(body).min for kind, _, _, body in self.calls if kind == 'cpdlc']
@@ -189,6 +189,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.cdu.scratch = 'NATX'
         self.session.key(1)
         self.session.key(7)
+        self.text()
         self.session.key(11)
         await self.drain()
         self.packet('NATX', 'LOGON ACCEPTED', mrn=self.atc.logon_id)
@@ -201,7 +202,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.session.key(7)
         await self.drain()
         self.incoming = [('PACLD', 'telex', RAW),
-                         ('NATX', 'cpdlc', '/data2/12//WU/TEST UPLINK'),
+                         ('NATX', 'cpdlc', '/data2/12//NE/TEST UPLINK'),
                          ('DISPATCH', 'telex', 'DISPATCH REPLY')]
         self.assertEqual(self.link.submit('poll'), '')
         await self.drain()
@@ -241,6 +242,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.cdu.recipients['TELEX'] = 'DISPATCH'
         self.cdu.drafts['TELEX'][0] = 'TEST DISPATCH'
         self.session.key(11)
+        self.text()
         self.session.key(11)
         await self.drain()
         self.assertIn(('telex', 'PAC42', 'PACLD', 'REQ LS'), self.calls)
@@ -248,10 +250,10 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(row['body'] == 'DISPATCH REPLY' for row in self.link.visible('PAC42')))
 
     async def test_id_limit_reserves_logoff_and_does_not_reuse_ids(self):
-        self.atc.next_min = 62
+        self.atc.next_min = MAX_MESSAGE_ID - 1
         await self.start('NATX')
         await self.end()
         self.assertFalse(self.atc.connect('EGGX', 'TEST1'))
         self.assertEqual(self.atc.peer, 'NATX')
-        self.assertEqual(self.atc.state, 'PEER CLOSED')
-        self.assertEqual([decode(call[3]).min for call in self.calls], [62, 63])
+        self.assertEqual(self.atc.state, 'END RELAYED')
+        self.assertEqual([decode(call[3]).min for call in self.calls], [MAX_MESSAGE_ID - 1, MAX_MESSAGE_ID])

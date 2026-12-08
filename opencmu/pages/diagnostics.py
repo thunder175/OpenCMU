@@ -58,7 +58,7 @@ def render_details(c, frame, hardware_status):
         packet = next(reversed(service.seen.values()), None) if getattr(service, 'seen', None) else None
         error = link.error if link.error in SAFE_LINK_ERRORS else 'LINK ERROR' if link.error else 'NONE'
         rows = (
-            ('PROTOCOL', 'CPDLC /DATA2/' if (getattr(service, 'external_trial', False)
+            ('PROTOCOL', 'CPDLC /DATA2/' if (getattr(service, 'network_atc', False)
                                                 or getattr(service, 'protocol_lab', False)) else 'LOCAL ATC'),
             ('LAST UPLINK MIN', '----' if packet is None else str(packet.min)),
             ('DUPLICATES / REJECTED', f'{getattr(service, "duplicates", 0)} / {getattr(service, "rejected", 0)}'),

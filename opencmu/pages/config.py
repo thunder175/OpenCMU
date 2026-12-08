@@ -299,7 +299,7 @@ class ConfigPages:
     @staticmethod
     def atc_mode(c):
         service = c.atc.service
-        if not getattr(service, 'external_trial', False):
+        if not getattr(service, 'network_atc', False):
             return 'LOCAL / OFFLINE'
         return 'CPDLC ENABLED' if service.live_sim else 'OFFLINE FIXTURE'
 

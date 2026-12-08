@@ -64,7 +64,7 @@ class Emulator:
         if self.lab:
             service = self.lab.make_protocol_lab(self.link)
         elif live:
-            service = LiveATC(self.link, live_sim=True)
+            service = LiveATC(self.link)
         elif protocol_lab:
             service = ProtocolLabATC(other_records=self.link.receive, structured_requests=True)
         elif mock_atc:

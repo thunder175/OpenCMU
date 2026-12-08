@@ -212,7 +212,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.link = Link(lambda: None, root=self.root, exchange=self.exchange, credential='FAKE')
         self.link.active, self.link.status = 'PGI42', 'CONNECTED'
         self.requests = []
-        self.atc = LiveATC(self.link, manual=True)
+        self.atc = LiveATC(self.link)
         self.fixture = FixtureWeather(clock=lambda: NOW)
         self.session = Session(lambda: None, link=self.link, atc_service=self.atc,
                                external_weather=False, weather_fixture=self.fixture)

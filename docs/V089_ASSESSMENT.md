@@ -41,3 +41,11 @@ Run `tools/benchmark_offline.py` under Xvfb for reproducible Linux Tk measuremen
 | Python regression wall time | 10.07 s, 237 tests |
 
 Host is Linux 6.18 x86-64 with glibc 2.41 and Python 3.13.5. Timing and ZIP size vary across runs and hosts. The synthetic endurance run drives packet reception directly with no worker or network connection.
+
+## Legacy code and functional coverage
+
+Live Simulation selects the station through the CDU. The controlled-peer, KUSA-trial and read-only manual constructor paths have been retired. The offline lab retains data2 response validation, synthetic peers, packet correlation and controlled fault injection. The old private profile names continue to fall back to local ATC. See the installation guide for migration.
+
+LiveATC and VirtualATC now share ATCLog for message recording and review. VirtualATC owns synthetic commands and disk history. LiveATC owns wire packets, delivery, authority and dialogue state. No airline, weather, hardware or aircraft behavior lives in the shared log.
+
+The Python suite retained the transport cases and moved manual station, KUSA, AOC continuity, ID exhaustion, relay failure, conflict and recovery scenarios to the supported profile. Three tests were dropped from the baseline count. The old KUSA profile constraint is obsolete, handoff and link interruption are covered by the dedicated handoff suite, and the former controlled-peer CDU response workflow duplicates the supported response confirmation and hardware traffic suites. The response-validation fixture remains explicitly offline.

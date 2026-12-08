@@ -218,7 +218,7 @@ def build_pages():
     pages = []
     with (tempfile.TemporaryDirectory() as folder,
           patch('opencmu.core.cdu.datetime', FixedClock),
-          patch('opencmu.services.virtual_atc.datetime', FixedClock),
+          patch('opencmu.services.atc_log.datetime', FixedClock),
           patch('opencmu.services.hoppie.datetime', FixedClock)):
         root = Path(folder)
         (root/'config.json').write_text(json.dumps({'airline': {'preset': 'pagani-air-cargo',

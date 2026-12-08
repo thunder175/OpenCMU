@@ -14,7 +14,7 @@ class ATCPages:
     def __init__(self, service: ATCService = None):
         self.service = service if service is not None else VirtualATC()
         self.screen = 'LOGON'
-        self.station = '' if getattr(self.service, 'manual_station', False) else getattr(self.service,'peer','')
+        self.station = ''
         self.logon_confirmation = None
         self.handoff_confirmation = None
         self.page = 0
@@ -96,7 +96,7 @@ class ATCPages:
     def key(self, c, code):
         s=self.screen; svc=self.service
         lab=getattr(svc,'protocol_lab',False)
-        external=getattr(svc,'external_trial',False)
+        external=getattr(svc,'network_atc',False)
         live_sim = getattr(svc, 'live_sim', False)
         if code in (28,29):
             count=max(1,(len(self.log_items())+4)//5) if s=='LOG' else len(self.body_pages()) if s=='UPLINK' else 1
@@ -109,20 +109,18 @@ class ATCPages:
         if not 1<=code<=12: return
         if s=='LOGON':
             if external:
-                if code == 1 and svc.manual_station and svc.can_start:
-                    self.station = c.transfer(self.station, svc.valid_station, 4 if svc.manual or live_sim else 8)
+                if code == 1 and svc.can_start:
+                    self.station = c.transfer(self.station, svc.valid_station, 4 if live_sim else 8)
                 elif code == 7 and live_sim and svc.can_cancel_handoff:
                     self.handoff_confirmation = svc.handoff
                     self.go('CANCEL TRANSFER')
                 elif code==7 and svc.can_end:
                     self.go('END VERIFY')
-                elif code==7 and not svc.locked:
-                    if not self.station: c.notice='ENTER ATS UNIT AT 1L'
-                    elif svc.sequential and svc.can_start and svc.link_online:
-                        self.logon_confirmation = (self.station, c.fields['flight'], svc.connection_generation)
-                        self.go('VERIFY LOGON')
-                    elif svc.connect(self.station,c.fields['flight']): self.selected=None
-                    else: c.notice=svc.error
+                elif code == 7 and self.station and svc.can_start and svc.online:
+                    self.logon_confirmation = (self.station, c.fields['flight'], svc.connection_generation)
+                    self.go('VERIFY LOGON')
+                elif code == 7 and not self.station and svc.can_start and svc.online:
+                    c.notice = 'ENTER ATS UNIT AT 1L'
                 elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
                 elif code==10 and svc.locked and not svc.inflight and not svc.handoff_pending: self.go('SESSION RESET')
                 elif code==6: self.go('INDEX')
@@ -211,15 +209,16 @@ class ATCPages:
                     self.clear_request()
                     self.go('REQUEST')
                     c.notice = 'REQUEST NOT SENT'
-        elif s == 'VERIFY LOGON' and external and svc.sequential:
+        elif s == 'VERIFY LOGON' and external:
             if code in (6, 11):
-                if code == 11 and live_sim and not self.confirmation_rendered:
-                    return
                 draft = self.logon_confirmation
+                current = (self.station, c.fields['flight'], svc.connection_generation)
+                if code == 11 and live_sim and not self.confirmation_rendered and draft == current:
+                    return
                 self.logon_confirmation = None
                 self.go('LOGON')
                 if code == 11:
-                    if draft != (self.station, c.fields['flight'], svc.connection_generation):
+                    if draft != current:
                         c.notice = 'REVIEW LOGON AGAIN'
                     elif svc.connect(draft[0], draft[1]):
                         self.selected = None
@@ -310,11 +309,11 @@ class ATCPages:
 
     def response_keys(self):
         svc=self.service; m=self.selected
-        if getattr(svc,'protocol_lab',False) or getattr(svc,'external_trial',False):
+        if getattr(svc,'protocol_lab',False) or getattr(svc,'network_atc',False):
             choices=svc.response_choices(m)
             keys={}
             if 'STANDBY' in choices: keys[4]='STANDBY'
-            accept, reject = (11, 5) if getattr(svc, 'external_trial', False) else (5, 11)
+            accept, reject = (11, 5) if getattr(svc, 'network_atc', False) else (5, 11)
             for first,second in (('WILCO','UNABLE'),('ROGER',''),('AFFIRM','NEGATIVE')):
                 if first in choices: keys[accept]=first
                 if second in choices: keys[reject]=second
@@ -338,7 +337,7 @@ class ATCPages:
     def can_respond(self):
         svc = self.service
         m = self.selected
-        if getattr(svc, 'external_trial', False):
+        if getattr(svc, 'network_atc', False):
             return svc.can_respond_to(m)
         else:
             enabled = (svc.active and getattr(svc, 'state', 'ACTIVE') == 'ACTIVE'
@@ -350,7 +349,7 @@ class ATCPages:
         f=Frame(); s=self.screen; svc=self.service
         mock=getattr(svc,'mock_network',False)
         lab=getattr(svc,'protocol_lab',False)
-        external=getattr(svc,'external_trial',False)
+        external=getattr(svc,'network_atc',False)
         validation = getattr(svc, 'response_validation', False)
         live_sim = getattr(svc, 'live_sim', False)
         if not live_sim:
@@ -358,7 +357,7 @@ class ATCPages:
                           'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
             f.center(11, mode_label, 1)
         if s=='LOGON' and external:
-            f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if svc.manual or live_sim else ' LOGON TO' if svc.kusa_trial else ' TEST PEER','SESSION ',1)
+            f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if live_sim else ' FIXTURE PEER','SESSION ',1)
             if live_sim and svc.active:
                 self.station = svc.station
             station = self.station
@@ -366,9 +365,9 @@ class ATCPages:
                 station = svc.handoff.source if svc.handoff_pending else svc.station
             action = ('CANCEL>' if live_sim and svc.can_cancel_handoff else 'END>' if svc.can_end else
                       'START>' if station and svc.can_start and svc.online else '')
-            f.pair(2, station or ('[    ]' if svc.manual or live_sim else '[        ]'), action)
+            f.pair(2, station or ('[    ]' if live_sim else '[        ]'), action)
             f.put(3,' FLT NO',size=1)
-            f.pair(4,(c.fields['flight'] if (svc.manual or live_sim) and svc.can_start else svc.flight or c.fields['flight']) or '[      ]','PEER CLOSED>' if svc.can_confirm_closure else '')
+            f.pair(4,(c.fields['flight'] if live_sim and svc.can_start else svc.flight or c.fields['flight']) or '[      ]','PEER CLOSED>' if svc.can_confirm_closure else '')
             active_center = svc.current_authority if svc.current_authority not in ('', 'KUSA') else '----'
             if live_sim:
                 f.pair(5, ' ACT CTR', 'NEXT CTR' if svc.next_authority else '', size=1)
@@ -426,7 +425,7 @@ class ATCPages:
             f.put(3,' FLT NO',size=1); f.put(4,svc.flight if svc.active else c.fields['flight'] or '[      ]')
             f.put(5,' TEST STATION',size=1); f.put(6,'DEMO ONLY')
             f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,('MOCK UP' if svc.online else 'MOCK DOWN') if mock else 'LOCAL','ACTIVE' if svc.active else 'OFF')
-            if svc.storage_error: f.put(8,'LOG STORAGE ERROR',size=1)
+            if getattr(svc, 'storage_error', False): f.put(8,'LOG STORAGE ERROR',size=1)
             f.pair(12,'<ATC INDEX','')
         elif s=='INDEX':
             f.heading('ATC INDEX')
@@ -434,7 +433,7 @@ class ATCPages:
             if svc.request_ready: f.pair(4, '<REQUEST')
             f.pair(8,'<LOG'); f.pair(10,'<LOGON/STATUS','TEST MSG>' if svc.active and not external else '')
             if svc.active and not external: f.pair(6,'<TEST CASES','FREE TEXT>')
-            if svc.storage_error: f.put(4,'LOG STORAGE ERROR',size=1)
+            if getattr(svc, 'storage_error', False): f.put(4,'LOG STORAGE ERROR',size=1)
             if svc.unread: f.put(3,'NEW MSG IN LOG',size=1)
             if validation:
                 f.pair(5, svc.station or '----', f'{len(svc.pending)} PENDING', 1)

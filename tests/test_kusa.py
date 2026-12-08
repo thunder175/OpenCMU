@@ -1,4 +1,4 @@
-"""KUSA probe regression: simulated network only."""
+"""KUSA regression using a fake Hoppie exchange."""
 import asyncio
 import tempfile
 import unittest
@@ -24,34 +24,30 @@ class KusaTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.01)
         self.fail('busy')
     async def start(self):
-        s=LiveATC(self.link,'KUSA',kusa_trial=True)
+        s=LiveATC(self.link)
         self.assertFalse(self.calls); self.assertTrue(s.connect('KUSA','TEST1')); await self.drain()
         self.assertEqual(s.state,'LOGON RELAYED'); self.assertFalse(s.active)
         self.assertEqual(self.calls[0][:3],('TEST1','cpdlc','KUSA'))
         self.assertEqual(decode(self.calls[0][3]).body,'REQUEST LOGON')
         return s
-    async def test_explicit_profile(self):
-        with self.assertRaises(ValueError): LiveATC(self.link,'KUSA')
-        with self.assertRaises(ValueError): LiveATC(self.link,'TESTPEER',kusa_trial=True)
-        s=await self.start(); self.assertFalse(s.connect('KUSA','TEST1')); self.assertEqual(len(self.calls),1)
     async def test_unverified_reply(self):
         s=await self.start()
         self.link.receive([('OTHER','cpdlc','/data2/1/1/N/LOGON ACCEPTED'),('KUSA','cpdlc','/data2/2//N/LOGON ACCEPTED'),('KUSA','cpdlc','INVALID')])
-        self.assertFalse(s.active); self.assertEqual(s.error,'CHECK ATC LOG')
-        self.assertEqual([m.status for m in s.messages[-2:]],['UNVERIFIED','UNVERIFIED'])
+        self.assertFalse(s.active); self.assertEqual(s.state,'LOGON RELAYED')
+        self.assertEqual([m.status for m in s.messages[-2:]],['RELAYED'])
         self.assertEqual(len(self.link.dispatcher.held),3)
         self.assertEqual(len(self.calls),1)
-    async def test_accepted_read_only(self):
+    async def test_accepted_with_service_unavailable(self):
         s=await self.start()
         self.link.receive([('KUSA','cpdlc','/data2/2/1/N/LOGON ACCEPTED')]); self.assertTrue(s.active)
         self.assertEqual(s.service_availability, 'UNKNOWN')
-        self.link.receive([('KUSA','cpdlc','/data2/3//WU/LOCAL FIXTURE')]); m=s.messages[-1]; s.mark_read(m)
+        self.link.receive([('KUSA','cpdlc','/data2/3//NE/ATC COMMS TERMINATED'),('KUSA','cpdlc','/data2/4//WU/LOCAL FIXTURE')]); m=s.messages[-1]; s.mark_read(m)
         self.assertFalse(s.respond(m,'WILCO')); self.assertFalse(s.inject()); self.assertFalse(s.request('TEST'))
-        self.link.receive([('KUSA','cpdlc','/data2/4//NE/CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION')])
+        self.link.receive([('KUSA','cpdlc','/data2/5//NE/CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION')])
         self.assertEqual(s.state, 'LOGON ACCEPTED')
         self.assertEqual(s.service_availability, 'UNAVAILABLE')
         self.assertFalse(s.responses_enabled)
         self.assertEqual(len(self.calls),1)
         self.link.last_request=0; self.assertTrue(s.disconnect()); await self.drain()
         self.assertEqual(s.state,'END RELAYED'); self.assertEqual(decode(self.calls[-1][3]).body,'LOGOFF')
-        self.assertTrue(s.confirm_peer_closed())
+        self.assertTrue(s.can_start)
