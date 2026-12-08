@@ -541,5 +541,36 @@ def exercise_frame_updates():
     print('INCREMENTAL FRAME UPDATE GUI PASS')
 
 
+def exercise_telemetry_fixtures():
+    import json
+    from unittest.mock import patch
+    from opencmu.aircraft.xplane import XPlaneTelemetry
+    from opencmu.pages.telemetry import TELEMETRY
+    from opencmu.services.telemetry.model import State
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    with tempfile.TemporaryDirectory() as folder:
+        settings = Path(folder)
+        (settings/'config.json').write_text(json.dumps({'telemetry': {'enabled': True}}))
+        with patch.object(XPlaneTelemetry, 'run', side_effect=AssertionError('Lab opened native transport')):
+            root = tk.Tk()
+            app = Emulator(root, loop, settings, profile_root=settings, development='Protocol Lab')
+            try:
+                app.telemetry_scenario('Cruise')
+                assert app.cdu.screen == TELEMETRY and app.telemetry_task is None
+                assert app.session.telemetry.snapshot().value('altitude_msl_ft') == 35000
+                app.key(29)
+                assert app.cdu.page == 1
+                app.telemetry_scenario('Replay')
+                assert app.session.telemetry.snapshot().state == State.REPLAY
+                app.telemetry_scenario('Stale')
+                assert app.session.telemetry.snapshot().value('fuel_kg') is None
+            finally:
+                app.close()
+        loop.close()
+    print('OFFLINE TELEMETRY LAB GUI PASS')
+
+
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates(); exercise_telemetry_fixtures()

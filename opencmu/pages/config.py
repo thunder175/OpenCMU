@@ -6,6 +6,7 @@ from .. import __version__
 from ..core.configuration import read_settings, save_airline, save_settings_section, settings_snapshot
 from ..display.renderer import COLS, Frame
 from .diagnostics import DETAILS, DIAGNOSTIC_TITLES, RECOVERY, render_details, render_recovery
+from .telemetry import TELEMETRY, TITLES as TELEMETRY_TITLES, render_telemetry
 from .weather_config import ATIS_RESULTS, WEATHER_CONFIG, TITLES as WEATHER_TITLES, WeatherConfig
 from ..services.airline import AirlineProfile, PROFILE_REGISTRY, SERVICES, TEMPLATES, profile_values, validate_profile
 
@@ -25,7 +26,7 @@ TITLES = {target: label for label, target in INDEX.values() if target != 'STATUS
 TITLES.update({'SYSTEM CONFIG': 'OPENCMU CONFIG', 'CONFIG FIELDS': 'AIRLINE FIELDS',
                'CONFIG REQUEST': 'LOADSHEET REQUEST', 'CONFIG TEMPLATES': 'MESSAGE TEMPLATES',
                'CONFIG TEMPLATE': 'EDIT TEMPLATE', 'CONFIG SAVE': 'VERIFY AIRLINE SAVE',
-               DETAILS: 'DIAGNOSTICS', RECOVERY: 'RESET LOCAL SESSION'})
+               DETAILS: 'DIAGNOSTICS', TELEMETRY: 'AIRCRAFT STATUS', RECOVERY: 'RESET LOCAL SESSION'})
 TITLES.update(WEATHER_TITLES)
 SCREENS = frozenset(TITLES)
 PRESETS = tuple(PROFILE_REGISTRY)
@@ -161,14 +162,17 @@ class ConfigPages:
                 c.go(RECOVERY)
             elif code == 1:
                 self.toggle_diagnostics(c)
+            elif code == 8 and self.diagnostic_mode:
+                c.go(TELEMETRY)
             elif code == 10 and getattr(c.link, 'weather', None):
                 c.go(ATIS_RESULTS)
             elif code == 11 and self.diagnostic_mode:
                 c.go(DETAILS)
             return
-        if s == DETAILS:
+        if s in (DETAILS, TELEMETRY):
             if code in (28, 29):
-                c.page = max(0, min(len(DIAGNOSTIC_TITLES) - 1, c.page + (1 if code == 29 else -1)))
+                titles = DIAGNOSTIC_TITLES if s == DETAILS else TELEMETRY_TITLES
+                c.page = max(0, min(len(titles) - 1, c.page + (1 if code == 29 else -1)))
             return
         if s == 'SYSTEM CONFIG':
             if code in INDEX:
@@ -285,6 +289,7 @@ class ConfigPages:
             if getattr(c.link, 'weather', None):
                 action(frame, 10, 'ATIS RESULTS')
             if self.diagnostic_mode:
+                action(frame, 8, 'TELEMETRY')
                 action(frame, 11, 'DETAILS')
         elif screen == RECOVERY:
             self.recovery_rendered = (self.recovery_context is not None
@@ -292,6 +297,9 @@ class ConfigPages:
             render_recovery(frame, self.recovery_rendered)
         elif screen == DETAILS:
             render_details(c, frame, self.hardware_status)
+        elif screen == TELEMETRY:
+            landing = getattr(c.telemetry, 'landing_status', None) if c.page == 3 else None
+            render_telemetry(frame, c.telemetry.snapshot(), c.page, landing() if landing else ('OFF', 0))
         elif screen in ('CONFIG AIRLINE', 'CONFIG AOC', 'CONFIG PROFILES', 'CONFIG FIELDS',
                         'CONFIG REQUEST', 'CONFIG TEMPLATES', 'CONFIG TEMPLATE', 'CONFIG SAVE'):
             self.render_airline(c, frame)

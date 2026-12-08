@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**Alpha version v0.8.9.** Source is MIT-licensed.
+**Alpha version v0.9.0.** Source is MIT-licensed.
 
 ## Capabilities and status
 
@@ -22,19 +22,24 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Initial KUSA logon and unavailable-service indication confirmed live on SoftCDU. Staffed exchanges and physical acceptance pending |
 | Automated CPDLC facility transfer | Exact Hoppie HANDOVER command, source dialogue completion and correlated target logon. Verified offline. Independent live acceptance pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
+| X-Plane 12 native telemetry | Opt-in read-only acquisition and shared engineering diagnostics. Offline verified. FlightFactor and physical acceptance pending |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
 
 ## Quick start
 
 For the FlightFactor/PFP-4 cockpit, install the captain runtime and validate the MobiFlight and Lua integration in DEMO. [Physical installation](docs/INSTALL.md#existing-physical-installation-windows-captain-ff767-pfp-4)
 
-For standalone SoftCDU, run `Start_OpenCMU.bat` on Windows or `python softcdu.py` with Python 3.11+ and Tkinter. Choose **Development Lab** for offline flight plans, weather, messages, loadsheets and ATC fixtures. **Advanced options** selects the offline transport or airline fixture. Choose **Configuration** to edit shared settings offline, **Integrated Preview** to exercise the synthetic native MENU, or **Live Simulation** for a separately confirmed network launch.
+For standalone SoftCDU, run `Start_OpenCMU.bat` on Windows or `python softcdu.py` with Python 3.11+ and Tkinter. Choose **Development Lab** for offline flight plans, weather, messages, loadsheets and ATC fixtures. **Advanced options** selects the offline transport or airline fixture. The Development menu also provides synthetic flight telemetry. Choose **Configuration** to edit shared settings offline, **Integrated Preview** to exercise the synthetic native MENU, or **Live Simulation** for a separately confirmed network launch.
 
-SoftCDU uses Python's standard library and Tk. Hardware and the complete regression suite require `websockets` from `requirements.txt`. See [installation and launcher equivalents](docs/INSTALL.md).
+SoftCDU uses Python's standard library and Tk. Hardware, optional X-Plane telemetry and the complete regression suite require `websockets` from `requirements.txt`. See [installation and launcher equivalents](docs/INSTALL.md).
 
 **Live Simulation** uses one CPDLC workflow for SoftCDU and the captain runtime. For an authorized simulated flight, use the connected callsign, select the ATS unit offering CPDLC and keep voice available. KUSA shows hub logon and controller service separately. Confirm network authorization before use. [Hoppie interface](docs/HOPPIE_ICD.md) · [Independent acceptance](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
 
 When the current facility sends a supported HANDOVER, Live Simulation waits for its open dialogues before transferring. ATC LOGON/STATUS shows ACT CTR, NEXT CTR and transfer progress. Internal KUSA controller changes keep the same hub session. [Transfer operation and evidence](docs/HOPPIE_ICD.md#automated-facility-handoff)
+
+## Read-only aircraft telemetry
+
+On a computer running X-Plane 12.1.1 or later, set `"telemetry": {"enabled": true}` in private OpenCMU settings and restart. On the captain CDU or SoftCDU, enable diagnostic mode and open **CONFIG → DIAGNOSTICS → TELEMETRY**. Acquisition uses the local simulator Web API and works with Hoppie disconnected and while the PFP-4 displays the native FMC. The setting defaults to off. [Telemetry mappings and limits](docs/TELEMETRY_ICD.md) · [Operator acceptance](docs/TELEMETRY_ACCEPTANCE.md)
 
 ## CDU pages and airline profiles
 
@@ -71,7 +76,7 @@ python -m tests.test_softcdu
 lua tests/router_mock.lua
 ```
 
-GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.test_softcdu`). Tests use local fixtures or mocked responses. GitHub Actions runs the same offline checks. The offline benchmark measures Tk rendering, CPDLC retention and regression runtime on the same fixture workload. [v0.8.9 architecture and performance report](docs/V089_ASSESSMENT.md)
+GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.test_softcdu`). Tests use local fixtures or mocked responses. GitHub Actions runs the same offline checks. The offline benchmark measures Tk rendering, CPDLC retention and regression runtime on the same fixture workload. [v0.9.0 telemetry performance report](docs/V090_ASSESSMENT.md) · [v0.8.9 architecture baseline](docs/V089_ASSESSMENT.md)
 
 ## References and disclaimer
 

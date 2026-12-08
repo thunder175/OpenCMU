@@ -20,11 +20,13 @@ from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
 from ..pages.weather import ATIS_STATIONS, AtisPage
 from ..services.weather.models import bulletin_product
+from ..services.telemetry.model import NullTelemetry
 
 class CDU:
-    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None):
+    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None):
         self.flight_pages = flight_pages
         self.airline = airline
+        self.telemetry = telemetry if telemetry is not None else NullTelemetry()
         self.config = ConfigPages(config_root, hardware_status)
         self.atis = AtisPage()
         self.loadsheet_review = None

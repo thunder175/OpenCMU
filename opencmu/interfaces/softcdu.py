@@ -13,6 +13,9 @@ from ..core.session import Session
 from ..services.hoppie import Link
 from .. import __version__
 from ..aircraft.flightfactor_menu import enhance, synthetic_menu
+from ..aircraft.xplane import XPlaneTelemetry, configure_telemetry
+from ..pages.telemetry import TELEMETRY
+from ..services.telemetry.fixtures import FLIGHT_STATES, SCENARIOS as TELEMETRY_SCENARIOS
 from ..display.renderer import Frame
 from ..pages.system import SYSTEM_MENU
 from .development import ACTIONS, DevelopmentLab, disabled_flight, fixture_airline, fixture_flight
@@ -41,7 +44,7 @@ class DemoLink(Link):
 
 class Emulator:
     def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, profile_root=None,
-                 development=None, dev_airline=None, configuration_only=False, restart=None, journal=True):
+                 development=None, dev_airline=None, configuration_only=False, restart=None, journal=True, telemetry=None):
         if (mock_atc or protocol_lab) and (live or atc_history) or (mock_atc and protocol_lab): raise ValueError('Mock ATC is offline and temporary only')
         if live and (development or configuration_only):
             raise ValueError('Offline modes cannot use a live exchange')
@@ -82,12 +85,17 @@ class Emulator:
         elif mock_atc:
             service = MockNetworkATC(structured_requests=True)
         options = {}
+        if self.lab:
+            telemetry = self.lab.telemetry
+        native_factory = (configure_telemetry if (live or configuration_only)
+                          and not (self.lab or integrated_preview or mock_atc or protocol_lab) else None)
         if not live:
             options['flight_factory'] = fixture_flight(path) if self.lab else disabled_flight(path)
         if self.lab:
             options['airline_override'] = fixture_airline(dev_airline)
         self.session = Session(self.wake, link=self.link, atc_history=atc_history,
-                               atc_service=service, structured_requests=not live,
+                               atc_service=service, structured_requests=not live, telemetry=telemetry,
+                               telemetry_factory=native_factory,
                                profile_root=profile_root or path, external_weather=live,
                                weather_fixture=self.lab.weather_fixture if self.lab else None, **options)
         if self.lab:
@@ -97,6 +105,8 @@ class Emulator:
         if integrated_preview:
             self.session.select(0)
         self.task = loop.create_task(self.link.run())
+        provider = self.session.telemetry
+        self.telemetry_task = loop.create_task(provider.run()) if isinstance(provider, XPlaneTelemetry) else None
         profile = ('LIVE SIMULATION' if live else self.lab.transport if self.lab else
                    'CPDLC LAB' if protocol_lab else 'MOCK ATC' if mock_atc else 'OFFLINE')
         self.profile = profile
@@ -167,6 +177,12 @@ class Emulator:
             for label, scenario in WEATHER_SCENARIOS.items():
                 weather.add_command(label=label, command=lambda chosen=scenario: self.weather_scenario(chosen))
             scenarios.add_cascade(label='Weather fixtures', menu=weather)
+            for label, choices in (('Flight telemetry', FLIGHT_STATES),
+                                   ('Telemetry edge cases', TELEMETRY_SCENARIOS[len(FLIGHT_STATES):])):
+                telemetry = tk.Menu(scenarios, tearoff=False)
+                for scenario in choices:
+                    telemetry.add_command(label=scenario, command=lambda name=scenario: self.telemetry_scenario(name))
+                scenarios.add_cascade(label=label, menu=telemetry)
             scenarios.add_command(label='Diagnostics', command=lambda: self.scenario('diagnostics'))
             if self.restart and self.reset_allowed:
                 scenarios.add_command(label='Reset synthetic session', command=lambda: self.restart('reset'))
@@ -181,6 +197,14 @@ class Emulator:
             docs.add_command(label='Offline page atlas unavailable', state='disabled')
         menu.add_cascade(label='Documentation', menu=docs)
         self.root.configure(menu=menu)
+
+    def telemetry_scenario(self, scenario):
+        if self.lab and not self.live:
+            self.lab.telemetry.choose(scenario)
+            self.session.config()
+            self.session.key(5)
+            self.cdu.go(TELEMETRY)
+            self.draw()
 
     def weather_scenario(self, scenario):
         if self.lab and not self.live:
@@ -288,11 +312,10 @@ class Emulator:
     def close(self):
         self.closed=True
         self.root.after_cancel(self.timer)
-        self.task.cancel()
-        ofp_task = self.session.flight.simbrief.task
-        if ofp_task:
-            ofp_task.cancel()
-        self.loop.run_until_complete(asyncio.gather(self.task, *([ofp_task] if ofp_task else []), return_exceptions=True))
+        tasks = [task for task in (self.task, self.telemetry_task, self.session.flight.simbrief.task) if task]
+        for task in tasks:
+            task.cancel()
+        self.loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
         self.root.destroy()
 
 

@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.9
+# OpenCMU design history through v0.9.0
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -44,6 +44,14 @@ Transport health, CPDLC recovery and hardware health remain distinct. A hardware
 OpenCMU shall remain a lightweight, hardware-first aircraft communications application with minimal impact on its host environment. When operating within MobiFlight, OpenCMU shall avoid materially degrading MobiFlight performance, hardware responsiveness, simulator communication or native FMC functionality.
 
 The MobiFlight captain installation is the primary reference. The shared runtime favors the standard library, the existing worker and event-driven publication. The diagnostic journal uses one event-driven storage writer so a slow filesystem never occupies the Hoppie executor or the MobiFlight event loop. The writer can outlive the bounded shutdown wait if storage stalls. Only significant events enter the journal. CDU rendering, key input, the heartbeat and display publication enqueue bounded in-memory data and read diagnostic counters. Existing ACARS review and private CONFIG saves still use their original local persistence paths. Physical performance acceptance requires the actual simulator and CDU. [Journal design and privacy](docs/COMMS_JOURNAL.md)
+
+## Native-first aircraft telemetry
+
+OpenCMU shall preferentially acquire aircraft telemetry through documented native simulator interfaces and standard simulation variables. Aircraft-specific datarefs, variables and adapters shall only be introduced where native simulator interfaces are unavailable, unreliable, insufficiently representative or incapable of providing required functionality.
+
+Shared communications, airline reporting and future maintenance services consume normalized simulator-independent telemetry. Aircraft and terminal adapters own integration details. Acquisition is read-only and independent of avionics presentation and hardware routing. Missing telemetry is explicit and unrelated application functions continue. Acquisition and authorization to report aircraft data are separate. [Telemetry interface and evidence](docs/TELEMETRY_ICD.md)
+
+The telemetry worker uses the existing native stream for both the approximately 1 Hz shared snapshot and opt-in temporary approach observations. The capture buffer exists only near a qualifying approach or just after contact. Aircraft definitions select limited mapped inputs by ACF path. Future airline profiles describe report requirements. Operators control acquisition and future reporting authorization independently. Detailed flight performance analysis belongs in airline ground-side software. [Capture, measurements and configuration](docs/TELEMETRY_ICD.md#optional-native-landing-capture)
 
 ## Original design baseline — 0.6.5
 
