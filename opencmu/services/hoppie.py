@@ -154,7 +154,7 @@ class Link:
         received_at = datetime.now(timezone.utc)
         record = dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),
                       body=str(body), utc=received_at.strftime('%H%MZ'),
-                      mode=self.mode, unread=direction=='RX')
+                      mode=self.mode, unread=direction=='RX', reviewed=False)
         if weather is not None:
             record['weather'] = weather
         if self.loadsheet and self.loadsheet.matches(record):

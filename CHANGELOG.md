@@ -5,6 +5,8 @@
 - Remove historical retrieval, dedicated history shortcuts and editable weather age controls. Map saved BOTH to DEP and legacy named real-world sources to REAL. Existing provider authorization gates still apply.
 - Accept correctly correlated VATSIM bulletins regardless of issuance time and preserve supplied timestamps. Apply the existing freshness check only to real-world reports.
 - Decode METAR and TAF ACARS INFO envelopes before saving the bulletin. Use METAR, TAF and D-ATIS review labels with receipt time and viewed status. Keep the original bulletin and transport metadata separately.
+- Keep received ACARS messages NEW until opened. Save VIEWED per message when its final page is reached, independently of the inbox status.
+- Replace ATIS PENDING with the lookup result on completion. CLR dismisses the scratchpad notification and reveals any entry underneath. Diagnostics and station selection remain available.
 
 ## 0.8.7f alpha — D-ATIS selection and weather stabilization
 

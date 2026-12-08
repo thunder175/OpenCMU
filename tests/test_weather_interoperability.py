@@ -435,6 +435,9 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         await self.drain()
         self.assertIn('STATIONS>', frame(self.session))
         self.assertEqual(frame(self.session).splitlines()[13].strip(), 'SELECT VATSIM STATION')
+        self.session.key(71)
+        self.assertFalse(frame(self.session).splitlines()[13].strip())
+        self.assertIn('STATIONS>', frame(self.session))
         self.session.key(9)
         self.assertEqual(self.session.cdu.screen, 'ATIS')
         self.session.key(7)  # policy
@@ -522,16 +525,88 @@ class CduWeatherInteropTests(IsolatedAsyncioTestCase):
         self.assertIsNone(record['weather']['issued_at'])
         saved, = json.loads((self.root/'history.json').read_text())
         self.assertEqual(saved['body'], bulletin)
-        self.session.key(12)
+        self.assertTrue(saved['unread'])
+        self.assertFalse(saved['reviewed'])
+        self.link.receive([('DISPATCH', 'TELEX', 'SIM DISPATCH REPLY')])
+        ordinary = self.link.history[-1]
+        self.assertTrue(ordinary['unread'])
+        self.session.select(0)
+        self.session.select(2)
+        self.session.key(8)  # Operations
+        self.session.key(8)  # Received messages
+        for _ in range(3):
+            rows = frame(self.session).splitlines()
+            self.assertTrue(rows[2].startswith('TELEX') and rows[2].endswith('NEW>'))
+            self.assertTrue(rows[4].startswith('D-ATIS') and rows[4].endswith('NEW>'))
+            self.assertTrue(self.session.msg)
+        self.assertTrue(record['unread'])
+        self.assertTrue(ordinary['unread'])
+        self.session.key(8)  # D-ATIS in the rendered second row
         rows = frame(self.session).splitlines()
         self.assertIn('1/2', rows[0])
         self.assertIn('D-ATIS', rows[1])
+        self.assertTrue(rows[1].endswith('OPENED'))
         self.assertEqual(rows[2].strip(), 'KRDU ATIS INFO V 1751Z')
-        self.assertFalse(self.session.msg)
+        self.assertFalse(record['unread'])
+        self.assertFalse(record['reviewed'])
+        self.assertTrue(self.session.msg)
+        self.session.key(6)
+        self.assertTrue(frame(self.session).splitlines()[4].endswith('OLD>'))
+        self.session.key(8)
         self.session.key(29)
         self.assertIn('RMK {ATIS}.', frame(self.session))
         self.assertIn('VIEWED', frame(self.session))
         self.assertNotIn('acars info', frame(self.session).lower())
+        self.session.key(28)
+        self.assertIn('VIEWED', frame(self.session).splitlines()[1])
+        self.session.key(6)
+        frame(self.session)
+        self.session.key(7)
+        self.assertIn('VIEWED', frame(self.session).splitlines()[1])
+        self.assertTrue(ordinary['reviewed'])
+        self.assertFalse(self.session.msg)
+
+        reloaded = Link(lambda: None, root=self.root)
+        reloaded.mode = 'live'
+        restarted = Session(lambda: None, link=reloaded)
+        restarted.select(2)
+        restarted.cdu.fields['flight'] = 'TEST42'
+        restarted.key(8)
+        restarted.key(8)
+        self.assertEqual(frame(restarted).count('OLD>'), 2)
+        restarted.key(8)
+        self.assertTrue(frame(restarted).splitlines()[1].endswith('VIEWED'))
+        self.assertIn('1/2', frame(restarted).splitlines()[0])
+
+    async def test_atis_scratchpad_notice_dismissal_and_repeat_request(self):
+        self.relay.replies['vatatis EGLL'] = COMBINED
+        c = self.session.cdu
+        c.go('WEATHER')
+        self.session.key(2)
+        c.scratch = 'KIND'
+        for request_count in (1, 2):
+            self.session.key(11)
+            self.assertEqual(frame(self.session).splitlines()[13].strip(), 'ATIS PENDING')
+            await self.drain()
+            self.assertEqual(frame(self.session).splitlines()[13].strip(), 'ATIS RECEIVED')
+            row = json.loads(self.session.render())['Data'][-24:]
+            self.assertEqual({cell[1] for cell in row if cell}, {'g'})
+            self.assertEqual(c.scratch, 'KIND')
+            outcome = self.link.weather.outcome
+            self.session.key(71)
+            for _ in range(3):
+                self.assertEqual(frame(self.session).splitlines()[13].strip(), 'KIND')
+            self.session.key(6)
+            self.session.key(2)
+            self.assertEqual(frame(self.session).splitlines()[13].strip(), 'KIND')
+            self.assertIs(self.link.weather.outcome, outcome)
+            self.assertEqual(outcome.attempts, (('VATSIM', 'OK'),))
+            self.assertEqual(len(self.link.history), request_count)
+            self.assertEqual(self.link.history[-1]['body'], outcome.reports[0].text)
+        self.assertEqual(self.relay.selectors, ['vatatis EGLL', 'vatatis EGLL'])
+        self.assertTrue(self.session.msg)
+        self.session.key(71)
+        self.assertEqual(frame(self.session).splitlines()[13].strip(), 'KIN')
 
     async def test_operational_source_and_direction_options_are_restricted(self):
         for source in ('AUTO', 'VATSIM', 'REAL', 'AUTO'):

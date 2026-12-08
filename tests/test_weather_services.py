@@ -256,7 +256,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('acars info', '\n'.join(rows).lower())
                 if product == 'taf':
                     self.assertIn('1/2', rows[0])
-                    self.assertIn('OPEN', rows[1])
+                    self.assertIn('OPENED', rows[1])
                     self.session.key(29)
                     self.assertIn('2/2', frame(self.session))
                     self.assertIn('RMK {SYNTHETIC {BRIEF}}.', frame(self.session))
@@ -281,6 +281,25 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         history = Link(lambda: None, root=self.root).history
         self.assertEqual([item['body'] for item in history], [METAR, TAF, messages[2]['body'], messages[3]['body']])
         self.assertEqual([self.cdu.category(item) for item in history], ['METAR', 'TAF', 'WX INFO', 'TELEX'])
+
+    def test_legacy_opened_message_can_be_reviewed(self):
+        legacy = dict(owner='PGI42', direction='RX', peer='DISPATCH', kind='TELEX',
+                      utc='1852Z', mode='live', unread=False, body='TEST LINE\n' * 9)
+        (self.root/'history.json').write_text(json.dumps([legacy]))
+        link = Link(lambda: None, root=self.root)
+        session = Session(lambda: None, link=link)
+        session.select(2)
+        session.cdu.fields['flight'] = 'PGI42'
+        session.key(8)
+        session.key(8)
+        self.assertIn('OLD>', frame(session))
+        session.key(7)
+        self.assertIn('OPENED', frame(session))
+        self.assertEqual(json.loads((self.root/'history.json').read_text()), [legacy])
+        session.key(29)
+        self.assertIn('VIEWED', frame(session))
+        self.assertEqual(json.loads((self.root/'history.json').read_text()),
+                         [dict(legacy, reviewed=True)])
 
     async def test_international_inbox_raw_provenance_and_metar_separate(self):
         task = asyncio.create_task(self.link.run())
@@ -309,6 +328,10 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('METAR>', frame(self.session))
             self.assertNotIn('SOURCES>', frame(self.session))
             self.cdu.scratch = 'KIND'
+            self.assertEqual(frame(self.session).splitlines()[13].strip(), 'NO USABLE ATIS')
+            row = json.loads(self.session.render())['Data'][-24:]
+            self.assertEqual({cell[1] for cell in row if cell}, {'a'})
+            self.session.key(71)
             self.assertEqual(frame(self.session).splitlines()[13].strip(), 'KIND')
             for code in (4, 9, 10):
                 self.session.key(code)
