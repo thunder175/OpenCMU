@@ -359,6 +359,8 @@ class ATCPages:
             f.center(11, mode_label, 1)
         if s=='LOGON' and external:
             f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if svc.manual or live_sim else ' LOGON TO' if svc.kusa_trial else ' TEST PEER','SESSION ',1)
+            if live_sim and svc.active:
+                self.station = svc.station
             station = self.station
             if live_sim and svc.locked:
                 station = svc.handoff.source if svc.handoff_pending else svc.station
@@ -372,7 +374,9 @@ class ATCPages:
                 f.pair(5, ' ACT CTR', 'NEXT CTR' if svc.next_authority else '', size=1)
                 f.pair(6, active_center, svc.next_authority)
                 if svc.handoff:
-                    f.center(11, svc.handoff.outcome or 'TRANSFER PENDING', 1)
+                    transfer_status = svc.handoff.outcome or 'TRANSFER PENDING'
+                    if transfer_status != svc.state:
+                        f.center(11, transfer_status, 1)
             else:
                 f.pair(5, '', 'ACT CTR', size=1)
                 f.pair(6, '', active_center)

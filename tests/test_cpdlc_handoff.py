@@ -10,6 +10,9 @@ from opencmu.core.session import Session
 from opencmu.services.cpdlc_codec import Packet, decode
 from opencmu.services.hoppie import Link
 from opencmu.services.live_atc import LiveATC
+from opencmu.services.simbrief import normalize_ofp
+from tests.test_pagani_loadsheet import RAW
+from tests.test_simbrief import OFP
 
 
 class HandoffTests(unittest.IsolatedAsyncioTestCase):
@@ -21,7 +24,9 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
         self.batch = []
         self.fail_poll = False
         self.fail_packet = None
-        self.link = Link(lambda: None, root=Path(folder.name), exchange=self.exchange, credential='FIXTURE')
+        root = Path(folder.name)
+        (root / 'config.json').write_text(json.dumps({'airline': {'preset': 'pagani-air-cargo'}}))
+        self.link = Link(lambda: None, root=root, exchange=self.exchange, credential='FIXTURE')
         self.link.mode = 'live'
         self.link.active, self.link.status = 'TEST42', 'LINK READY'
         self.atc = LiveATC.from_config(self.link, {'profile': 'live-sim'})
@@ -104,6 +109,38 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(msg.body.startswith('HANDOVER') and msg.unread for msg in self.atc.archive))
         self.assertEqual(self.atc.pending[0].session, self.atc.session_id)
         self.assertIs(self.link.connection_epoch, epoch)
+
+    async def test_transfer_preserves_accepted_loadsheet_and_adopted_ofp(self):
+        self.session.select(2)
+        cdu = self.session.cdu
+        cdu.go('OFP REVIEW')
+        self.session.flight.review = normalize_ofp({**OFP, 'atc': {'callsign': 'TEST42'}})
+        self.session.key(11)
+        adopted = self.session.flight.adopted
+        self.assertEqual(adopted.get('destination'), 'KORD')
+
+        self.assertEqual(self.link.loadsheet.submit(self.link), '')
+        await self.settled()
+        loadsheet = RAW.replace('PAC42', 'TEST42')
+        self.link.receive([('PACLD', 'telex', loadsheet)])
+        cdu.go('LOADSHEET')
+        self.session.key(8)
+        self.text()
+        for _ in range(cdu.pac_pages.pages(cdu) - 1):
+            self.session.key(29)
+            self.text()
+        self.session.key(11)
+        self.assertIn('ACCEPT>', self.text())
+        self.session.key(11)
+        accepted = self.link.loadsheet.accepted
+        self.assertEqual(accepted.source.raw, loadsheet)
+
+        await self.logon()
+        await self.transfer_relayed()
+        await self.poll(('SIMB', '/data2/20/3/NE/LOGON ACCEPTED'))
+        self.assertIs(self.session.flight.adopted, adopted)
+        self.assertIs(self.link.loadsheet.accepted, accepted)
+        self.assertTrue(any(record['body'] == loadsheet for record in self.link.visible('TEST42')))
 
     async def test_source_dialogue_after_notification_in_same_poll_is_honored(self):
         await self.logon()

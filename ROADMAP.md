@@ -27,13 +27,14 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.7g | Final weather and message review cleanup. SoftCDU accepted by the operator |
 | v0.8.8 | CPDLC interoperability and independent acceptance for simulated 757/767 communications |
 | v0.8.8a | Unified Live Simulation, supported pilot-initiated CPDLC requests and Hoppie polling reliability. Independent peer and network acceptance pending |
+| v0.8.8b | Automated Hoppie CPDLC facility handoff with independent authorities, dialogue ownership and manual recovery. Independent live acceptance pending |
 | v0.8.9 | Aircraft-independent presentation architecture and Boeing 767 FCOM presentation review |
 | v0.9.0 | Read-only aircraft telemetry |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 
 FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. Live Simulation request controls are covered by offline fixtures. Independent external and physical verification are pending. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
 
-Keep the offline regression profiles. Automatic handoffs, aircraft actions and additional hardware sit outside the current release scope. OpenCMU is for flight simulation only.
+Keep the offline regression profiles. Aircraft actions and additional hardware sit outside the current release scope. OpenCMU is for flight simulation only.
 
 
 ## Boeing 767 presentation review

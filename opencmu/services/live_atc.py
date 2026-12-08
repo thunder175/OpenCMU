@@ -269,7 +269,7 @@ class LiveATC(VirtualATC):
             return
 
         def permitted():
-            return (self.handoff_pending and monotonic() < transfer.deadline
+            return (self.handoff is transfer and transfer.pending and monotonic() < transfer.deadline
                     and (not closing or (self._request_service_available()
                                          and not self.pending and not self.pending_request)))
 

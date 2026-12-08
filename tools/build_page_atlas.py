@@ -49,7 +49,7 @@ ATC_REFERENCES = {
     'VERIFY REQUEST': ('17-36', 'Pilot review followed by SEND at 5R. Live Simulation shows the wire text, station and flight.'),
 }
 ATC_SCREENS = (set(ATC_REFERENCES) - {'ALTITUDE', 'SPEED', 'ROUTE', 'VOICE'} | {
-    'REQUEST ENTRY', 'VERIFY LOGON', 'SESSION RESET', 'PEER CLOSE VERIFY', 'LAB RESET', 'TEST SCENARIOS',
+    'REQUEST ENTRY', 'VERIFY LOGON', 'CANCEL TRANSFER', 'SESSION RESET', 'PEER CLOSE VERIFY', 'LAB RESET', 'TEST SCENARIOS',
     'FREE TEXT', 'VERIFY TEXT', 'END VERIFY',
 })
 AOC_REFERENCES = {
@@ -391,7 +391,7 @@ def build_pages():
         trial.logon_id = trial.session_id = 1
         trial.state, trial.active = 'LOGON ACCEPTED', True
         trial.receive('PAC42', 'OCMUT1', '/data2/20/1/AN/' + BODY)
-        for name in sorted(ATC_SCREENS):
+        for name in sorted(ATC_SCREENS - {'CANCEL TRANSFER'}):
             atc.service = trial if name in ('VERIFY LOGON', 'SESSION RESET', 'PEER CLOSE VERIFY') else lab if name == 'LAB RESET' else local
             atc.go(name)
             atc.station = 'DEMO'
@@ -450,6 +450,23 @@ def build_pages():
             session.key(11)
             pages.append(capture(session, 'ATC', 'VERIFY REQUEST', 'live simulation ' + kind.lower()))
             session.key(6)
+        live.receive('PAC42', 'SIMA', '/data2/22//NE/HANDOVER @SIMB@')
+        atc.go('LOGON')
+        pages.append(capture(session, 'ATC', 'LOGON', 'transfer pending with source dialogue'))
+        session.key(7)
+        pages.append(capture(session, 'ATC', 'CANCEL TRANSFER', 'source authority retained'))
+        session.key(6)
+
+        live.dialogues[21].status = 'RELAYED'
+        for expected in ('LOGOFF', 'REQUEST LOGON'):
+            live.advance_handoff()
+            action, (_, wire, done, _) = link.actions.get_nowait()
+            assert action == 'cpdlc' and wire.endswith('/' + expected)
+            done(True)  # A synthetic relay result. Nothing reaches the exchange.
+            link.busy = False
+        pages.append(capture(session, 'ATC', 'LOGON', 'transfer awaiting next facility'))
+        live.receive('PAC42', 'SIMB', f'/data2/23/{live.logon_id}/NE/LOGON ACCEPTED')
+        pages.append(capture(session, 'ATC', 'LOGON', 'transfer complete'))
         kusa = LiveATC.from_config(link, {'profile': 'live-sim'})
         atc.service, atc.station = kusa, 'KUSA'
         kusa.peer = kusa.station = atc.station

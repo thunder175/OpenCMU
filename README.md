@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**Alpha version v0.8.8a.** Source is MIT-licensed.
+**Alpha version v0.8.8b.** Source is MIT-licensed.
 
 ## Capabilities and status
 
@@ -20,6 +20,7 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | Local ATC and mock transport / protocol lab | User tested |
 | Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |
 | Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Initial KUSA logon and unavailable-service indication confirmed live on SoftCDU. Staffed exchanges and physical acceptance pending |
+| Automated CPDLC facility transfer | Exact Hoppie HANDOVER command, source dialogue completion and correlated target logon. Verified offline. Independent live acceptance pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
 
@@ -32,6 +33,8 @@ For standalone SoftCDU, run `Start_OpenCMU.bat` on Windows or `python softcdu.py
 SoftCDU uses Python's standard library and Tk. Hardware and the complete regression suite require `websockets` from `requirements.txt`. See [installation and launcher equivalents](docs/INSTALL.md).
 
 **Live Simulation** uses one CPDLC workflow for SoftCDU and the captain runtime. For an authorized simulated flight, use the connected callsign, select the ATS unit offering CPDLC and keep voice available. KUSA shows hub logon and controller service separately. Confirm network authorization before use. [Hoppie interface](docs/HOPPIE_ICD.md) · [Independent acceptance](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
+
+When the current facility sends a supported HANDOVER, Live Simulation waits for its open dialogues before transferring. ATC LOGON/STATUS shows ACT CTR, NEXT CTR and transfer progress. Internal KUSA controller changes keep the same hub session. [Transfer operation and evidence](docs/HOPPIE_ICD.md#automated-facility-handoff)
 
 ## CDU pages and airline profiles
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.8b alpha — automated simulated CPDLC handoff
+
+- Follow an exact Hoppie HANDOVER from the logged-on facility. Resolve its open dialogues, relay LOGOFF, then send REQUEST LOGON through the existing paced worker.
+- Show current and next authority independently. Require a matching target acceptance before promotion. Handle rejection, timeout, cancellation and uncertain delivery with manual recovery.
+- Keep internal KUSA controller changes on the existing hub logon. Keep ACARS and AOC active during facility transfers.
+- Cover successful and failed transitions offline and regenerate the deployment ZIP and searchable CDU atlas. Independent live and physical handoff acceptance remain pending.
+
 ## 0.8.8a alpha — unified Live Simulation CPDLC
 
 - Use one Live Simulation profile for authorized CPDLC on SoftCDU and the captain CDU. Include KUSA and its separate service notices. Keep synthetic transports and response validation in offline Development Lab.
