@@ -344,7 +344,7 @@ class Link:
         if self.mode=='live' and self.cpdlc_handler:
             records=[(peer,kind,body) for peer,kind,body in records if not
                      (kind.upper()=='CPDLC' and self.cpdlc_handler.receive(self.active,peer,body))]
-            self.cpdlc_handler.advance_handoff()
+            self.cpdlc_handler.advance()
         counts = self.dispatcher.dispatch(records, owner=self.active, mode=self.mode)
         if counts[0]: self.save()
         if self.dispatcher.storage_error:
@@ -359,9 +359,9 @@ class Link:
         while True:
             handler = self.cpdlc_handler
             if handler:
-                handler.advance_handoff()
-            transfer_deadline = handler.handoff_deadline if handler else None
-            deadlines = [value for value in (self.next_poll, transfer_deadline) if value is not None]
+                handler.advance()
+            atc_deadline = handler.worker_deadline if handler else None
+            deadlines = [value for value in (self.next_poll, atc_deadline) if value is not None]
             timeout = max(0, min(deadlines) - time.monotonic()) if deadlines else None
             try:
                 if not self.actions.empty():
@@ -371,8 +371,8 @@ class Link:
                 else:
                     action, args = await asyncio.wait_for(self.actions.get(), timeout)
             except asyncio.TimeoutError:
-                if transfer_deadline is not None and time.monotonic() >= transfer_deadline:
-                    continue  # Wake the transfer without making another network poll.
+                if atc_deadline is not None and time.monotonic() >= atc_deadline:
+                    continue  # Handle ATC expiry without making another network poll.
                 if not self.active:
                     self.next_poll = None
                     continue

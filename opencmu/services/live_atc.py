@@ -13,7 +13,11 @@ VALIDATION_PEER = re.compile(r'OCMUT[A-Z0-9]{1,3}')
 VALIDATION_PENDING = frozenset(('OPEN', 'REVIEWED', 'STANDBY'))
 ACTIONABLE_STATES = VALIDATION_PENDING | {'QUEUED', 'SENDING'}
 REQUEST_PENDING = frozenset(('PENDING', 'STANDBY', 'REPLY OPEN'))
-LOGON_DENIALS = frozenset(('LOGON REJECTED', 'UNABLE', 'UNABLE LOGON, REVERT TO VOICE'))
+LOGON_DENIALS = frozenset((
+    'LOGON REJECTED', 'LOGON FAILED', 'UNABLE', 'UNABLE LOGON, REVERT TO VOICE',
+    'FLIGHT PLAN NOT HELD',
+))
+MANUAL_LOGON_TIMEOUT = 360
 KUSA_OUTSIDE_COVERAGE = 'OUTSIDE OF KUSA COVERAGE'
 KUSA_AVAILABLE = frozenset(('ATC COMMS ESTABLISHED', 'ATC COMMS ESTABLISHED. CPDLC SERVICES AVAILABLE'))
 KUSA_REQUEST_DENIED = 'UNABLE. CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'
@@ -42,6 +46,7 @@ class LiveATC(VirtualATC):
         self.requests = {}  # Local wire MIN to current outbound request
         self.request_answers = {}  # Local wire MIN to the first recognized final uplink
         self.logon_reply_id = None
+        self.manual_logon_deadline = None
         self.validation_peers = frozenset(validation_peers)
         self.response_validation = bool(self.validation_peers)
         if self.response_validation and (peer or manual or kusa_trial or not all(
@@ -210,8 +215,18 @@ class LiveATC(VirtualATC):
         return self.handoff is not None and self.handoff.pending
 
     @property
-    def handoff_deadline(self):
-        return self.handoff.deadline if self.handoff_pending else None
+    def worker_deadline(self):
+        return self.handoff.deadline if self.handoff_pending else self.manual_logon_deadline
+
+    def expire_manual_logon(self):
+        if self.manual_logon_deadline is not None and monotonic() >= self.manual_logon_deadline:
+            self.connection_reset()
+            self.error = 'LOGON TIMEOUT - ASK ATC'
+            self.link.wake()
+
+    def advance(self):
+        self.expire_manual_logon()
+        self.advance_handoff()
 
     @property
     def can_cancel_handoff(self):
@@ -307,6 +322,7 @@ class LiveATC(VirtualATC):
             self._stop_handoff('TRANSFER STOPPED')
 
     def connection_reset(self):
+        self.manual_logon_deadline = None
         if self.handoff_pending:
             self.handoff.outcome = 'TRANSFER INTERRUPTED'
         self.connection_generation += 1
@@ -368,6 +384,7 @@ class LiveATC(VirtualATC):
             if ok:
                 self.logon_id=p.min
                 self.state = 'LOGON RELAYED'
+                self.manual_logon_deadline = monotonic() + MANUAL_LOGON_TIMEOUT
             elif ok is None and self.state == 'LOGON SENDING':
                 self.state = 'LOGON REJECTED'  # Guard stopped transmission before network I/O.
                 self.error = 'LOGON NOT SENT'
@@ -407,15 +424,21 @@ class LiveATC(VirtualATC):
 
     def receive(self,owner,peer,raw):
         # False means preserve in the existing diagnostic inbox.
+        self.expire_manual_logon()
         if self.handoff_pending and self.handoff.phase == 'AWAITING REPLY' and monotonic() >= self.handoff.deadline:
             self._stop_handoff('TRANSFER TIMEOUT')
         if (not self.online or owner != self.flight or peer != self.peer
-                or self.state not in ('LOGON RELAYED', 'LOGON ACCEPTED')):
+                or self.state not in ('LOGON RELAYED', 'LOGON ACCEPTED', 'LOGON REJECTED', 'REJECTED')):
             return False
         try: p=decode(raw)
         except CodecError:
             self.rejected+=1
             if self.kusa_trial: self._diagnostic(raw)
+            return False
+        if self.state in ('LOGON REJECTED', 'REJECTED'):
+            if p.mrn == self.logon_id and self.seen.get(p.min) == p:
+                self.duplicates += 1
+                return True
             return False
         if self.response_validation and (p.min < 1 or p.mrn != self.logon_id):
             # The validation peer must correlate uplinks to the current logon.
@@ -442,7 +465,7 @@ class LiveATC(VirtualATC):
                 conflicting_ref = earlier_ref if earlier_ref in self.requests else p.mrn
                 if conflicting_ref in self.requests:
                     return self._request_conflict(conflicting_ref, p)
-                if p.min == self.logon_reply_id or (
+                if self.state == 'LOGON RELAYED' or p.min == self.logon_reply_id or (
                         self.handoff_pending and handoff_destination(self.seen[p.min].body)):
                     self.connection_reset()
             if message and message.status in ACTIONABLE_STATES:
@@ -454,18 +477,21 @@ class LiveATC(VirtualATC):
         kusa = self.live_sim and peer == 'KUSA'
         notice = text.rstrip('.')
         if self.state=='LOGON RELAYED':
-            session_text = (LOGON_DENIALS if self.live_sim else {'LOGON REJECTED'}) | {'LOGON ACCEPTED'}
-            if kusa:
-                session_text |= {KUSA_OUTSIDE_COVERAGE}
-            if p.mrn != self.logon_id or p.ra not in ('N', 'NE') or notice not in session_text:
+            if p.mrn is None or p.mrn != self.logon_id or p.ra not in ('N', 'NE'):
                 if self.kusa_trial: self._diagnostic(raw)
                 return False
-            self.active = notice == 'LOGON ACCEPTED'
-            self.logon_reply_id = p.min
-            self.state = 'LOGON ACCEPTED' if self.active else 'LOGON REJECTED' if self.sequential else 'REJECTED'
-            self.record('RX',p.body,status='INFO',response_required=False)
-            if self.handoff_pending and self.handoff.phase == 'AWAITING REPLY':
-                self.handoff.outcome = 'TRANSFER COMPLETE' if self.active else 'TRANSFER REJECTED'
+            # Correlation determines where the message is reviewed. Only a known
+            # outcome can change the session or end its reply timer.
+            self.record('RX', p.body, status='INFO', response_required=False)
+            accepted = notice == 'LOGON ACCEPTED'
+            denied = notice in LOGON_DENIALS or (kusa and notice == KUSA_OUTSIDE_COVERAGE)
+            if accepted or denied:
+                self.manual_logon_deadline = None
+                self.active = accepted
+                self.logon_reply_id = p.min
+                self.state = 'LOGON ACCEPTED' if accepted else 'LOGON REJECTED' if self.sequential else 'REJECTED'
+                if self.handoff_pending and self.handoff.phase == 'AWAITING REPLY':
+                    self.handoff.outcome = 'TRANSFER COMPLETE' if accepted else 'TRANSFER REJECTED'
         elif self.live_sim and text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY')):
             status = self._observe_handoff(p, handoff_destination(p.body))
             self.record('RX', self._display_text(p), status=status, response_required=False)

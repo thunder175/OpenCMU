@@ -5,6 +5,7 @@
 - Follow an exact Hoppie HANDOVER from the logged-on facility. Resolve its open dialogues, relay LOGOFF, then send REQUEST LOGON through the existing paced worker.
 - Show current and next authority independently. Require a matching target acceptance before promotion. Handle rejection, timeout, cancellation and uncertain delivery with manual recovery.
 - Keep internal KUSA controller changes on the existing hub logon. Keep ACARS and AOC active during facility transfers.
+- Show correlated logon replies in the ATC log, recognize the operator-observed FLIGHT PLAN NOT HELD denial, and time out unresolved manual logons without retry.
 - Cover successful and failed transitions offline and regenerate the deployment ZIP and searchable CDU atlas. Independent live and physical handoff acceptance remain pending.
 
 ## 0.8.8a alpha — unified Live Simulation CPDLC

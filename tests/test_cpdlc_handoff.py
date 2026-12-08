@@ -184,6 +184,74 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
             ('SIMB', Packet(4, None, 'Y', 'REQUEST LOGON')),
         ])
 
+    async def test_manual_flight_plan_denial_is_readable_and_annunciated(self):
+        self.atc.next_min = 3
+        self.assertTrue(self.atc.connect('SIMA', self.link.active))
+        await self.settled()
+        denial = ('SIMA', '/data2/8/3/NE/FLIGHT PLAN NOT HELD')
+        await self.poll(denial, denial)
+        self.assertEqual(self.atc.state, 'LOGON REJECTED')
+        self.assertTrue(self.atc.can_start)
+        self.assertTrue(self.session.msg)
+        self.assertEqual(self.atc.duplicates, 1)
+        self.assertFalse(self.link.dispatcher.held)
+        self.session.select(1)
+        self.assertIn('NEW MSG LOG>', self.text())
+        self.session.key(12)
+        self.assertIn('ATC LOG', self.text())
+        self.session.key(7)
+        self.assertIn('FLIGHT PLAN NOT HELD', self.text())
+        self.assertFalse(self.session.msg)
+        self.assertEqual(len(self.frames), 1)
+        self.assertTrue(self.atc.connect('SIMB', self.link.active))
+        await self.settled()
+        self.assertEqual(self.frames[-1], ('SIMB', Packet(4, None, 'Y', 'REQUEST LOGON')))
+
+    async def test_handoff_flight_plan_denial_logs_original_and_allows_manual_recovery(self):
+        await self.logon()
+        await self.transfer_relayed()
+        await self.poll(('SIMB', '/data2/8/3/NE/FLIGHT PLAN NOT HELD'))
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER REJECTED')
+        self.assertEqual(self.atc.unread[0].body, 'FLIGHT PLAN NOT HELD')
+        self.assertTrue(self.session.msg)
+        self.assertTrue(self.atc.can_start)
+        self.assertEqual(len(self.frames), 3)
+        self.assertTrue(self.atc.connect('SIMC', self.link.active))
+        await self.settled()
+        self.assertEqual(self.frames[-1], ('SIMC', Packet(4, None, 'Y', 'REQUEST LOGON')))
+
+    async def test_unknown_correlated_target_reply_is_reviewable_until_definitive_outcome(self):
+        await self.logon()
+        await self.transfer_relayed()
+        await self.poll(('SIMB', '/data2/8/3/NE/CONTACT CONTROLLER TO CHECK LOGON'),
+                        ('SIMB', '/data2/9/3/WU/UNSUPPORTED ATTRIBUTE'))
+        self.assertEqual(self.atc.messages[-1].body, 'CONTACT CONTROLLER TO CHECK LOGON')
+        self.assertEqual(len(self.link.dispatcher.held), 1)
+        self.assertEqual(self.atc.state, 'LOGON RELAYED')
+        self.assertEqual(self.atc.next_authority, 'SIMB')
+        await self.poll(('SIMB', '/data2/10/3/NE/LOGON FAILED'))
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER REJECTED')
+
+    async def test_manual_unknown_correlated_reply_does_not_extend_timeout_or_retry(self):
+        with patch('opencmu.services.live_atc.MANUAL_LOGON_TIMEOUT', .20):
+            self.assertTrue(self.atc.connect('SIMA', self.link.active))
+            await self.settled()
+            deadline = self.atc.worker_deadline
+            await self.poll(('SIMA', '/data2/8/1/N/FLIGHT PLAN CHECK PENDING'))
+            self.assertEqual(self.atc.messages[-1].body, 'FLIGHT PLAN CHECK PENDING')
+            self.assertTrue(self.session.msg)
+            self.assertEqual(self.atc.state, 'LOGON RELAYED')
+            self.assertEqual(self.atc.worker_deadline, deadline)
+            polls = self.polls
+            await self.until(lambda: self.atc.state == 'RECOVERY REQUIRED')
+        self.assertEqual(self.polls, polls)
+        self.assertEqual(self.atc.error, 'LOGON TIMEOUT - ASK ATC')
+        await self.poll(('SIMA', '/data2/9/1/NE/LOGON ACCEPTED'))
+        self.assertEqual(len(self.frames), 1)
+        self.assertFalse(self.atc.can_start)
+        self.assertTrue(self.atc.confirm_peer_closed())
+        self.assertTrue(self.atc.can_start)
+
     async def test_rejected_target_allows_new_confirmed_manual_logon(self):
         await self.logon()
         await self.transfer_relayed()

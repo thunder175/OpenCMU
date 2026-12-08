@@ -467,6 +467,21 @@ def build_pages():
         pages.append(capture(session, 'ATC', 'LOGON', 'transfer awaiting next facility'))
         live.receive('PAC42', 'SIMB', f'/data2/23/{live.logon_id}/NE/LOGON ACCEPTED')
         pages.append(capture(session, 'ATC', 'LOGON', 'transfer complete'))
+        logon = LiveATC.from_config(link, {'profile': 'live-sim'})
+        atc.service = logon
+        atc.station = logon.station = logon.peer = 'SIMA'
+        logon.flight = link.active
+        logon.logon_id, logon.session_id = 3, 1
+        logon.state = 'LOGON RELAYED'
+        logon.receive('PAC42', 'SIMA', '/data2/7/3/NE/FLIGHT PLAN CHECK PENDING')
+        atc.go('LOGON')
+        pages.append(capture(session, 'ATC', 'LOGON', 'correlated informational logon reply'))
+        logon.receive('PAC42', 'SIMA', '/data2/8/3/NE/FLIGHT PLAN NOT HELD')
+        pages.append(capture(session, 'ATC', 'LOGON', 'flight plan not held'))
+        session.key(12)
+        pages.append(capture(session, 'ATC', 'LOG', 'logon denial unread'))
+        session.key(7)
+        pages.append(capture(session, 'ATC', 'UPLINK', 'logon denial review'))
         kusa = LiveATC.from_config(link, {'profile': 'live-sim'})
         atc.service, atc.station = kusa, 'KUSA'
         kusa.peer = kusa.station = atc.station
