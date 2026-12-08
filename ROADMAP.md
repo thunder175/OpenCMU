@@ -44,3 +44,16 @@ Defer the following supplementary references from Boeing 767 FCOM Revision 9, se
 - Review ATC dialogue status terminology, acceptance and rejection prompts, and ATC LOG message summaries.
 - Review distinct ACARS, ATC and FMC COMM interfaces, configuration-specific datalink availability, and dedicated communications terminals.
 - Review separate communications alert categories and how they map to the shared display and physical indications.
+
+## Post-v1.0 backlog
+
+### Enhanced CPDLC authority management
+
+Support concurrent current and next data authority sessions for make-before-break handoffs where the simulation network and controller software support them.
+
+- Minimize interruptions to datalink service.
+- Preserve existing dialogue ownership until the transfer completes.
+- Retain the current authority if the next facility rejects the logon, where protocol behavior permits.
+- Keep break-before-make available for facilities that require it.
+
+Implementation depends on operational interoperability findings and corroborated protocol support.
