@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.9 alpha — shared runtime, CDU fidelity and efficiency
+
+- Retire fixed controlled-peer, KUSA-trial and read-only manual CPDLC runtime branches. Keep supported selectable facilities and offline response-validation fixtures.
+- Separate live protocol state from the synthetic service and share common log operations.
+- Place ACT CTR and NEXT CTR at the Pegasus positions. Show UTC, direction, status and message previews in the ATC log.
+- Offer normal CDU actions only in eligible states. Show RESET for session recovery and keep a confirmed ATC RECOVERY path in CONFIG diagnostics.
+- Reuse SoftCDU canvas cells and retain recent reviewed history alongside unread entries and unresolved dialogues. Keep separate replay fingerprints and fail closed at replay capacity.
+- Update the deployment ZIP and searchable CDU atlas. Live interoperability and physical acceptance remain separate from offline verification.
+
 ## 0.8.8b alpha — automated simulated CPDLC handoff
 
 - Follow an exact Hoppie HANDOVER from the logged-on facility. Resolve its open dialogues, relay LOGOFF, then send REQUEST LOGON through the existing paced worker.

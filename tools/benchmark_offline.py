@@ -17,11 +17,11 @@ def sloc(paths):
                    for line in path.read_text(encoding='utf-8-sig').splitlines()) for path in paths)
 
 
-def elapsed_ms(action, repetitions):
+def elapsed_ms(action, repetitions, precision=3):
     start = time.perf_counter()
     for _ in range(repetitions):
         action()
-    return round((time.perf_counter() - start) * 1000 / repetitions, 3)
+    return round((time.perf_counter() - start) * 1000 / repetitions, precision)
 
 
 def cpu_window(root, app, seconds, *, active):
@@ -58,7 +58,7 @@ def measure(root, seconds, messages):
         idle = cpu_window(window, app, seconds, active=False)
         active = cpu_window(window, app, seconds, active=True)
         render = elapsed_ms(app.session.render, 2000)
-        key = elapsed_ms(lambda: app.session.key(31 if not app.cdu.scratch else 71), 2000)
+        key = elapsed_ms(lambda: app.session.key(31 if not app.cdu.scratch else 71), 2000, precision=6)
         draw = elapsed_ms(app.draw, 500)
         app.close()
         loop.close()

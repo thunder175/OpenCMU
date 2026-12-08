@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**Alpha version v0.8.8b.** Source is MIT-licensed.
+**Alpha version v0.8.9.** Source is MIT-licensed.
 
 ## Capabilities and status
 
@@ -40,7 +40,7 @@ When the current facility sends a supported HANDOVER, Live Simulation waits for 
 
 Open CONFIG to choose Generic, Pagani Air Cargo or Custom. Airline changes apply after restart. Generic TELEX works with a manually entered recipient, and the Pagani parser is optional. See the [portable airline profile schema](docs/AIRLINE_PROFILE.md) and [page fidelity matrix](docs/PAGE_FIDELITY.md). Generate a local offline atlas with `python tools/build_page_atlas.py`, or open `docs/opencmu-page-atlas.html` from the deployment ZIP.
 
-CONFIG → DIAGNOSTICS has a persistent **Diagnostic Mode** toggle, default OFF. Enable it to view link, CPDLC and hardware details. The operational pages keep their normal link, service and session indications in either mode.
+CONFIG → DIAGNOSTICS has a persistent **Diagnostic Mode** toggle, default OFF. Enable it to view link, CPDLC and hardware details. The operational pages keep their normal link, service and session indications in either mode. Use **ATC RECOVERY** on that page for deliberate local session recovery. ATC LOGON/STATUS shows **RESET** when the session needs reconciliation or a dialogue blocks normal closure.
 
 D-ATIS offers AUTO, VATSIM and REAL. AUTO checks VATSIM first, and DEP and ARR accept an eligible general bulletin with its reported classification. The ordinary ACARS inbox shows the received METAR, TAF and D-ATIS bulletin text. CONFIG → DIAGNOSTICS → ATIS RESULTS shows provider and selector outcomes. Live ATIS.info and ATIS.guru remain gated pending supported access and usage terms. See [weather policies, provider evidence and diagnostics](docs/WEATHER_PROVIDERS.md).
 
@@ -53,7 +53,7 @@ D-ATIS offers AUTO, VATSIM and REAL. AUTO checks VATSIM first, and DEP and ARR a
 - `docs/` — installation and test procedures.
 - `.github/` — offline regression workflow and issue templates.
 
-See [design history](DESIGN.md), [roadmap](ROADMAP.md), [changelog](CHANGELOG.md), [contribution guidance](CONTRIBUTING.md) and [security](SECURITY.md).
+Shared pages and services run through the same core session on both terminals. Live and synthetic ATC share message bookkeeping. Transport, aircraft routing, hardware publication and offline scenario control each have their own entry points. See [design history](DESIGN.md), [roadmap](ROADMAP.md), [changelog](CHANGELOG.md), [contribution guidance](CONTRIBUTING.md) and [security](SECURITY.md).
 
 ## Deployment packaging
 
@@ -68,7 +68,7 @@ python -m tests.test_softcdu
 lua tests/router_mock.lua
 ```
 
-GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.test_softcdu`). Tests use local fixtures or mocked responses. GitHub Actions runs the same offline checks.
+GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.test_softcdu`). Tests use local fixtures or mocked responses. GitHub Actions runs the same offline checks. The offline benchmark measures Tk rendering, CPDLC retention and regression runtime on the same fixture workload. [v0.8.9 architecture and performance report](docs/V089_ASSESSMENT.md)
 
 ## References and disclaimer
 

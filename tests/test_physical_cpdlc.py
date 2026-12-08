@@ -296,6 +296,25 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             self.state.session.key(11)
             self.assertEqual([call[0] for call in self.calls].count('cpdlc'), 1)
 
+    async def test_captain_config_recovery_is_deliberate_and_keeps_link_up(self):
+        self.compose()
+        async with running(self.link.run()):
+            await self.logon()
+            session = self.state.session
+            self.pages.go('LOGON')
+            self.assertNotIn('RESET>', frame_text(session.render()))
+            session.config()
+            session.key(5)
+            self.assertIn('ATC RECOVERY>', frame_text(session.render()))
+            session.key(9)
+            session.key(11)
+            self.assertEqual(self.service.state, 'LOGON ACCEPTED')
+            self.assertIn('NO REMOTE LOGOFF SENT', frame_text(session.render()))
+            session.key(11)
+            self.assertEqual(self.service.state, 'RECOVERY REQUIRED')
+            self.assertEqual(self.link.active, 'TEST1')
+            self.assertEqual([call[0] for call in self.calls].count('cpdlc'), 1)
+
     async def test_response_timeout_blocks_resend(self):
         self.compose()
         async with running(self.link.run()):
