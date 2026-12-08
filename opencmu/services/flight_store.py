@@ -38,6 +38,12 @@ def decode(raw):
                 or not isinstance(event.provider, str) or len(event.provider) > 80
                 or event.fuel_kg is not None and not number(event.fuel_kg, 0, 1e6)):
             raise ValueError('Invalid event')
+        if event.landing is not None:
+            if (name != 'ON' or not isinstance(event.landing, dict)
+                    or set(event.landing) != {'descent_fpm', 'observed_peak_g'}
+                    or any(event.landing[key] is not None and not number(event.landing[key], -bound, bound)
+                           for key, bound in (('descent_fpm', 50000), ('observed_peak_g', 30)))):
+                raise ValueError('Invalid landing observation')
         if event.position is not None:
             lat, lon = event.position
             if not number(lat, -90, 90) or not number(lon, -180, 180):

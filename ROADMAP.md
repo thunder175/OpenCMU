@@ -30,7 +30,7 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.8b | Automated Hoppie CPDLC facility handoff with independent authorities, dialogue ownership and manual recovery. Independent live acceptance pending |
 | v0.8.9 | Shared runtime boundaries, legacy CPDLC retirement, Pegasus CDU refinements and measured Tk and message-log efficiency |
 | v0.9.0 | Read-only native-first aircraft telemetry and shared diagnostics |
-| v0.9.1 | Automated OOOI from validated flight transitions. Validate touchdown classification and bounce handling before producing any landing event |
+| v0.9.1 | Shared gate-to-gate OOOI, current-leg recovery, CDU review and authorized airline progress. FlightFactor, physical CDU and live dispatch acceptance pending |
 | v0.9.2 | Flight log and fuel reporting. Evaluate bounded landing summaries and observed peaks |
 | v0.9.3 | Automated airline reporting |
 | v0.9.4 | Expanded hardware integration |

@@ -21,3 +21,30 @@ Run this checklist on the FlightFactor 757/767 and captain Winwing PFP-4. SoftCD
 4. Check N1/N2 as unavailable on FlightFactor until evidence supports an override. Once the operator supplies verified paths and values, record the ACF path, array indices, observed units and cockpit comparison. With an override, load another aircraft with the same ICAO type and verify that the mapping source changes. [Aircraft definition format](TELEMETRY_ICD.md#aircraft-definitions)
 
 Automated verification uses synthetic Web API responses, Tk and mocked MobiFlight. The checklist remains the operator acceptance for actual aircraft, simulator and PFP-4 behavior. [Mapping matrix and limits](TELEMETRY_ICD.md)
+
+## v0.9.1 gate-to-gate flight and reporting
+
+The earlier acceptance items above remain open for operator verification. Record
+aircraft build, X-Plane version, time acceleration, runtime, terminal and
+whether optional landing capture was enabled.
+
+1. Compare the configured native engine count and each running flag against
+   known FlightFactor 757/767 engine states. Test shutdown, start and
+   single-engine taxi. Confirm unused array slots and the APU do not affect IN.
+   Check the beacon and parking brake at each meaningful cockpit transition.
+2. With Hoppie disconnected, start a leg before pushback and record independent
+   simulator UTC references. Verify OUT reflects first qualifying movement,
+   OFF and ON reflect first qualified contact transitions, and IN reflects gate
+   stop even if shutdown and beacon OFF occur later. Compare event fuel, flight
+   and block time. Repeat with landing capture disabled and enabled.
+3. Use the native FMC during part of the flight. Change mode, return to Flight
+   Log, and compare the PFP-4 and SoftCDU pages with the same scenario. Exercise
+   recovery after a telemetry interruption, then verify manual correction and a
+   second leg. Review rejected takeoff, go-around or touch-and-go, and a prolonged
+   brake-set taxi-in stop while a propulsion engine remains running.
+4. Separately verify authorized dispatch reporting with the network and intended
+   recipient's approval. Confirm the receiving dispatch system's contents and
+   time interpretation for the departure and arrival reports. Compare the
+   outgoing Hoppie record with displayed relay state. Repeat with reports disabled
+   and confirm local OOOI continues. Record dispatch receipt separately from
+   relay acknowledgement. [Network use and reporting](HOPPIE_ICD.md#airline-flight-progress)

@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.9.0
+# OpenCMU design history through v0.9.1
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -51,7 +51,13 @@ OpenCMU shall preferentially acquire aircraft telemetry through documented nativ
 
 Shared communications, airline reporting and future maintenance services consume normalized simulator-independent telemetry. Aircraft and terminal adapters own integration details. Acquisition is read-only and independent of avionics presentation and hardware routing. Missing telemetry is explicit and unrelated application functions continue. Acquisition and authorization to report aircraft data are separate. [Telemetry interface and evidence](docs/TELEMETRY_ICD.md)
 
-The telemetry worker uses the existing native stream for both the approximately 1 Hz shared snapshot and opt-in temporary approach observations. The capture buffer exists only near a qualifying approach or just after contact. Aircraft definitions select limited mapped inputs by ACF path. Future airline profiles describe report requirements. Operators control acquisition and future reporting authorization independently. Detailed flight performance analysis belongs in airline ground-side software. [Capture, measurements and configuration](docs/TELEMETRY_ICD.md#optional-native-landing-capture)
+The telemetry worker uses the existing native stream for both the approximately 1 Hz shared snapshot and opt-in temporary approach observations. The capture buffer exists only near a qualifying approach or just after contact. Aircraft definitions select limited mapped inputs by ACF path. Airline profiles describe optional progress reporting requirements. Operators control acquisition and reporting authorization independently. Detailed flight performance analysis belongs in airline ground-side software. [Capture, measurements and configuration](docs/TELEMETRY_ICD.md#optional-native-landing-capture)
+
+## Shared flight lifecycle
+
+The owning runtime feeds existing immutable snapshots to the lifecycle on publication. The flight service owns candidate timing, operational events, current-leg totals and manual correction. Both terminal adapters use the same flight log and CONFIG implementation. Secondary hardware terminal state shares the captain record while retaining its established native routing.
+
+One private profile owns one bounded current or last completed record. File replacement happens through a coalesced writer on significant mutations. Recovery revalidates aircraft identity. The airline reporting service checks its policy and recipient-specific user permission and queues bounded, cumulative updates through the existing Hoppie worker. The durable attempt state and pacing guard prevent automatic retries of uncertain deliveries. [Lifecycle specification](docs/OOOI.md)
 
 ## Original design baseline — 0.6.5
 

@@ -28,8 +28,8 @@ are independent.
 
 | Event | Confirmation | Event time |
 | --- | --- | --- |
-| OUT | A stopped ground baseline followed by ≥1.5 kt for 3 receipt seconds. Released brake (≤0.05) and beacon ON by default. | First qualifying movement |
-| OFF | An observed ground-to-air edge and 3 receipt seconds airborne. | First airborne sample |
+| OUT | A stopped ground baseline with the brake set when required, followed by ≥1.5 kt for 3 receipt seconds. Released brake (≤0.05) and beacon ON by default. | First qualifying movement |
+| OFF | An observed ground-to-air edge at ≥1.5 kt and 3 receipt seconds airborne. | First airborne sample |
 | ON | An observed air-to-ground edge, at least 5 receipt seconds since contact, at least 2 seconds continuously on ground, and deceleration to ≤30 kt. | First qualified touchdown |
 | IN | ≤0.5 kt on ground, every installed propulsion engine confirmed stopped for 5 receipt seconds. Set brake (≥0.95) and beacon OFF by default. | First eligible stopped sample before shutdown |
 
@@ -46,8 +46,9 @@ Pauses, replay, bad required telemetry and publication gaps greater than
 2.5 receipt seconds reset transient candidates. Ground-contact edges must be
 observed on both sides after an interruption. A changed provider generation or
 discontinuous clock requires explicit recovery of the matching aircraft.
-The parking baseline prevents OUT from being invented on an already moving
-aircraft. The detector unwraps nearby simulator UTC around midnight and uses
+After an interruption, IN requires a newly observed taxi or brake-released
+condition before on-block capture. The parking baseline prevents OUT from being
+invented on an already moving aircraft. The detector unwraps nearby simulator UTC around midnight and uses
 receipt-time dwell so accelerated simulator time does not skip confirmation.
 
 ## Review and recovery

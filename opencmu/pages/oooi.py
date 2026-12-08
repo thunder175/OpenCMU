@@ -33,7 +33,9 @@ class FlightLog:
                     commands[11] = ('NEW LEG', lambda: self.start(*identity))
             else:
                 commands[11] = ('CLOSE LEG', self.lifecycle.close_incomplete)
-                if self.lifecycle.suspended and self.lifecycle.valid(self.telemetry.snapshot()):
+                snapshot = self.telemetry.snapshot() if self.lifecycle.suspended else None
+                if (snapshot and self.lifecycle.valid(snapshot)
+                        and (not leg.aircraft or leg.aircraft == snapshot.value('aircraft_id'))):
                     commands[10] = ('RESUME', lambda: self.lifecycle.resume(self.telemetry.snapshot()))
         elif c.page == 1 and leg:
             for index, name in enumerate(EVENTS):
@@ -99,10 +101,11 @@ class FlightLog:
                 else:
                     frame.put(4, 'SET ACARS FLT INIT', size=1)
         elif page == 1:
+            commands = self.commands(c)
             frame.pair(1, 'EVENT UTC / EDIT', 'SOURCE', size=1)
             for index, name in enumerate(EVENTS, 1):
                 event = leg.events.get(name) if leg else None
-                editable = index in self.commands(c)
+                editable = index in commands
                 left = '<' if editable else ' '
                 frame.pair(index * 2, f'{left}{name:<3} {utc_text(event.at, precise=True) if event else "----"}',
                            event.method if event else '')

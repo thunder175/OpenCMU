@@ -1,11 +1,12 @@
-# Installation — v0.9.0 alpha
+# Installation — v0.9.1 alpha
 
 ## Desktop quick start
 
 1. Install Python 3.11 or newer with Tkinter. On Windows, open `Start_OpenCMU.bat` beside `softcdu.py`. On other systems run `python softcdu.py` in the source checkout or extracted ZIP. SoftCDU needs no pip packages. For hardware or the complete regression suite, install the dependencies listed in `requirements.txt` manually.
 2. Choose **Development Lab** for an offline session. **Advanced options** selects Protocol Lab, Local ATC, Mock ATC, or Response Validation Mock. Select **Pagani fixture** or **Raw loadsheet fixture** to override the test airline for that launch. Configured airline uses your saved profile.
 3. Choose **Integrated Preview** for the synthetic native MENU or **Configuration** to open the shared CONFIG pages offline. Use **Session → Back to startup selector** when finished. The selector remembers the offline transport and test-airline preference.
-4. Choose **Live Simulation** for an authorized simulation session and confirm permission for that launch. Use the connected flight callsign and close any other runtime using it before connecting. Use an authorized station and keep voice available.
+4. Choose **Standalone Offline** (`--standalone-offline`) to record flights using enabled local X-Plane telemetry and the private flight record without a Hoppie credential.
+5. Choose **Live Simulation** for an authorized simulation session and confirm permission for that launch. Use the connected flight callsign and close any other runtime using it before connecting. Use an authorized station and keep voice available.
 
 The desktop reads its usual private settings directory. Use `--settings-dir PATH` to inspect or configure a separate local directory. Live launches use the standard private credential lookup, with a masked prompt when no credential is available. TLS verification stays enabled. Install a trusted local CA for your environment if needed. SoftCDU history is temporary by default. `--persist-atc` enables local legacy history explicitly.
 
@@ -86,11 +87,33 @@ Telemetry defaults to off. In the same private `config.json` as your airline or 
 
 Use a literal JSON boolean. Set `enabled` to false or remove the section to disable acquisition. A malformed telemetry setting is reported as unavailable. X-Plane 12.1.1 or later must allow local Web API access on default loopback port 8086. SoftCDU telemetry uses the same `websockets` dependency as the captain runtime. Install `requirements.txt` if the library is missing.
 
-The captain runtime, SoftCDU **Configuration**, and SoftCDU **Live Simulation** can acquire enabled local telemetry. In configuration mode Hoppie stays offline. Development Lab and Integrated Preview can use synthetic telemetry without connecting to X-Plane. The secondary MobiFlight display does not open a telemetry connection. The setting governs acquisition alone.
+The captain runtime and SoftCDU **Configuration**, **Standalone Offline** and **Live Simulation** can acquire enabled local telemetry. In configuration mode Hoppie stays offline. Development Lab and Integrated Preview can use synthetic telemetry without connecting to X-Plane. The secondary MobiFlight display does not open a telemetry connection. The setting governs acquisition alone.
 
 On either CDU, open **CONFIG → DIAGNOSTICS**, enable **DIAGNOSTIC MODE** and select **TELEMETRY** at 2R. Page through aircraft status, position and environment, aircraft state and flight parameters. **UNSUP**, **MISSING**, **INVALID** and **STALE** distinguish unavailable readings. On the desktop, Development Lab offers **Flight telemetry** and **Telemetry edge cases** in the Development menu. [Telemetry interface](TELEMETRY_ICD.md) · [Physical acceptance checklist](TELEMETRY_ACCEPTANCE.md)
 
 Optional `"landing_capture": true` inside the telemetry section enables a short native-frame observation window for testing. It defaults to false. Use **FLIGHT PARAMETERS** to inspect status, occupancy, raw vertical velocity and normal G. Aircraft-specific mappings, when backed by verified evidence, may be configured per relative ACF path. [Landing capture and private aircraft definition format](TELEMETRY_ICD.md#optional-native-landing-capture)
+
+## Flight log and progress reporting
+
+Enter or adopt flight initialization, then open **FLT LOG** and confirm **NEW LEG**
+at 5R before pushback. Review all four pages with PREV and NEXT. On **OOOI EVENT
+TIMES**, enter a UTC time in the scratchpad and press the applicable left line
+key twice to capture or correct the event. Confirm **COMPLETE** after IN. An
+interrupted flight needs **RESUME** with its matching aircraft context. Use
+**CLOSE LEG** to preserve an incomplete record and allow a different flight.
+
+Configure the brake and beacon predicates under **CONFIG → FLT PLANNING → OOOI**.
+Each defaults to ON. Propulsion engine shutdown always gates automatic IN. The
+same page explicitly authorizes automatic progress reports for the configured
+recipient. To disable authorization, select **REVOKE**. Use only simulation
+services and recipients for which you have the required software and network
+permissions. [Reporting setup and payload](AIRLINE_PROFILE.md#automatic-flight-progress) ·
+[Network usage](HOPPIE_ICD.md#operational-requirements)
+
+The private `current_flight.json` stores the current or last completed flight.
+Keep it with the private configuration during updates. It can include flight
+identity, aircraft identity, fuel and position. Share only manually sanitized
+excerpts. Development Lab never writes this operational file.
 
 ## Diagnostics
 

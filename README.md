@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**Alpha version v0.9.0.** Source is MIT-licensed.
+**Alpha version v0.9.1.** Source is MIT-licensed.
 
 ## Capabilities and status
 
@@ -23,6 +23,8 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | Automated CPDLC facility transfer | Exact Hoppie HANDOVER command, source dialogue completion and correlated target logon. Verified offline. Independent live acceptance pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | X-Plane 12 native telemetry | Opt-in read-only acquisition and shared engineering diagnostics. Offline verified. FlightFactor and physical acceptance pending |
+| Automatic OOOI and flight log | Offline-verified OUT, OFF, ON and IN, local record recovery and explicit manual corrections. Physical validation pending |
+| Hoppie airline progress | Cumulative updates to an explicitly authorized simulation dispatch recipient. Relay and duplicate handling verified offline. Live dispatch compatibility pending |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
 
 ## Quick start
@@ -40,6 +42,12 @@ When the current facility sends a supported HANDOVER, Live Simulation waits for 
 ## Read-only aircraft telemetry
 
 On a computer running X-Plane 12.1.1 or later, set `"telemetry": {"enabled": true}` in private OpenCMU settings and restart. On the captain CDU or SoftCDU, enable diagnostic mode and open **CONFIG → DIAGNOSTICS → TELEMETRY**. Acquisition uses the local simulator Web API and works with Hoppie disconnected and while the PFP-4 displays the native FMC. The setting defaults to off. [Telemetry mappings and limits](docs/TELEMETRY_ICD.md) · [Operator acceptance](docs/TELEMETRY_ACCEPTANCE.md)
+
+## OOOI flight lifecycle
+
+Set a flight number, origin and destination under **ACARS → FLT INIT**. Open **FLT LOG** from **OPS** or a phase menu and confirm **NEW LEG** before leaving the gate. OpenCMU captures OUT, OFF, ON and IN from valid telemetry while the runtime is active, including while the physical CDU shows the native FMC. Flight Log pages review event UTC and fuel, manual entries, totals and progress status. Finish the leg with **COMPLETE** to start another.
+
+SoftCDU **Standalone Offline** uses real local simulator telemetry and the private flight record without a Hoppie credential. **Development Lab** uses synthetic data. Airline reporting is separately authorized in **CONFIG → FLT PLANNING → OOOI**. [Flight lifecycle](docs/OOOI.md) · [Refinement assessment](docs/V091_ASSESSMENT.md)
 
 ## CDU pages and airline profiles
 

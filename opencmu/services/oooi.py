@@ -165,6 +165,7 @@ class Detector(Lifecycle):
         self.utc = None
         self.ground = None
         self.parked = False
+        self.taxi_observed = False
         self.candidate = None
         self.air_again = None
         self.confirming_in = None
@@ -181,6 +182,7 @@ class Detector(Lifecycle):
         self.last = None
         self.ground = None
         self.parked = False
+        self.taxi_observed = False
         self.candidate = self.air_again = self.confirming_in = self.ground_since = None
 
     def start(self, flight, origin, destination):
@@ -240,7 +242,8 @@ class Detector(Lifecycle):
                 or (self.record.aircraft and aircraft != self.record.aircraft)):
             self.suspended = True
             self.new_segment()
-            self._status('RESUME REQUIRED')
+            self._status('AIRCRAFT MISMATCH' if self.record.aircraft and aircraft != self.record.aircraft
+                         else 'RESUME REQUIRED')
             return
         if not self.record.aircraft:
             self.record.aircraft = aircraft
@@ -274,18 +277,18 @@ class Detector(Lifecycle):
         if self.phase == Phase.PREFLIGHT:
             self._out(snapshot, speed)
         elif self.phase == Phase.TAXI_OUT:
-            self._off(snapshot, previous_ground)
+            self._off(snapshot, speed, previous_ground)
         elif self.phase == Phase.AIRBORNE:
             self._on(snapshot, speed, previous_ground, landing_window)
         else:
             self._in(snapshot, speed)
 
     def _out(self, snapshot, speed):
+        brake, beacon = snapshot.value('parking_brake'), snapshot.value('beacon_on')
         if not self.ground:
             self.parked = False
-        elif speed <= STOPPED:
+        elif speed <= STOPPED and (not self.rules.out_brake or brake is not None and brake >= .95):
             self.parked = True
-        brake, beacon = snapshot.value('parking_brake'), snapshot.value('beacon_on')
         eligible = (self.ground and self.parked and speed >= MOVING
                     and (not self.rules.out_brake or brake is not None and brake <= .05)
                     and (not self.rules.out_beacon or beacon is True))
@@ -299,11 +302,11 @@ class Detector(Lifecycle):
             if self.last - self.candidate.sample >= OUT_SECONDS:
                 self.detected('OUT', self.utc)
 
-    def _off(self, snapshot, previous_ground):
+    def _off(self, snapshot, speed, previous_ground):
         if self.ground:
             self.candidate = None
             self._status('WAITING FOR TAKEOFF')
-        elif previous_ground is True:
+        elif previous_ground is True and speed >= MOVING:
             self.candidate = Candidate(self.last, self.event(snapshot, self.utc))
             self._status('OFF CONFIRMING')
         elif self.candidate and self.last - self.candidate.sample >= OFF_SECONDS:
@@ -332,6 +335,7 @@ class Detector(Lifecycle):
         self.air_again = None
         if (self.candidate and speed <= TAXI_IN_SPEED
                 and self.last - self.candidate.sample >= ON_SECONDS and self.last - self.ground_since >= 2):
+            self._observe_taxi(snapshot, speed)
             self.detected('ON', self.utc)
         elif self.candidate is None:
             self._status('LANDING NOT OBSERVED')
@@ -399,8 +403,14 @@ class Detector(Lifecycle):
         if not self.suspended:
             self._status('MANUAL ENTRY RECORDED')
 
+    def _observe_taxi(self, snapshot, speed):
+        brake = snapshot.value('parking_brake')
+        if speed > STOPPED or (self.rules.in_brake and brake is not None and brake <= .05):
+            self.taxi_observed = True
+
     def _in(self, snapshot, speed):
         if not self.ground:
+            self.taxi_observed = False
             self.candidate = self.confirming_in = None
             self.air_again = self.last if self.air_again is None else self.air_again
             if self.last - self.air_again >= AIR_AGAIN_SECONDS:
@@ -410,6 +420,10 @@ class Detector(Lifecycle):
                 self._status('WAITING FOR LANDING')
             return
         self.air_again = None
+        self._observe_taxi(snapshot, speed)
+        if not self.taxi_observed:
+            self._status('ON BLOCK NOT OBSERVED')
+            return
         brake = snapshot.value('parking_brake')
         if speed > STOPPED or (self.rules.in_brake and (brake is None or brake < .95)):
             self.candidate = self.confirming_in = None

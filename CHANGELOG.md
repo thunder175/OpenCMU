@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 alpha — OOOI and flight lifecycle
+
+- Automatic OUT, OFF, ON and IN from existing read-only native telemetry. Beacon status and native engine-running priority support shutdown confirmation.
+- Shared CDU flight log with event times, fuel, durations, manual correction and current-leg recovery.
+- Recipient-authorized cumulative Hoppie progress through the existing paced worker. Relay state and uncertain delivery are retained locally.
+- Standalone Offline records real local simulator flights without Hoppie. Development Lab keeps synthetic state in memory.
+- Offline regression and performance documented. FlightFactor, PFP-4 and live dispatch acceptance remain pending.
+
 ## 0.9.0 alpha — read-only native aircraft telemetry
 
 - Add opt-in X-Plane 12 discovery and batched native subscriptions with one recent normalized snapshot per terminal runtime.

@@ -36,7 +36,7 @@ class Session:
                 self.lifecycle.recover(self.flight_store.record)
                 policy = Policy.load(self.settings.get('airline'))
                 authorization = settings.get('authorized_recipient') if isinstance(settings, dict) else None
-                if isinstance(self.link, Link) and policy:
+                if isinstance(self.link, Link) and self.link.mode == 'live' and policy:
                     self.progress = Progress(self.link, self.lifecycle, self.flight_store, policy, authorization)
                     self.link.progress = self.progress
         else:

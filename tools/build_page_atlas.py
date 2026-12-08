@@ -281,6 +281,10 @@ def build_pages():
             if target == 'CONFIG FLIGHT':
                 session.key(11)
                 pages.append(capture(session, 'CONFIG', OOOI_CONFIG, 'default requirements'))
+                policy = Policy('SIMDISP', ('OFF', 'IN'), 'lines')
+                c.progress = Progress(link, session.lifecycle, None, policy, policy.recipient)
+                pages.append(capture(session, 'CONFIG', OOOI_CONFIG, 'dispatch reporting authorized'))
+                c.progress = None
                 session.key(6)
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))

@@ -400,7 +400,9 @@ class CDU:
             # UTC shown on render only; no invented VHF frequency.
             utc = datetime.now(timezone.utc).strftime('%H:%MZ')
             if offline_link(self.link):
-                pair(11, 'OFFLINE FIXTURE', utc, 1)
+                local_native = (self.screen == FLIGHT_LOG and self.flight_log
+                                and self.flight_log.telemetry.snapshot().simulator == 'X-PLANE 12')
+                pair(11, 'ACARS OFFLINE' if local_native else 'OFFLINE FIXTURE', utc, 1)
             else:
                 center(11, utc, 1)
             pair(12,left,right)

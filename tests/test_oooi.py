@@ -97,7 +97,7 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(self.lifecycle.phase, Phase.TAXI_OUT)
 
     def depart_with_baseline(self):
-        self.feed(ground_speed_kt=0)
+        self.feed(ground_speed_kt=0, parking_brake=1)
         self.feed(4, ground_speed_kt=2, parking_brake=0, beacon_on=True)
 
     def test_bounce_and_touch_and_go(self):
@@ -168,6 +168,20 @@ class DetectionTests(unittest.TestCase):
         self.feed(on_ground=False)
         self.feed(6, on_ground=True, ground_speed_kt=25)
         self.assertEqual(self.lifecycle.phase, Phase.TAXI_IN)
+
+    def test_disconnected_at_parking_arrival_does_not_invent_in(self):
+        self.land()
+        self.store.reset(State.DISCONNECTED)
+        self.lifecycle.observe(self.store.snapshot())
+        self.store.reset(State.CONNECTING, new_context=True)
+        self.feed(1, ground_speed_kt=0, parking_brake=1, beacon_on=False, engine_running=(False, False))
+        self.assertTrue(self.lifecycle.suspended)
+        self.lifecycle.resume(self.store.snapshot())
+        self.feed(10)
+        self.assertEqual(self.lifecycle.phase, Phase.TAXI_IN)
+        self.assertEqual(self.lifecycle.status, 'ON BLOCK NOT OBSERVED')
+        self.lifecycle.manual('IN', '000003Z')
+        self.assertEqual(self.lifecycle.record.events['IN'].method, 'MAN')
 
     def test_acceleration_cannot_skip_wall_dwell(self):
         self.rate = 8
