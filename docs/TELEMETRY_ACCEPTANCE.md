@@ -13,4 +13,11 @@ Run this checklist on the FlightFactor 757/767 and captain Winwing PFP-4. SoftCD
 9. In **COMMS JOURNAL**, inspect status and compare a local excerpt to the lifecycle changes. Expect connection, outage, recovery and context evidence. Review the journal locally and share only manually sanitized excerpts. [Journal privacy](COMMS_JOURNAL.md)
 10. To report a native-mapping problem, provide the aircraft and simulator build, operating condition, exact native dataref path, observed value or short transition, expected units and contemporaneous cockpit reading. Request a FlightFactor-specific DataRefTool dump only for a demonstrated native gap. Remove personal paths, registrations and flight identifiers before sharing.
 
+### Optional landing and mapping checks
+
+1. In X-Plane, compare the standard read-only telemetry with and without `landing_capture`. Verify mixed available and unavailable names and behavior before loading the first flight. Routine field readings should remain available when one native reference is absent.
+2. Enable landing capture and fly an approach below 500 ft AGL. Check **FLIGHT PARAMETERS** for the armed state, raw vertical speed, normal G and sample occupancy. On contact, verify a short post-contact state and occupancy at or below 50. Compare `local_vy` in m/s and `g_nrml` in G to DataRefTool at available update rates. The ordinary CDU page still refreshes at about 1 Hz.
+3. Pause, enter replay and change aircraft during an approach. The old observation window should no longer be available. Check resumed telemetry and try an accelerated-time approach to observe the cadence limitation.
+4. Check N1/N2 as unavailable on FlightFactor until evidence supports an override. Once the operator supplies verified paths and values, record the ACF path, array indices, observed units and cockpit comparison. With an override, load another aircraft with the same ICAO type and verify that the mapping source changes. [Aircraft definition format](TELEMETRY_ICD.md#aircraft-definitions)
+
 Automated verification uses synthetic Web API responses, Tk and mocked MobiFlight. The checklist remains the operator acceptance for actual aircraft, simulator and PFP-4 behavior. [Mapping matrix and limits](TELEMETRY_ICD.md)

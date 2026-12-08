@@ -51,6 +51,8 @@ OpenCMU shall preferentially acquire aircraft telemetry through documented nativ
 
 Shared communications, airline reporting and future maintenance services consume normalized simulator-independent telemetry. Aircraft and terminal adapters own integration details. Acquisition is read-only and independent of avionics presentation and hardware routing. Missing telemetry is explicit and unrelated application functions continue. Acquisition and authorization to report aircraft data are separate. [Telemetry interface and evidence](docs/TELEMETRY_ICD.md)
 
+The telemetry worker uses the existing native stream for both the approximately 1 Hz shared snapshot and opt-in temporary approach observations. The capture buffer exists only near a qualifying approach or just after contact. Aircraft definitions select limited mapped inputs by ACF path. Future airline profiles describe report requirements. Operators control acquisition and future reporting authorization independently. Detailed flight performance analysis belongs in airline ground-side software. [Capture, measurements and configuration](docs/TELEMETRY_ICD.md#optional-native-landing-capture)
+
 ## Original design baseline — 0.6.5
 
 For flight simulation only. One application, multiple terminals.

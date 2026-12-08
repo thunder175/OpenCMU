@@ -2,7 +2,7 @@
 import asyncio
 import unittest
 
-from opencmu.aircraft.xplane import ContextChange, XPlaneTelemetry
+from opencmu.aircraft.xplane import ContextChange, XPlaneTelemetry, configure_telemetry
 from opencmu.aircraft.xplane_mapping import LANDING, mapping, normalize
 from opencmu.services.telemetry.landing import FIELDS, MAX_SAMPLES, LandingCapture
 from opencmu.services.telemetry.model import Quality
@@ -21,6 +21,17 @@ class LandingTests(unittest.TestCase):
         capture.setup(set(FIELDS) - {'latitude_deg'},
                       {field: spec.scale for field, spec in LANDING.items()}, 4)
         return capture
+
+    def test_capture_setting_is_opt_in_and_requires_enabled_telemetry(self):
+        wake = event = lambda *args, **kwargs: None
+        for setting in ({'enabled': False, 'landing_capture': True}, {'landing_capture': True}):
+            provider = configure_telemetry({'telemetry': setting}, wake, event)
+            self.assertNotIsInstance(provider, XPlaneTelemetry)
+        for value in (False, 'true', 1, True):
+            provider = configure_telemetry({'telemetry': {'enabled': True, 'landing_capture': value}},
+                                           wake, event)
+            self.assertEqual(provider.capture is not None, value is True)
+            self.assertEqual('agl_ft' in provider.specs, value is True)
 
     def test_native_velocity_conversion_remains_separate_from_indicated_vsi(self):
         converted = normalize({'raw_vertical_speed_fpm': -3, 'vertical_speed_fpm': -120})
@@ -54,6 +65,18 @@ class LandingTests(unittest.TestCase):
         self.assertIsNone(capture.window(11.242))
         capture.observe(raw, {'on_ground': 1}, 11.242)
         self.assertIsNone(capture.samples)
+
+    def test_missing_measurements_do_not_block_observable_contact(self):
+        capture = LandingCapture()
+        capture.setup({'on_ground', 'agl_ft', 'normal_g'}, {}, 1)
+        raw = {'on_ground': 0, 'agl_ft': 200, 'replay': 0, 'paused': 0}
+        capture.observe(raw, raw, 0)
+        raw.update(on_ground=1, normal_g=float('nan'))
+        capture.observe(raw, raw, .1)
+        sample = capture.window(.1).observations[-1]
+        self.assertEqual(sample.reading('normal_g').quality, Quality.INVALID)
+        self.assertEqual(sample.reading('raw_vertical_speed_fpm').quality, Quality.UNSUPPORTED)
+        self.assertIs(sample.reading('on_ground').value, True)
 
     def test_capacity_reserves_contact_and_limits_time_and_pause_replay(self):
         capture = self.setup_capture()

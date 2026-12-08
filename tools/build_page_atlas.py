@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from html import escape
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import re
 import sys
 import tempfile
@@ -265,6 +266,13 @@ def build_pages():
                     for title in TELEMETRY_TITLES:
                         pages.append(capture(session, 'CONFIG', TELEMETRY, f'{state.lower()} / {title.lower()}'))
                         session.key(29)
+                fixture.choose('Approach')
+                fixture.supported.update(('raw_vertical_speed_fpm', 'normal_g', 'agl_ft'))
+                fixture.values.update(raw_vertical_speed_fpm=-560, normal_g=1.04, agl_ft=300)
+                fixture._publish(fixture.store.clock())
+                c.telemetry = SimpleNamespace(snapshot=fixture.snapshot, landing_status=lambda: ('ARMED', 34))
+                c.page = 3
+                pages.append(capture(session, 'CONFIG', TELEMETRY, 'landing capture armed'))
                 c.telemetry = NullTelemetry()
                 session.key(6)
                 session.key(1)

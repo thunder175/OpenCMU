@@ -135,10 +135,14 @@ class XPlaneTelemetry:
         return self.store.snapshot()
 
     def landing_status(self):
-        return self.capture.status(self.clock()) if self.capture is not None else ('OFF', 0)
+        if self.capture is None:
+            return 'OFF', 0
+        if self.snapshot().state == State.CONNECTED:
+            return self.capture.status(self.clock())
+        return 'INACTIVE', 0
 
     def landing_window(self):
-        if self.capture is not None:
+        if self.capture is not None and self.snapshot().state == State.CONNECTED:
             return self.capture.window(self.clock())
 
     def _status(self, state, error='', *, rebase=False):

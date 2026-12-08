@@ -64,3 +64,63 @@ Availability and aircraft-context events enter the existing communications journ
 ### Deferred acquisition and reporting
 
 The provider covers the required and recommended fields. Optional tail identifiers and wheel-level corroboration remain deferred. Doors, failure flags, EICAS and detailed systems are outside this release. Future OOOI can use parking brake, contact, movement and validated transitions. Airline profiles will define which eligible reports and fields to use within explicit user authorization. The telemetry enable setting controls acquisition only. It carries no reporting authorization.
+
+## Discovery with partial native support
+
+An ordinary connection performs one filtered GET for the selected names. A successful response is authoritative for discovery and may contain only a subset. Laminar documents exact-name filters combined with OR and an `invalid_dataref_name` 404 before loading the first flight. A filtered 404 alone is ambiguous when some names are absent. OpenCMU then issues one unfiltered GET for metadata only, capped at 4 MiB, and retains only matching names. An empty unfiltered catalog identifies the no-flight case. A nonempty catalog with no matching fields leaves the requested telemetry unsupported. A failed fallback remains a discovery error. There is no per-dataref retry or continuous REST polling. Check mixed-name behavior and preflight availability on the installed X-Plane version. [Laminar Web API](https://developer.x-plane.com/article/x-plane-web-api/#list-datarefs)
+
+## Optional native landing capture
+
+With telemetry enabled, set the private `telemetry.landing_capture` boolean to true and restart to test capture. It defaults to false. Ordinary normalized telemetry publication remains approximately 1 Hz. Capture consumes only received frames from the same sparse WebSocket stream, at up to the native 10 Hz. It adds three native subscriptions. Existing contact, speed, UTC, position, weight and fuel readings are reused. The air data and environment fields in routine telemetry remain independent of capture.
+
+| Normalized field | Native dataref | Type and conversion |
+| --- | --- | --- |
+| `raw_vertical_speed_fpm` | `sim/flightmodel/position/local_vy` | Float, local OpenGL Y velocity in m/s × 60 ÷ 0.3048. Signed positive along local +Y |
+| `normal_g` | `sim/flightmodel/forces/g_nrml` | Float, total normal load in multiples of G. Preserve the published sign |
+| `agl_ft` | `sim/flightmodel/position/y_agl` | Float, geometric metres AGL ÷ 0.3048 |
+
+The raw Y component and indicated `vertical_speed_fpm` are distinct. Local +Y points up at the simulator reference point. It can diverge from the local geodetic vertical away from that point. Confirm raw and displayed flight-model behavior on the reference aircraft. The three mappings are documented native candidates exercised offline. [Laminar native dataref catalog](https://developer.x-plane.com/datarefs/) · [Laminar OpenGL coordinate frames](https://developer.x-plane.com/article/screencoordinates/)
+
+The rolling window arms on known airborne contact state at or below 500 ft AGL with explicit unpaused and non-replay flags. It retains up to five seconds of observations, with a strict 50-sample ceiling. The first explicit ground-contact transition preserves the recent airborne samples and reserves up to ten further received observations within one second. A subsequent airborne sample within that window is an observation of the flag, with no bounce count assigned. The window is hidden when expired and released on the next frame, stall or invalidation. Pause, replay, stale data, context changes and detected discontinuities invalidate it. At accelerated time the observation interval still uses local monotonic receipt time. Simulator UTC and the reported rate remain separate.
+
+Each observation carries a receipt time, field validity and a flag per field showing whether that value appeared in the current frame. Values inherited from the sparse cache keep their provenance. Context is shared by the window. Unsupported and invalid core measurements stay explicit, and contact capture can still proceed when the velocity or acceleration reading is unavailable. Development verification includes subsecond contact and acceleration, a variable-interval bounce sequence and a full-buffer case. The journal keeps only existing significant telemetry lifecycle events.
+
+### Future measurement and reports
+
+Use the first observed contact and its sample interval, the last valid airborne raw vertical velocity, the normal acceleration on the available contact frame, and the highest observed normal load in the defined window as distinct measurements. Later consumers should use actual receipt intervals and update flags, including uncertainty when contact or load was inherited. Native cadence, transport delay, aircraft modeling and different observation windows limit comparisons between tracking clients. A brief load spike between frames may be unobserved. There is no interpolation, exact touchdown time, instantaneous peak inference or numerical equivalence claim. [Native sparse update behavior](https://developer.x-plane.com/article/x-plane-web-api/#subscribe-to-dataref-value-updates)
+
+Prospective core reports can summarize UTC, position, raw touchdown vertical speed, observed peak normal load, ground and indicated airspeed, landing weight and remaining fuel. Airline-specific extensions may add pitch and bank, heading and track, OAT and wind, flap and spoiler deployment, axial and lateral loads, verified bounce count and per-engine N1, N2, EPR or reverser deployment. Use incremental peaks and timestamps if later work needs reverser-window engine maxima or rollout events. Wheel, braking, distance, thrust, score, exceedance and FOQA-style analysis stay deferred. Actual signed thrust would require a separately validated mapping. Reverser travel alone carries no reverse-thrust magnitude.
+
+## Aircraft definitions
+
+Private aircraft definitions select native-dataref replacements by exact simulator-relative ACF path with case and slash normalization. Matching ICAO type alone would also match aircraft from other vendors. An active definition replaces only the selected fields. One fresh baseline is requested when the mapping changes. Unaffected fields continue using the native map. A configured dataref whose advertised type is missing or incompatible reads unsupported. A malformed field is ignored and reported in diagnostics. The following example names a synthetic fixture and demonstrates a per-engine ratio conversion.
+
+```json
+{
+  "telemetry": {
+    "enabled": true,
+    "landing_capture": false,
+    "aircraft_definitions": [
+      {
+        "acf_path": "Aircraft/Training/Example.acf",
+        "fields": {
+          "engine_n1_pct": {
+            "dataref": "training/engine/n1_ratio",
+            "type": "float_array",
+            "native_unit": "ratio",
+            "unit": "percent",
+            "first_index": 0,
+            "limitations": "Synthetic example. Confirm semantics and indexing in the aircraft."
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+Use `int`, `float`, `double`, `int_array` or `float_array` as appropriate for the target. The target determines the normalized unit and permitted type. The converter supports explicit matching units and a small set of linear unit pairs, including SI speed and altitude, fuel mass and flow, and ratios to percent. A per-engine `first_index` defaults to zero and skips leading entries when needed. The adapter then takes exactly the verified engine count from the available array. An incomplete or invalid array is unavailable as a usable value. Identity, pause, replay and simulator context controls retain their native sources. Landing-only overrides enter discovery only with landing capture enabled.
+
+Laminar documents `sim/flightmodel2/engines/N1_percent` and `N2_percent` under the same namespace as per-engine percentage fields. FlightFactor 757/767 may recalculate these indications independently. N1 and N2 are unavailable by default, including on FlightFactor, and acquire values only through an explicit aircraft definition. Operator-supplied DataRefTool evidence will determine verified FlightFactor overrides. Optional EPR, throttle and reverser subscription defaults remain deferred pending representative aircraft evidence and airline requirements. OAT and wind continue in routine telemetry. [Laminar per-engine native mappings](https://developer.x-plane.com/datarefs/)
+
+Aircraft definitions describe origins, units and indexing. Future airline operations profiles will request report categories, required fields, capture need, intervals, formats and recipients. A basic landing report can therefore use core observations without extended engine or rollout data. User configuration controls whether collection is active and whether reporting is authorized. Airline profiles cannot authorize transmissions over a user's decision. The only new user-facing acquisition control in this refinement is opt-in landing capture.

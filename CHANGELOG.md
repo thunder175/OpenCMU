@@ -5,6 +5,8 @@
 - Add opt-in X-Plane 12 discovery and batched native subscriptions with one recent normalized snapshot per terminal runtime.
 - Distinguish unavailable, missing, invalid and stale fields, with explicit replay, pause and aircraft context changes.
 - Add shared telemetry diagnostics for the MobiFlight captain CDU and SoftCDU, plus deterministic offline scenarios.
+- Recover partial native mappings after ambiguous filtered discovery responses with a single capped fallback.
+- Add an opt-in, 50-observation landing window on the existing native stream and per-ACF field overrides. FlightFactor N1/N2 remain unavailable pending verified datarefs.
 - Record significant telemetry lifecycle transitions in the bounded local journal. Physical aircraft and simulator acceptance remain pending.
 
 ## 0.8.9 alpha — shared runtime, CDU fidelity and efficiency

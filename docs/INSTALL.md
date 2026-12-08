@@ -90,6 +90,8 @@ The captain runtime, SoftCDU **Configuration**, and SoftCDU **Live Simulation** 
 
 On either CDU, open **CONFIG → DIAGNOSTICS**, enable **DIAGNOSTIC MODE** and select **TELEMETRY** at 2R. Page through aircraft status, position and environment, aircraft state and flight parameters. **UNSUP**, **MISSING**, **INVALID** and **STALE** distinguish unavailable readings. On the desktop, Development Lab offers **Flight telemetry** and **Telemetry edge cases** in the Development menu. [Telemetry interface](TELEMETRY_ICD.md) · [Physical acceptance checklist](TELEMETRY_ACCEPTANCE.md)
 
+Optional `"landing_capture": true` inside the telemetry section enables a short native-frame observation window for testing. It defaults to false. Use **FLIGHT PARAMETERS** to inspect status, occupancy, raw vertical velocity and normal G. Aircraft-specific mappings, when backed by verified evidence, may be configured per relative ACF path. [Landing capture and private aircraft definition format](TELEMETRY_ICD.md#optional-native-landing-capture)
+
 ## Diagnostics
 
 Open **CONFIG → DIAGNOSTICS** and select **DIAGNOSTIC MODE** at 1L. It defaults to OFF and saves immediately in the private display settings. With it ON, **DETAILS** at 5R opens the link, CPDLC, hardware and communications journal pages. Use PREV and NEXT to move among them. The same controls work on the captain CDU and SoftCDU. The hardware page reports current bridge, display transport, and native FMC frame availability on the captain runtime. The pages show fixed states and counters without credentials, paths, or raw network responses. **ATIS RESULTS** remains available at 4R in either mode.
