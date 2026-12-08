@@ -19,6 +19,7 @@ from opencmu.core.session import Session
 from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
 from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
+from opencmu.pages.diagnostics import DETAILS
 from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
 from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
 from opencmu.pages.weather_config import ATIS_RESULTS
@@ -38,17 +39,17 @@ ATC_REFERENCES = {
     'LOGON': ('17-1 to 17-8', '1L facility and 2L flight number. OpenCMU relay, service and recovery states; no ADS or tail-number prerequisite.'),
     'INDEX': ('17-20', 'REQUEST 2L, LOG 4L and LOGON/STATUS 5L. Archive and test actions are OpenCMU extensions.'),
     'LOG': ('17-51', 'Right LSK opens a displayed message. Local five-row list and archive preserve session scope.'),
-    'UPLINK': ('17-21, 17-22, 17-37', 'UTC heading and pagination. Eligible live test replies use 4L standby, 5L negative and 5R positive.'),
+    'UPLINK': ('17-21, 17-22, 17-37', 'UTC heading and pagination. Eligible Live Simulation replies use 4L standby, 5L negative and 5R positive.'),
     'VERIFY RESPONSE': ('17-25', 'Explicit confirmation. Simulated response categories and peer reference are OpenCMU-specific.'),
-    'REQUEST': ('17-30', 'Altitude 1L, speed 2L and route 4L. Voice shortcut retained. Unsupported request elements are omitted.'),
+    'REQUEST': ('17-30', 'Altitude 1L, speed 2L and route 4L. Voice is available in offline fixtures.'),
     'ALTITUDE': ('17-31', 'One value at 1L; no position-derived climb/descent or combined reasons.'),
-    'SPEED': ('17-32', 'One IAS or Mach entry at 1L. OpenCMU offline validation ranges apply.'),
-    'ROUTE': ('17-34', 'One synthetic route field; no FMC procedures, transitions or loading.'),
+    'SPEED': ('17-32', 'One IAS or Mach entry at 1L. OpenCMU validates the entry.'),
+    'ROUTE': ('17-34', 'Live Simulation accepts one direct fix. Offline fixtures accept a synthetic route.'),
     'VOICE': ('17-28, 17-29', 'Voice action uses an offline request entry before verification.'),
-    'VERIFY REQUEST': ('17-36', 'Pilot review followed by SEND at 5R. Local synthetic requests only.'),
+    'VERIFY REQUEST': ('17-36', 'Pilot review followed by SEND at 5R. Live Simulation shows the wire text, station and flight.'),
 }
 ATC_SCREENS = (set(ATC_REFERENCES) - {'ALTITUDE', 'SPEED', 'ROUTE', 'VOICE'} | {
-    'REQUEST ENTRY', 'VERIFY LOGON', 'TRIAL RESET', 'PEER CLOSE VERIFY', 'LAB RESET', 'TEST SCENARIOS',
+    'REQUEST ENTRY', 'VERIFY LOGON', 'SESSION RESET', 'PEER CLOSE VERIFY', 'LAB RESET', 'TEST SCENARIOS',
     'FREE TEXT', 'VERIFY TEXT', 'END VERIFY',
 })
 AOC_REFERENCES = {
@@ -238,6 +239,14 @@ def build_pages():
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', ATIS_RESULTS, 'no ATIS lookup'))
                 session.key(6)
+                session.key(1)
+                pages.append(capture(session, 'CONFIG', target, 'diagnostic mode on'))
+                session.key(11)
+                for name in ('transport', 'protocol', 'hardware'):
+                    pages.append(capture(session, 'CONFIG', DETAILS, name))
+                    session.key(29)
+                session.key(6)
+                session.key(1)
             if target == 'CONFIG FLIGHT':
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))
@@ -383,7 +392,7 @@ def build_pages():
         trial.state, trial.active = 'LOGON ACCEPTED', True
         trial.receive('PAC42', 'OCMUT1', '/data2/20/1/AN/' + BODY)
         for name in sorted(ATC_SCREENS):
-            atc.service = trial if name in ('VERIFY LOGON', 'TRIAL RESET', 'PEER CLOSE VERIFY') else lab if name == 'LAB RESET' else local
+            atc.service = trial if name in ('VERIFY LOGON', 'SESSION RESET', 'PEER CLOSE VERIFY') else lab if name == 'LAB RESET' else local
             atc.go(name)
             atc.station = 'DEMO'
             atc.selected = uplink
@@ -418,17 +427,49 @@ def build_pages():
         pages.append(capture(session, 'ATC', 'UPLINK', 'validation'))
         c.atc.key(c, 11)
         pages.append(capture(session, 'ATC', 'VERIFY RESPONSE', 'validation'))
-        review = LiveATC.from_config(link, {'profile': 'live-sim'})
-        atc.service, atc.station = review, 'SIMA'
-        review.peer = review.station = atc.station
-        review.flight = link.active
-        review.logon_id = review.session_id = 1
-        review.state, review.active = 'LOGON ACCEPTED', True
-        review.receive('PAC42', 'SIMA', '/data2/21/1/WU/' + BODY)
+        live = LiveATC.from_config(link, {'profile': 'live-sim'})
+        atc.service, atc.station = live, 'SIMA'
+        live.peer = live.station = atc.station
+        live.flight = c.fields['flight'] = link.active
+        live.logon_id = live.session_id = 1
+        live.state, live.active = 'LOGON ACCEPTED', True
+        live.receive('PAC42', 'SIMA', '/data2/21//WU/' + BODY)
         atc.go('LOGON')
-        pages.append(capture(session, 'ATC', 'LOGON', 'live review with unread uplink'))
-        atc.open(review.messages[-1])
-        pages.append(capture(session, 'ATC', 'UPLINK', 'live review only'))
+        pages.append(capture(session, 'ATC', 'LOGON', 'live simulation with unread uplink'))
+        atc.open(live.messages[-1])
+        pages.append(capture(session, 'ATC', 'UPLINK', 'live simulation'))
+        session.key(11)
+        pages.append(capture(session, 'ATC', 'VERIFY RESPONSE', 'live simulation'))
+        atc.go('REQUEST')
+        pages.append(capture(session, 'ATC', 'REQUEST', 'live simulation'))
+        for key, kind, entry in ((1, 'ALTITUDE', 'FL350'), (2, 'SPEED', 'M.78'), (4, 'ROUTE', 'ARTIP')):
+            session.key(key)
+            c.scratch = entry
+            session.key(1)
+            pages.append(capture(session, 'ATC', 'REQUEST ENTRY', 'live simulation', variant=kind))
+            session.key(11)
+            pages.append(capture(session, 'ATC', 'VERIFY REQUEST', 'live simulation ' + kind.lower()))
+            session.key(6)
+        kusa = LiveATC.from_config(link, {'profile': 'live-sim'})
+        atc.service, atc.station = kusa, 'KUSA'
+        kusa.peer = kusa.station = atc.station
+        kusa.flight = link.active
+        kusa.logon_id = kusa.session_id = 2
+        kusa.state = 'LOGON RELAYED'
+        for min_id, reference, body, state in (
+            (31, '2', 'LOGON ACCEPTED', 'live simulation KUSA hub logon'),
+            (32, '', 'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION', 'live simulation KUSA unavailable'),
+            (33, '', 'ATC COMMS ESTABLISHED. CPDLC SERVICES AVAILABLE.', 'live simulation KUSA available'),
+        ):
+            kusa.receive('PAC42', 'KUSA', f'/data2/{min_id}/{reference}/NE/{body}')
+            atc.go('LOGON')
+            pages.append(capture(session, 'ATC', 'LOGON', state))
+        session.select(2)
+        c.go('STATUS')
+        pages.append(capture(session, 'ACARS', 'STATUS', 'operational link'))
+        session.config()
+        session.key(8)
+        pages.append(capture(session, 'CONFIG', 'CONFIG ATC', 'live simulation KUSA'))
         session.menu()
         (root/'config.json').write_text('{invalid JSON')
         session.key(10)
@@ -445,9 +486,9 @@ def html_atlas(pages):
         meta = f'{page.reference} Fig. {page.figure} · ' if page.figure else ''
         controls = ' · '.join(page.controls) or 'No action shown in this state'
         status = ('Unavailable' if any('NOT IMPLEMENTED' in line for line in text_rows(page.cells))
-                  else 'Experimental' if page.system == 'ATC' and page.state in {
+                  else 'Experimental' if page.system == 'ATC' and (page.state.startswith('live simulation') or page.state in {
                       'validation', 'LOGON SENDING', 'LOGON RELAYED', 'LOGON ACCEPTED', 'LOGON REJECTED',
-                      'UNAVAILABLE', 'RECOVERY REQUIRED', 'UNCERTAIN'} else 'Implemented')
+                      'UNAVAILABLE', 'RECOVERY REQUIRED', 'UNCERTAIN'}) else 'Implemented')
         slug = re.sub(r'[^a-z0-9]+', '-', page.screen.lower()).strip('-')
         frame_id = f'{page.system.lower()}-{slug}-{index}'
         cards.append(

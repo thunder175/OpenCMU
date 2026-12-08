@@ -1,6 +1,10 @@
-# OpenCMU design history through v0.8.8
+# OpenCMU design history through v0.8.8a
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
+
+## Reference implementation
+
+OpenCMU is hardware-first and MobiFlight-centric. The FlightFactor 757/767 with a Winwing PFP-4 captain CDU is the primary integration reference. Native FMC coexistence, the existing hardware mapping, Lua routing, the bridge probe and the heartbeat define the physical integration contract. Changes to shared communications pages use that contract through the captain runtime. SoftCDU provides a complementary standalone terminal with the same communications logic, synthetic cockpit preview, and an offline development and validation surface.
 
 ## Original design baseline — 0.6.5
 
@@ -350,4 +354,26 @@ Paced sends recheck connection generation, station, flight and reply eligibility
 
 The codec preserves opaque text. Supported trial replies cover WU, R and AN. N and NE can carry information, and unsupported response attributes expose no reply actions. External pilot requests, structured message-element interpretation, automatic handoffs, reporting, emergency functions, FMC load and peer delivery acknowledgements are outside the implemented set. A relay success is recorded as RELAYED, while receipt and closure require peer evidence. Peer software may differ on accepted logon text, reply attributes, identifier ranges and reuse, current-logon references, or closure. A new launch can reuse IDs, so coordinated trials require a fresh simulation identity and an agreed way to reconcile queued messages.
 
-Pegasus Figures 17-1, 17-20 through 17-22 and 17-25 inform the active center display, ATC entry and reply positions. Live replies show STANDBY at 4L, negative at 5L and positive at 5R when eligible. The OpenCMU verify step remains explicit. The runtime can verify that it rendered the confirmation; physical display acknowledgement is unavailable. The [independent acceptance checklist](docs/INSTALL.md#v088-independent-cpdlc-acceptance) covers the external assumptions. Hardware-in-the-loop verification and validation remain deferred.
+Pegasus Figures 17-1, 17-20 through 17-22 and 17-25 inform the active center display, ATC entry and reply positions. Live replies show STANDBY at 4L, negative at 5L and positive at 5R when eligible. The OpenCMU verify step remains explicit. The runtime can verify that it rendered the confirmation; physical display acknowledgement is unavailable. The [independent acceptance checklist](docs/INSTALL.md#v088a-independent-cpdlc-acceptance) covers the external assumptions. Hardware-in-the-loop verification and validation remain deferred.
+
+
+### v0.8.8a Live Simulation and Hoppie recovery
+
+Live Simulation uses one externally connected CPDLC service. SoftCDU requires per-launch consent before loading credentials. The captain runtime requires an explicit private setting. Both require an explicit ACARS connection and a verified logon with the current flight and station. The Development Lab retains Local ATC, protocol, mock network, and response-validation fixtures.
+
+New uplinks may omit MRN at any currently logged-on station. Logon replies and pilot-request replies require the corresponding reference. Returning to a station requires a fresh correlated logon. Known prior unreferenced packets for the same flight and station are filtered. The Hoppie envelope carries neither a timestamp nor a session identifier, so previously unseen delayed uplinks remain ambiguous. Outgoing MINs advance across logons through the supported codec range without reuse during the launch.
+
+KUSA uses the same pilot-facing Hoppie transport. The shared hub login and its availability signal have distinct state. The vUSAlink service notices can withdraw or restore supported CPDLC actions without another logon. A successful manual logoff closes the local dialogue at END RELAYED. RESET and independently reconciled closure remain available if a pending dialogue prevents END or a send is uncertain.
+
+The service supports one pending flight-level, speed or direct-to request. Unsolicited uplinks and correlated answers use the same reviewed WU, R and AN controls. Competing answers are retained for review. The session moves to recovery and cancels queued responses even when the competing answer has its own MIN. Unsupported forms have no send action.
+
+The serialized link keeps its 15-second HTTP timeout and three-second pacing. Sustained failures extend only polling. A successful poll resumes the usual interval and leaves previously invalidated CPDLC actions retired. Station, flight, connection generation, connection epoch and action eligibility are checked before a queued CPDLC send goes to the exchange. Recovery after an uncertain transmission requires independent reconciliation. [Hoppie interface and evidence](docs/HOPPIE_ICD.md)
+
+The Boeing 767 FCOM Revision 9, sections 5.40, 5.45, 5.50 and 11.34, provides supplementary presentation references identified for later review. The roadmap records dialogue terminology, acceptance and rejection prompts, ATC LOG summaries, interface and configuration distinctions, dedicated terminals, and alert categories. The v0.8.8a changes use the existing shared pages and Pegasus references. [Presentation review milestones](ROADMAP.md#boeing-767-presentation-review)
+
+
+### v0.8.8a operational presentation cleanup
+
+The shared CDU keeps operational state on the ACARS link and ATC pages. The ATC scratchpad uses current send errors while the session or message line reports progress. KUSA appears as the ATS unit with a separate service indication and a blank ACT CTR because the hub does not identify a specific controller. The operator confirmed this distinction in an initial live SoftCDU KUSA logon with unavailable controller service. Staffed exchanges and physical CDU acceptance remain pending.
+
+CONFIG → DIAGNOSTICS persists the display-only setting, default OFF. Its details pages use allowlisted status text, numeric protocol counters, and read-only captain integration flags. Offline identification remains present independently. The separate v0.8.9 FCOM presentation review remains on the roadmap.

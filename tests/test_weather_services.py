@@ -233,6 +233,22 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             while self.link.busy:
                 await asyncio.sleep(.005)
 
+    async def test_hoppie_weather_auth_rejection_also_stops_background_polling(self):
+        self.session = Session(lambda: None, link=self.link, atc_service=self.atc, external_weather=True)
+        self.link.exchange = lambda *args: parse_response('error {invalid logon}', 'inforeq',
+                                                          packet='vatatis EGLL')
+        self.link.next_poll = float('inf')
+        task = asyncio.create_task(self.link.run())
+        try:
+            self.assertEqual(self.link.submit('atis', Request('EGLL', 'VATSIM', 'ARRIVAL')), '')
+            await self.drain()
+            self.assertEqual(self.link.error, 'WEATHER AUTH FAILED')
+            self.assertEqual(self.link.active, '')
+            self.assertIsNone(self.link.next_poll)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def test_surface_weather_envelopes_reach_inbox_as_bulletins(self):
         for product, text in (('metar', METAR), ('taf', TAF)):
             with self.subTest(product=product):

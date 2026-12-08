@@ -1,4 +1,15 @@
 # Changelog
+
+## 0.8.8a alpha — unified Live Simulation CPDLC
+
+- Use one Live Simulation profile for authorized CPDLC on SoftCDU and the captain CDU. Include KUSA and its separate service notices. Keep synthetic transports and response validation in offline Development Lab.
+- Confirm and correlate supported WU, R and AN replies, flight-level and IAS or Mach requests, and direct-to-one-fix requests. Keep unsupported messages available for review.
+- Allow ordinary station revisits after a fresh logon while filtering known replays. Lift the trial MIN cap, retain conflicting answers for review, and cancel affected queued responses.
+- Back off Hoppie polling during sustained failures, resume normal polling after recovery and stop on known credential or callsign rejection. Preserve paced sends and independent reconciliation of uncertain delivery.
+- Retain native FMC coexistence with the FlightFactor 757/767 and PFP-4 MobiFlight reference setup. Record future Boeing 767 FCOM presentation review in the roadmap.
+- Separate normal CDU indications from opt-in diagnostic details. Record successful initial KUSA logon and the unavailable-service indication on SoftCDU. Staffed exchanges and physical acceptance remain pending.
+- Refresh the deployment package and searchable CDU atlas.
+
 ## 0.8.8 alpha — CPDLC interoperability
 
 - Add one explicit Live CPDLC profile for authorized simulation logon, uplink review and manual logoff on SoftCDU and the captain CDU. Retain legacy manual settings and keep external replies restricted to cooperating test peers.

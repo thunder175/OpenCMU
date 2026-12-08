@@ -3,8 +3,9 @@ from copy import deepcopy
 from dataclasses import asdict
 
 from .. import __version__
-from ..core.configuration import save_airline, settings_snapshot
+from ..core.configuration import read_settings, save_airline, save_settings_section, settings_snapshot
 from ..display.renderer import COLS, Frame
+from .diagnostics import DETAILS, DIAGNOSTIC_TITLES, render_details
 from .weather_config import ATIS_RESULTS, WEATHER_CONFIG, TITLES as WEATHER_TITLES, WeatherConfig
 from ..services.airline import AirlineProfile, PROFILE_REGISTRY, SERVICES, TEMPLATES, profile_values, validate_profile
 
@@ -23,7 +24,8 @@ EDIT = {
 TITLES = {target: label for label, target in INDEX.values() if target != 'STATUS'}
 TITLES.update({'SYSTEM CONFIG': 'OPENCMU CONFIG', 'CONFIG FIELDS': 'AIRLINE FIELDS',
                'CONFIG REQUEST': 'LOADSHEET REQUEST', 'CONFIG TEMPLATES': 'MESSAGE TEMPLATES',
-               'CONFIG TEMPLATE': 'EDIT TEMPLATE', 'CONFIG SAVE': 'VERIFY AIRLINE SAVE'})
+               'CONFIG TEMPLATE': 'EDIT TEMPLATE', 'CONFIG SAVE': 'VERIFY AIRLINE SAVE',
+               DETAILS: 'DIAGNOSTICS'})
 TITLES.update(WEATHER_TITLES)
 SCREENS = frozenset(TITLES)
 PRESETS = tuple(PROFILE_REGISTRY)
@@ -38,8 +40,11 @@ def action(frame, code, label):
 
 
 class ConfigPages:
-    def __init__(self, root):
+    def __init__(self, root, hardware_status=None):
         self.root = root
+        self.hardware_status = hardware_status
+        display = read_settings(root).get('display') if root is not None else None
+        self.diagnostic_mode = isinstance(display, dict) and display.get('diagnostic_mode') is True
         self.discard()
         self.restart_required = False
 
@@ -114,6 +119,15 @@ class ConfigPages:
                          *((line, 0) for line in lines(after))]
         return [rows[i:i+8] for i in range(0, len(rows), 8)] or [[('NO CHANGES', 1)]]
 
+    def toggle_diagnostics(self, c):
+        try:
+            previous, _ = settings_snapshot(self.root)
+            save_settings_section(self.root, previous, 'display', {'diagnostic_mode': not self.diagnostic_mode})
+        except (OSError, ValueError) as error:
+            c.notice = str(error) if isinstance(error, ValueError) else 'CONFIG NOT SAVED'
+            return
+        self.diagnostic_mode = not self.diagnostic_mode
+
     def key(self, c, code):
         s = c.screen
         if code in (28, 29) and s == 'CONFIG SAVE' and self.staged is not None:
@@ -132,8 +146,17 @@ class ConfigPages:
             self.weather.begin()
             c.go(WEATHER_CONFIG)
             return
-        if s == 'CONFIG DIAGNOSTICS' and code == 10 and getattr(c.link, 'weather', None):
-            c.go(ATIS_RESULTS)
+        if s == 'CONFIG DIAGNOSTICS':
+            if code == 1:
+                self.toggle_diagnostics(c)
+            elif code == 10 and getattr(c.link, 'weather', None):
+                c.go(ATIS_RESULTS)
+            elif code == 11 and self.diagnostic_mode:
+                c.go(DETAILS)
+            return
+        if s == DETAILS:
+            if code in (28, 29):
+                c.page = max(0, min(len(DIAGNOSTIC_TITLES) - 1, c.page + (1 if code == 29 else -1)))
             return
         if s == 'SYSTEM CONFIG':
             if code in INDEX:
@@ -239,6 +262,17 @@ class ConfigPages:
         elif screen == 'SYSTEM CONFIG':
             for code in range(1, 6):
                 frame.pair(row(code), '<' + INDEX[code][0], INDEX[code+6][0] + '>')
+        elif screen == 'CONFIG DIAGNOSTICS':
+            frame.put(1, 'DIAGNOSTIC MODE', size=1)
+            action(frame, 1, 'ON' if self.diagnostic_mode else 'OFF')
+            frame.put(3, 'VERSION', size=1)
+            frame.put(4, __version__)
+            if getattr(c.link, 'weather', None):
+                action(frame, 10, 'ATIS RESULTS')
+            if self.diagnostic_mode:
+                action(frame, 11, 'DETAILS')
+        elif screen == DETAILS:
+            render_details(c, frame, self.hardware_status)
         elif screen in ('CONFIG AIRLINE', 'CONFIG AOC', 'CONFIG PROFILES', 'CONFIG FIELDS',
                         'CONFIG REQUEST', 'CONFIG TEMPLATES', 'CONFIG TEMPLATE', 'CONFIG SAVE'):
             self.render_airline(c, frame)
@@ -248,7 +282,6 @@ class ConfigPages:
                 'CONFIG ATC': ('CURRENT PROFILE', self.atc_mode(c), 'EDIT IN PRIVATE SETTINGS'),
                 'CONFIG AIRCRAFT': ('SHARED CDU RUNTIME', 'AIRCRAFT EDIT UNAVAIL'),
                 'CONFIG DISPLAY': ('24 COLS / 14 ROWS', 'DISPLAY EDIT UNAVAIL'),
-                'CONFIG DIAGNOSTICS': ('LINK STATE', c.link.status, 'LOCAL DIAGNOSTICS ONLY'),
                 'CONFIG ABOUT': ('OPENCMU ' + __version__.upper(), 'FLIGHT SIMULATION ONLY', 'MIT LICENSE'),
             }[screen]
             for i, line in enumerate(lines, 1):
@@ -257,8 +290,6 @@ class ConfigPages:
                 if c.flight_pages:
                     action(frame, 4, 'FLT INIT')
                 action(frame, 10, 'WEATHER')
-            if screen == 'CONFIG DIAGNOSTICS' and getattr(c.link, 'weather', None):
-                action(frame, 10, 'ATIS RESULTS')
         if self.restart_required:
             frame.center(11, 'RESTART REQUIRED', size=1)
         notice = c.notice or self.error
@@ -270,11 +301,7 @@ class ConfigPages:
         service = c.atc.service
         if not getattr(service, 'external_trial', False):
             return 'LOCAL / OFFLINE'
-        if service.response_validation:
-            return 'RESPONSE VALIDATION'
-        if service.kusa_trial:
-            return 'KUSA PROBE'
-        return 'LIVE CPDLC REVIEW' if service.manual else 'CONTROLLED PEER'
+        return 'CPDLC ENABLED' if service.live_sim else 'OFFLINE FIXTURE'
 
     def render_airline(self, c, frame):
         self.begin()

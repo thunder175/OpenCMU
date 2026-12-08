@@ -7,6 +7,7 @@ import re
 
 class CodecError(ValueError): pass
 
+MAX_MESSAGE_ID = 999_999_999
 NO_RESPONSE = 'N'
 ATTRIBUTES = frozenset(('WU','R','AN','NE','N','Y'))
 RESPONSES = {'WU': ('WILCO','UNABLE','STANDBY'), 'R': ('ROGER','STANDBY'),

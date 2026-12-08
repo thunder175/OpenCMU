@@ -1,27 +1,44 @@
-"""Opt-in Hoppie flight simulation interoperability profiles.
+"""Opt-in Hoppie CPDLC for flight simulation and offline protocol fixtures.
 No real aviation use; no automatic messages, handoffs or flight control.
 """
 from .virtual_atc import VirtualATC
-from .cpdlc_codec import Packet, encode, decode, CodecError, NO_RESPONSE, RESPONSES, response_wire_text
+from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
 from .hoppie import CALL
+from .structured_atc import LIVE_REQUEST_KINDS, RequestDraft, live_request_body
 import re
 
 VALIDATION_PEER = re.compile(r'OCMUT[A-Z0-9]{1,3}')
 VALIDATION_PENDING = frozenset(('OPEN', 'REVIEWED', 'STANDBY'))
 ACTIONABLE_STATES = VALIDATION_PENDING | {'QUEUED', 'SENDING'}
-MANUAL_PROFILES = ('manual', 'live-sim')
+REQUEST_PENDING = frozenset(('PENDING', 'STANDBY', 'REPLY OPEN'))
+LOGON_DENIALS = frozenset(('LOGON REJECTED', 'UNABLE', 'UNABLE LOGON, REVERT TO VOICE'))
+KUSA_OUTSIDE_COVERAGE = 'OUTSIDE OF KUSA COVERAGE'
+KUSA_AVAILABLE = frozenset(('ATC COMMS ESTABLISHED', 'ATC COMMS ESTABLISHED. CPDLC SERVICES AVAILABLE'))
+KUSA_REQUEST_DENIED = 'UNABLE. CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'
+KUSA_UNAVAILABLE = frozenset(('ATC COMMS TERMINATED', KUSA_REQUEST_DENIED))
+KUSA_FINAL_DENIALS = frozenset(('UNABLE. REVERT TO VOICE', KUSA_REQUEST_DENIED))
+PROXY_VOICE_DENIAL = 'UNABLE CPDLC NOT IN USE. VOICE ONLY'
 UNAVAILABLE_NOTICES = frozenset({
     'CPDLC NOT IN USE',
     'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION',
     'CPDLC IS NOT IN USE',
     'CPDLC SERVICE UNAVAILABLE',
+    'CPDLC TEMPORARILY UNAVAILABLE. REVERT TO VOICE',
+    'CPDLC NOT IN USE. VOICE ONLY UNTIL NOTIFIED',
+    PROXY_VOICE_DENIAL,
 })
 
 
 class LiveATC(VirtualATC):
     external_trial=True
-    def __init__(self,link,peer='',*,kusa_trial=False,manual_station=False,manual=False,validation_peers=()):
+    def __init__(self,link,peer='',*,kusa_trial=False,manual_station=False,manual=False,validation_peers=(),live_sim=False):
         super().__init__()
+        if live_sim and (link.mode != 'live' or peer or manual or kusa_trial or validation_peers):
+            raise ValueError('Live Simulation requires a live link and pilot-selected station')
+        self.live_sim = live_sim
+        self.requests = {}  # Local wire MIN to current outbound request
+        self.request_answers = {}  # Local wire MIN to the first recognized final uplink
+        self.logon_reply_id = None
         self.validation_peers = frozenset(validation_peers)
         self.response_validation = bool(self.validation_peers)
         if self.response_validation and (peer or manual or kusa_trial or not all(
@@ -29,15 +46,17 @@ class LiveATC(VirtualATC):
             raise ValueError('Response validation requires explicitly agreed OCMUT test peers')
         if manual and (peer or kusa_trial):
             raise ValueError('Manual mode requires pilot station selection')
-        if not (manual or self.response_validation) and (not CALL.fullmatch(peer) or peer in ('SERVER','DEMO') or (peer=='KUSA') != bool(kusa_trial)):
+        if not (manual or self.response_validation or live_sim) and (not CALL.fullmatch(peer) or peer in ('SERVER','DEMO') or (peer=='KUSA') != bool(kusa_trial)):
             raise ValueError('Choose a private cooperating test peer')
         self.link=link; self.peer=peer; self.station=peer; self.kusa_trial=kusa_trial
         self.manual = manual
-        self.sequential = manual or self.response_validation
+        self.sequential = manual or self.response_validation or live_sim
+        self.require_review = self.response_validation or live_sim
         self.manual_station = self.sequential or (manual_station and not kusa_trial)
         self.dialogues = {}  # Current peer MIN to local inbound message
         self.session_stations = {}
         self.reused_station = False
+        self.prior_unreferenced = {}
         self.connection_generation = 0
         self.state='OFF'; self.error=''; self.uncertain=False
         self.service_availability = 'UNKNOWN'
@@ -57,24 +76,23 @@ class LiveATC(VirtualATC):
             return None
         if link.mode != 'live':
             raise ValueError('experimental ATC requires live ACARS mode')
-        if profile in MANUAL_PROFILES and 'peer' not in config:
-            return cls(link, manual=True)
-        if profile == 'kusa-probe' and 'peer' not in config:
-            return cls(link, 'KUSA', kusa_trial=True)
-        if profile == 'response-validation':
-            peers = config.get('peers')
-            if ('peer' in config or config.get('peer_consent') is not True or not isinstance(peers, list)
-                    or not peers or not all(isinstance(peer, str) and VALIDATION_PEER.fullmatch(peer) for peer in peers)):
-                raise ValueError('Response validation requires peer_consent and an OCMUT test peer allowlist')
-            return cls(link, validation_peers=peers)
-        peer = config.get('peer')
-        if profile == 'controlled-peer' and isinstance(peer, str):
-            return cls(link, peer.strip().upper(), manual_station=True)
-        raise ValueError('choose a valid experimental ATC profile')
+        if profile == 'live-sim' and not {'peer', 'peers', 'peer_consent'}.intersection(config):
+            return cls(link, live_sim=True)
+        raise ValueError('Select live-sim for authorized CPDLC or local for local ATC')
+
+    @classmethod
+    def validation_fixture(cls, link, config):
+        peers = config.get('peers')
+        if ('peer' in config or config.get('peer_consent') is not True or not isinstance(peers, list)
+                or not peers or not all(isinstance(peer, str) and VALIDATION_PEER.fullmatch(peer) for peer in peers)):
+            raise ValueError('Response validation requires peer_consent and an OCMUT test peer allowlist')
+        return cls(link, validation_peers=peers)
 
     def valid_station(self, value):
         if self.response_validation:
             return value in self.validation_peers
+        if self.live_sim:
+            return re.fullmatch(r'[A-Z]{4}', value) is not None and value != 'DEMO'
         if self.manual:
             return re.fullmatch(r'[A-Z0-9]{4}', value) is not None and value != 'DEMO'
         return value == self.peer
@@ -85,16 +103,19 @@ class LiveATC(VirtualATC):
 
     @property
     def can_confirm_closure(self):
-        return not self.inflight and (self.state == 'END RELAYED' or
+        return not self.inflight and ((not self.live_sim and self.state == 'END RELAYED') or
             self.sequential and self.state in ('RECOVERY REQUIRED', 'UNCERTAIN', 'REVIEW REQUIRED'))
 
     @property
     def can_end(self):
         return (self.state == 'LOGON ACCEPTED' and self.online and not self.inflight
-                and not self.uncertain and not self.pending)
+                and not self.uncertain and not self.pending and not self.pending_request)
 
     @property
-    def locked(self): return self.state not in ('OFF','REJECTED','LOGON REJECTED','PEER CLOSED','LOCAL CLOSED')
+    def locked(self):
+        if self.live_sim and self.state == 'END RELAYED':
+            return False
+        return self.state not in ('OFF', 'REJECTED', 'LOGON REJECTED', 'PEER CLOSED', 'LOCAL CLOSED')
     @property
     def link_online(self):
         return self.link.mode == 'live' and bool(self.link.active) and self.link.status in ('LINK READY', 'CONNECTED')
@@ -111,11 +132,64 @@ class LiveATC(VirtualATC):
 
     @property
     def pending(self):
-        if not self.response_validation:
+        if not self.require_review:
             return super().pending
         return [m for m in self.dialogues.values() if m.status in VALIDATION_PENDING]
 
+    @property
+    def pending_request(self):
+        return any(msg.status in REQUEST_PENDING for msg in self.requests.values())
+
+    def _request_service_available(self):
+        if self.peer == 'KUSA':
+            return self.service_availability == 'AVAILABLE'
+        return self.service_availability != 'UNAVAILABLE'
+
+    @property
+    def request_ready(self):
+        return (self.live_sim and self.active and self.state == 'LOGON ACCEPTED' and self.online
+                and not self.uncertain and not self.inflight and self._request_service_available()
+                and not self.pending_request and self.next_min < MAX_MESSAGE_ID)
+
+    @property
+    def request_kinds(self):
+        return LIVE_REQUEST_KINDS
+
+    def prepare_request(self, kind, entry):
+        if self.request_ready and live_request_body(kind, entry):
+            self._request_draft = RequestDraft(self.session_id, kind, entry, live=True)
+            return self._request_draft
+        return None
+
+    def submit_request(self, draft):
+        if (not self.request_ready or draft is None or draft is not self._request_draft
+                or draft.session != self.session_id):
+            return False
+        min_id = self.next_min
+        message = None
+
+        def permitted():
+            return (self.active and self.state == 'LOGON ACCEPTED'
+                    and self._request_service_available() and message.status == 'QUEUED')
+
+        def complete(ok, packet):
+            if ok and message.status == 'QUEUED':
+                message.status = 'PENDING'
+            elif not ok and message.status in ('QUEUED', 'STALE'):
+                message.status = 'UNCERTAIN' if ok is False else 'NOT SENT'
+
+        if not self._send('Y', draft.body, None, complete, guard=permitted):
+            return False
+        self._request_draft = None
+        message = self.record('TX', draft.body, status='QUEUED', unread=False, response_required=False)
+        self.requests[min_id] = message
+        return True
+
     def invalidate_pending(self):
+        self._request_draft = None
+        for message in self.requests.values():
+            if message.status in REQUEST_PENDING or message.status == 'QUEUED':
+                message.status = 'STALE'
         for message in self.messages:
             if message.response_required and message.status in ACTIONABLE_STATES:
                 message.status = 'STALE'
@@ -133,19 +207,22 @@ class LiveATC(VirtualATC):
     def _send(self,ra,body,mrn,complete,*,guard=None):
         if not self.online or self.inflight or self.uncertain or self.link.active!=self.flight:
             self.error='CHECK LINK / SESSION'; return False
-        if self.next_min>63 or (self.next_min==63 and body!='LOGOFF'):
-            self.error='ID LIMIT - END TRIAL'; return False
+        limit = MAX_MESSAGE_ID if self.live_sim else 63
+        if self.next_min > limit or (self.next_min == limit and body != 'LOGOFF'):
+            self.error = 'ID LIMIT - END SESSION'
+            return False
         packet=Packet(self.next_min,mrn,ra,body)
         generation = self.connection_generation
+        epoch = self.link.connection_epoch
         peer, flight = self.peer, self.flight
 
         def permitted():
-            return (generation == self.connection_generation and peer == self.peer
+            return (epoch is self.link.connection_epoch and generation == self.connection_generation and peer == self.peer
                     and self.link.active == flight and self.online and (guard is None or guard()))
 
         def done(ok):
             self.inflight=False
-            if generation != self.connection_generation:
+            if epoch is not self.link.connection_epoch or generation != self.connection_generation:
                 complete(None if ok is None else False, packet)
                 self.link.wake()
                 return
@@ -169,7 +246,7 @@ class LiveATC(VirtualATC):
         # Legacy trials allow one session. Sequential profiles retain the launch-wide ID budget.
         if not self.can_start:
             self.error='RESTART WITH FRESH ID'; return False
-        previous_peer = self.peer
+        previous_peer, previous_flight = self.peer, self.flight
         if self.sequential:
             self.peer = station
         self.flight=flight
@@ -183,10 +260,13 @@ class LiveATC(VirtualATC):
             self.record('TX', p.body, status='RELAYED' if ok else 'NOT SENT' if ok is None else 'UNKNOWN',
                         unread=False, response_required=False)
         if not self._send('Y','REQUEST LOGON',None,complete):
-            self.peer = previous_peer
+            self.peer, self.flight = previous_peer, previous_flight
             return False
         if self.sequential:
-            self.reused_station = station in self.session_stations.values()
+            if self.live_sim and self.seen:
+                prior = self.prior_unreferenced.setdefault((previous_flight, previous_peer), set())
+                prior.update(packet for packet in self.seen.values() if packet.mrn is None)
+            self.reused_station = self.manual and station in self.session_stations.values()
             for message in self.messages:
                 message.unread = False
             self.archive.extend(self.messages)
@@ -195,6 +275,9 @@ class LiveATC(VirtualATC):
             if not self.response_validation:
                 self.refs.clear()
             self.dialogues.clear()
+            self.requests.clear()
+            self.request_answers.clear()
+            self.logon_reply_id = None
             self.service_availability = 'UNKNOWN'
             self.logon_id = None
             self.station = station
@@ -217,53 +300,110 @@ class LiveATC(VirtualATC):
             # The validation peer must correlate uplinks to the current logon.
             self.rejected += 1
             return False
+        request = self.requests.get(p.mrn)
+        if self.live_sim and (p.min < 1 or (p.mrn is not None and p.mrn != self.logon_id and request is None)):
+            self.rejected += 1
+            return False
         if self.manual and ((p.mrn is not None and p.mrn != self.logon_id)
                             or (self.reused_station and p.mrn is None)):
             # An unsolicited uplink has no session discriminator on the wire.
+            self.rejected += 1
+            return False
+        if self.live_sim and p.mrn is None and p in self.prior_unreferenced.get((owner, peer), ()):
             self.rejected += 1
             return False
         if p.min in self.seen:
             if self.seen[p.min]==p: self.duplicates+=1; return True
             self.rejected += 1
             message = self.dialogues.get(p.min)
+            if self.live_sim:
+                earlier_ref = self.seen[p.min].mrn
+                conflicting_ref = earlier_ref if earlier_ref in self.requests else p.mrn
+                if conflicting_ref in self.requests:
+                    return self._request_conflict(conflicting_ref, p)
+                if p.min == self.logon_reply_id:
+                    self.connection_reset()
             if message and message.status in ACTIONABLE_STATES:
                 message.status = 'CONFLICT'
                 self.link.wake()
             return False
         body=p.body.strip().upper()
+        text = ' '.join(body.replace('@_@', ' ').replace('@', ' ').split())
+        kusa = self.live_sim and peer == 'KUSA'
+        notice = text.rstrip('.')
         if self.state=='LOGON RELAYED':
-            if p.mrn!=self.logon_id or p.ra not in ('N','NE') or body not in ('LOGON ACCEPTED','LOGON REJECTED'):
+            session_text = (LOGON_DENIALS if self.live_sim else {'LOGON REJECTED'}) | {'LOGON ACCEPTED'}
+            if kusa:
+                session_text |= {KUSA_OUTSIDE_COVERAGE}
+            if p.mrn != self.logon_id or p.ra not in ('N', 'NE') or notice not in session_text:
                 if self.kusa_trial: self._diagnostic(raw)
                 return False
-            self.active=body=='LOGON ACCEPTED'
+            self.active = notice == 'LOGON ACCEPTED'
+            self.logon_reply_id = p.min
             self.state = 'LOGON ACCEPTED' if self.active else 'LOGON REJECTED' if self.sequential else 'REJECTED'
             self.record('RX',p.body,status='INFO',response_required=False)
         else:
             informational = p.ra in ('N', 'NE')
             management = informational or not self.response_validation
-            if management and (body.startswith(('HANDOVER', 'NEXT DATA AUTHORITY'))
-                               or body in ('LOGOFF', 'LOG OFF', 'END SERVICE')):
-                self.record('RX',p.body.replace('@','\n'),status='INFO',response_required=False)
-                self.state='REVIEW REQUIRED'; self.active=False; self.error='CHECK PEER / END TRIAL'
+            if management and (text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY'))
+                               or notice in ('LOGOFF', 'LOG OFF', 'END SERVICE')
+                               or (kusa and informational and notice == KUSA_OUTSIDE_COVERAGE)):
+                self.record('RX',self._display_text(p),status='INFO',response_required=False)
+                self.state='REVIEW REQUIRED'; self.active=False; self.error='CHECK ATC / SESSION'
                 self.service_availability = 'UNKNOWN'
                 self.invalidate_pending()
             elif management and body.startswith(('LOGON ACCEPTED', 'LOGON REJECTED', 'REQUEST LOGON')):
                 return False
             else:
-                # The display already treats @ as a line break in CPDLC text.
-                if informational and ' '.join(body.replace('@', ' ').split()) in UNAVAILABLE_NOTICES:
+                unavailable = informational and (notice in UNAVAILABLE_NOTICES
+                                                     or (kusa and notice in KUSA_UNAVAILABLE))
+                available = self.live_sim and informational and (notice == 'CPDLC NOW IN USE'
+                                                                  or (kusa and notice in KUSA_AVAILABLE))
+                denial = informational and (notice in ('UNABLE', PROXY_VOICE_DENIAL)
+                                            or (kusa and notice in KUSA_FINAL_DENIALS))
+                reply_required = bool(RESPONSES.get(p.ra))
+                if request is not None:
+                    if p.mrn in self.request_answers and (reply_required or denial):
+                        return self._request_conflict(p.mrn, p)
+                    if request.status not in REQUEST_PENDING and not (available or unavailable):
+                        return False
+
+                supported = (reply_required and (p.mrn is None or self.sequential) and not self.kusa_trial
+                             and self.service_availability != 'UNAVAILABLE')
+                if available or supported:
+                    self.service_availability = 'AVAILABLE'
+                final_answer = request is not None and request.status in REQUEST_PENDING and (supported or denial)
+                if final_answer:
+                    request.status = 'REPLY OPEN' if supported else 'UNABLE'
+                elif request and request.status != 'REPLY OPEN' and informational and notice == 'STANDBY':
+                    request.status = 'STANDBY'
+                if unavailable:
                     self.service_availability = 'UNAVAILABLE'
                     self.invalidate_pending()
-                supported = (bool(RESPONSES.get(p.ra)) and (p.mrn is None or self.sequential) and not self.kusa_trial
-                             and self.service_availability != 'UNAVAILABLE')
-                if supported:
-                    self.service_availability = 'AVAILABLE'
                 status = ('READ ONLY' if self.manual else 'OPEN') if supported else ('INFO' if informational else 'UNSUPPORTED')
-                m=self.record('RX',p.body.replace('@','\n'),status=status,response_required=supported and not self.manual)
-                self.refs[m.ident]=p
+                m = self.record('RX', self._display_text(p), status=status, response_required=supported and not self.manual)
+                self.refs[m.ident] = p
+                if final_answer:
+                    self.request_answers[p.mrn] = m
                 if supported and not self.manual:
                     self.dialogues[p.min] = m
         self.seen[p.min]=p; self.link.wake(); return True
+
+    def _request_conflict(self, reference, packet):
+        self.requests[reference].status = 'CONFLICT'
+        original = self.request_answers.get(reference)
+        if original and original.status != 'RELAYED':
+            original.status = 'CONFLICT'
+        message = self.record('RX', self._display_text(packet), status='CONFLICT', response_required=False)
+        self.refs[message.ident] = packet
+        self.connection_reset()
+        self.error = 'CONFLICT - CHECK ATC'
+        self.link.wake()
+        return True
+
+    @staticmethod
+    def _display_text(packet):
+        return packet.body.replace('@_@', '\n').replace('@', '\n')
 
     def _diagnostic(self,raw):
         body=str(raw)[:16000]
@@ -273,13 +413,13 @@ class LiveATC(VirtualATC):
 
     def mark_read(self, msg):
         super().mark_read(msg)
-        if self.response_validation and msg.session == self.session_id and not msg.unread and msg.status == 'OPEN':
+        if self.require_review and msg.session == self.session_id and not msg.unread and msg.status == 'OPEN':
             msg.status = 'REVIEWED'
 
     def response_choices(self, msg):
         if self.kusa_trial or self.manual or not msg or msg.session != self.session_id:
             return ()
-        if self.response_validation and msg.status not in VALIDATION_PENDING:
+        if self.require_review and msg.status not in VALIDATION_PENDING:
             return ()
         packet = self.refs.get(msg.ident)
         if not packet:
@@ -291,7 +431,7 @@ class LiveATC(VirtualATC):
         return (self.responses_enabled and msg is not None and msg.session == self.session_id
                 and msg.direction == 'RX' and msg.response_required
                 and any(m is msg for m in self.messages)
-                and msg.status in (('REVIEWED', 'STANDBY') if self.response_validation else ('OPEN', 'STANDBY')))
+                and msg.status in (('REVIEWED', 'STANDBY') if self.require_review else ('OPEN', 'STANDBY')))
 
     def respond(self, msg, response):
         if not self.can_respond_to(msg) or msg.unread or response not in self.response_choices(msg):
@@ -300,11 +440,13 @@ class LiveATC(VirtualATC):
 
         wire_text = response_wire_text(response)
         original_status = msg.status
-        queued_status = 'QUEUED' if self.response_validation else 'SENDING'
+        packet = self.refs[msg.ident]
+        request = self.requests.get(packet.mrn)
+        queued_status = 'QUEUED' if self.require_review else 'SENDING'
         outgoing = None
 
         def complete(ok, packet):
-            status = 'RELAYED' if ok else 'NOT SENT' if ok is None else 'UNCERTAIN' if self.response_validation else 'UNKNOWN'
+            status = 'RELAYED' if ok else 'NOT SENT' if ok is None else 'UNCERTAIN' if self.require_review else 'UNKNOWN'
             if msg.status == queued_status:
                 session_available = self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
                 if ok is None:
@@ -313,7 +455,9 @@ class LiveATC(VirtualATC):
                     msg.status = 'STANDBY' if session_available else 'STALE'
                 else:
                     msg.status = status
-            if self.response_validation:
+            if ok and request and request.status == 'REPLY OPEN' and response != 'STANDBY':
+                request.status = 'ANSWERED'
+            if self.require_review:
                 outgoing.status = status
                 self.refs[outgoing.ident] = packet
             else:
@@ -322,12 +466,13 @@ class LiveATC(VirtualATC):
 
         def still_queued():
             return (self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
-                    and msg.session == self.session_id and msg.status == queued_status)
+                    and msg.session == self.session_id and msg.status == queued_status
+                    and (request is None or request.status == 'REPLY OPEN'))
 
-        if not self._send(NO_RESPONSE, wire_text, self.refs[msg.ident].min, complete, guard=still_queued):
+        if not self._send(NO_RESPONSE, wire_text, packet.min, complete, guard=still_queued):
             return False
         msg.status = queued_status
-        if self.response_validation:
+        if self.require_review:
             outgoing = self.record('TX', f'{wire_text} / MSG {msg.ident}', status='QUEUED',
                                    unread=False, response_required=False)
         return True
@@ -345,7 +490,7 @@ class LiveATC(VirtualATC):
                 self.active = False
                 self.service_availability = 'UNKNOWN'
                 self.state = 'END RELAYED'
-                self.error = 'CHECK REMOTE PEER'
+                self.error = '' if self.live_sim else 'CHECK REMOTE PEER'
         if not self._send(NO_RESPONSE, 'LOGOFF', None, complete): return False
         self.state='END SENDING'; return True
 
@@ -353,8 +498,10 @@ class LiveATC(VirtualATC):
         """Record the operator's independent confirmation of remote closure."""
         if not self.can_confirm_closure:
             return False
+        if self.live_sim:
+            self.invalidate_pending()
         super().disconnect()
-        if self.response_validation:
+        if self.require_review:
             for msg in self.dialogues.values():
                 if msg.status in ('RELAYED', 'REVIEWED'):
                     msg.status = 'CLOSED'

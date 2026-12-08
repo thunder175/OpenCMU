@@ -6,6 +6,7 @@ import unittest
 
 from opencmu.core.session import Session
 from opencmu.pages.config import INDEX, TITLES
+from opencmu.pages.diagnostics import DETAILS
 from opencmu.services.airline_portable import decode_profile
 from tools.airline_profile import transfer
 from tools.build_page_atlas import no_exchange, text_rows
@@ -54,6 +55,50 @@ class ConfigTests(unittest.TestCase):
         self.keys(3, 1)
         self.assertIn('AIRCRAFT EDIT UNAVAIL', self.text())
         self.assertFalse(self.config.exists())
+
+    def test_diagnostics_defaults_off_and_persists_without_exposing_settings(self):
+        original = {'mode': 'demo', 'display': {'private': 'DO-NOT-SHOW'},
+                    'simbrief': {'username': 'DO-NOT-SHOW'}}
+        self.config.write_text(json.dumps(original))
+        self.keys(5, 11)
+        self.assertEqual(self.c.screen, 'CONFIG DIAGNOSTICS')
+        self.assertIn('<OFF', self.text())
+        self.assertIn('ATIS RESULTS>', self.text())
+        self.assertNotIn('DETAILS>', self.text())
+        self.session.link.active = 'FIXTURE'  # A display preference can change during a session.
+        self.keys(1)
+        self.assertIn('<ON', self.text())
+        saved = json.loads(self.config.read_text())
+        self.assertEqual(saved, {**original, 'display': {**original['display'], 'diagnostic_mode': True}})
+        self.keys(11)
+        self.assertEqual(self.c.screen, DETAILS)
+        self.assertIn('OFFLINE FIXTURE', self.text())
+        self.session.link.poll_failures = 4
+        self.session.link.next_poll = 99
+        self.assertIn('360-600 SEC', self.text())
+        self.session.link.error = 'UNRECOGNIZED DO-NOT-SHOW'
+        self.keys(29)
+        self.assertIn('CURRENT LINK ERROR', self.text())
+        self.assertIn('LINK ERROR', self.text())
+        self.assertNotIn('DO-NOT-SHOW', self.text())
+        self.keys(29)
+        self.assertIn('SOFTWARE CDU', self.text())
+        self.assertNotIn('DO-NOT-SHOW', self.text())
+        reopened = self.compose()
+        self.session, self.c = reopened, reopened.cdu
+        self.keys(5)
+        self.assertIn('<ON', self.text())
+        self.keys(1)
+        self.assertIn('<OFF', self.text())
+        self.assertFalse(self.compose().cdu.config.diagnostic_mode)
+
+    def test_diagnostic_preference_leaves_invalid_config_intact(self):
+        invalid = b'{"display": "invalid"}'
+        self.config.write_bytes(invalid)
+        self.keys(5, 1)
+        self.assertIn('CHECK DISPLAY CONFIG', self.text())
+        self.assertIn('<OFF', self.text())
+        self.assertEqual(self.config.read_bytes(), invalid)
 
     def test_stage_save_restart_and_optional_parser(self):
         self.keys(10, 2, 11)

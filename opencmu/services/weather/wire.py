@@ -1,6 +1,7 @@
 """Hoppie weather reply framing. The general ACARS parser remains separate."""
 import re
 
+from ..hoppie import AUTH_REJECTION
 from .diagnostics import wire_shape
 from .models import MAX_TEXT
 
@@ -9,7 +10,6 @@ INFO_PREFIX = r'(?:(?:SERVER\s+)?(?:INFO|INFOREQ)|ACARS\s+INFO)'
 INFO_WRAPPER = re.compile(r'^' + INFO_PREFIX + r'\s*\{', re.I)
 NO_DATA = re.compile(r'(?:THIS ATIS IS NOT AVAILABLE|NO (?:VATSIM )?ATIS'
                      r'(?: (?:AVAILABLE|FOUND|INFORMATION FOUND))?)(?: FOR (?P<airport>[A-Z]{4}))?[.!]?')
-AUTH = re.compile(r'\b(?:invalid logon|authentication failed|not authorized)\b', re.I)
 
 
 class WeatherEnvelope(list):
@@ -32,7 +32,7 @@ def decode_reply(raw, command, selector, groups, error_type, *, secret=""):
     text = raw.lstrip().lstrip('\ufeff').lstrip()
     status = re.match(r'^(ok|error)(?=\s|\{|$)', text, re.I)
     if not status:
-        if AUTH.fullmatch(text.strip().rstrip('.!')):
+        if AUTH_REJECTION.fullmatch(text.strip().rstrip('.!')):
             reject('WEATHER AUTH FAILED')
         reject(malformed)
     body = text[status.end():].lstrip()
@@ -66,7 +66,7 @@ def decode_reply(raw, command, selector, groups, error_type, *, secret=""):
             return []
         return [value]
 
-    if status[1].lower() == 'error' and AUTH.search(body):
+    if status[1].lower() == 'error' and AUTH_REJECTION.search(body):
         reject('WEATHER AUTH FAILED')
     payloads = fields(body)
     if not payloads:

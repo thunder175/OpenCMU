@@ -5,7 +5,7 @@ from ..display.renderer import Frame
 from ..services.virtual_atc import VirtualATC
 from ..services.atc_interface import ATCService
 from ..services.cpdlc_codec import response_wire_text
-from ..services.structured_atc import RequestReply, normalize_request
+from ..services.structured_atc import RequestReply, live_request_body, normalize_request
 
 REQUEST_KEYS = {1: 'ALTITUDE', 2: 'SPEED', 4: 'ROUTE', 7: 'VOICE'}
 REQUEST_FIELDS = {'ALTITUDE': 'ALTITUDE / FL', 'SPEED': 'SPEED / MACH', 'ROUTE': 'ROUTE'}
@@ -22,6 +22,7 @@ class ATCPages:
         self.response = ''
         self.response_confirmation = None
         self.response_rendered = False
+        self.confirmation_rendered = False
         self.draft = ''
         self.reviewed = False
         self.visited = set()
@@ -46,10 +47,11 @@ class ATCPages:
         self.screen=screen; self.page=0; self.response=''; self.snapshot=[]
         self.response_confirmation = None
         self.response_rendered = False
+        self.confirmation_rendered = False
 
     def open(self, msg):
         self.selected=msg; self.go('UPLINK'); self.visited=set(); self.reviewed=False
-        if not getattr(self.service, 'response_validation', False):
+        if not getattr(self.service, 'require_review', False):
             self.review_page()
 
     def review_page(self):
@@ -86,19 +88,20 @@ class ATCPages:
         s=self.screen; svc=self.service
         lab=getattr(svc,'protocol_lab',False)
         external=getattr(svc,'external_trial',False)
+        live_sim = getattr(svc, 'live_sim', False)
         if code in (28,29):
             count=max(1,(len(self.log_items())+4)//5) if s=='LOG' else len(self.body_pages()) if s=='UPLINK' else 1
             self.page=max(0,min(count-1,self.page+(1 if code==29 else -1)))
             if s == 'LOG':
                 self.snapshot = []
-            if s == 'UPLINK' and not getattr(svc, 'response_validation', False):
+            if s == 'UPLINK' and not getattr(svc, 'require_review', False):
                 self.review_page()
             return
         if not 1<=code<=12: return
         if s=='LOGON':
             if external:
                 if code == 1 and svc.manual_station and svc.can_start:
-                    self.station = c.transfer(self.station, svc.valid_station, 4 if svc.manual else 8)
+                    self.station = c.transfer(self.station, svc.valid_station, 4 if svc.manual or live_sim else 8)
                 elif code==7 and svc.can_end:
                     self.go('END VERIFY')
                 elif code==7 and not svc.locked:
@@ -106,10 +109,10 @@ class ATCPages:
                     elif svc.sequential and svc.can_start and svc.link_online:
                         self.logon_confirmation = (self.station, c.fields['flight'], svc.connection_generation)
                         self.go('VERIFY LOGON')
-                    elif svc.connect(self.station,c.fields['flight']): self.selected=None; c.notice='LOGON QUEUED'
+                    elif svc.connect(self.station,c.fields['flight']): self.selected=None
                     else: c.notice=svc.error
                 elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
-                elif code==10 and svc.locked and not svc.inflight: self.go('TRIAL RESET')
+                elif code==10 and svc.locked and not svc.inflight: self.go('SESSION RESET')
                 elif code==6: self.go('INDEX')
                 elif code==12 and svc.unread:
                     self.log_scope='CURRENT'; self.go('LOG')
@@ -153,7 +156,7 @@ class ATCPages:
         elif s == 'REQUEST':
             if code == 6:
                 self.go('INDEX')
-            elif code in REQUEST_KEYS and svc.request_ready:
+            elif code in REQUEST_KEYS and svc.request_ready and (not live_sim or REQUEST_KEYS[code] in svc.request_kinds):
                 self.request_kind = REQUEST_KEYS[code]
                 self.request_session = svc.session_id
                 self.go('REQUEST ENTRY')
@@ -184,6 +187,9 @@ class ATCPages:
                 c.scratch = ''
                 self.go('REQUEST')
             elif code == 11 and not c.scratch:
+                if live_sim and (not self.confirmation_rendered or c.fields['flight'] != svc.flight):
+                    c.notice = 'REVIEW REQUEST / FLIGHT ID'
+                    return
                 if svc.submit_request(self.request_draft):
                     self.clear_request()
                     self.log_scope = 'CURRENT'
@@ -194,6 +200,8 @@ class ATCPages:
                     c.notice = 'REQUEST NOT SENT'
         elif s == 'VERIFY LOGON' and external and svc.sequential:
             if code in (6, 11):
+                if code == 11 and live_sim and not self.confirmation_rendered:
+                    return
                 draft = self.logon_confirmation
                 self.logon_confirmation = None
                 self.go('LOGON')
@@ -202,15 +210,14 @@ class ATCPages:
                         c.notice = 'REVIEW LOGON AGAIN'
                     elif svc.connect(draft[0], draft[1]):
                         self.selected = None
-                        c.notice = 'LOGON QUEUED'
                     else:
                         c.notice = svc.error
-        elif s=='TRIAL RESET' and external:
+        elif s=='SESSION RESET' and external:
             if code==6: self.go('LOGON')
-            elif code==11 and svc.reset(): self.go('LOGON'); c.notice=svc.error
+            elif code==11 and (not live_sim or self.confirmation_rendered) and svc.reset(): self.go('LOGON')
         elif s=='PEER CLOSE VERIFY' and external:
             if code==6: self.go('LOGON')
-            elif code==11 and svc.confirm_peer_closed(): self.go('LOGON')
+            elif code==11 and (not live_sim or self.confirmation_rendered) and svc.confirm_peer_closed(): self.go('LOGON')
         elif s=='LAB RESET' and lab:
             if code==6: self.go('LOGON')
             elif code==11: svc.reset(); self.go('LOGON'); c.notice='LOCAL LAB RESET'
@@ -254,7 +261,11 @@ class ATCPages:
                     self.go('UPLINK'); self.page=len(self.body_pages())-1
                     c.notice='RESPONSE NOT AVAILABLE'
                     return
-                if svc.respond(self.selected,self.response): self.go('UPLINK'); self.page=len(self.body_pages())-1; c.notice='SEND QUEUED' if external else 'LAB SEND ACCEPTED' if lab else 'LOCAL RESPONSE SAVED'
+                if svc.respond(self.selected, self.response):
+                    self.go('UPLINK')
+                    self.page = len(self.body_pages()) - 1
+                    if not external:
+                        c.notice = 'LAB SEND ACCEPTED' if lab else 'LOCAL RESPONSE SAVED'
                 else: c.notice=getattr(svc,'error','') or 'RESPONSE NOT AVAILABLE'
         elif s=='FREE TEXT':
             if code==1: self.draft=c.transfer(self.draft)
@@ -268,8 +279,14 @@ class ATCPages:
         elif s=='END VERIFY':
             if code==6: self.go('LOGON')
             elif code==11:
+                if live_sim and (not self.confirmation_rendered or c.fields['flight'] != svc.flight):
+                    return
                 if svc.disconnect() is False: c.notice=svc.error
-                else: self.draft=''; self.go('LOGON'); c.notice=svc.state if (lab or external) else 'LOCAL SESSION ENDED'
+                else:
+                    self.draft = ''
+                    self.go('LOGON')
+                    if not external:
+                        c.notice = svc.state if lab else 'LOCAL SESSION ENDED'
 
     def response_keys(self):
         svc=self.service; m=self.selected
@@ -285,6 +302,8 @@ class ATCPages:
         return {4:'STANDBY',5:'WILCO',11:'UNABLE'}
 
     def valid_request_entry(self, value):
+        if getattr(self.service, 'live_sim', False):
+            return live_request_body(self.request_kind, value) is not None
         return normalize_request(self.request_kind, value) is not None
 
     def response_context(self):
@@ -313,19 +332,19 @@ class ATCPages:
         lab=getattr(svc,'protocol_lab',False)
         external=getattr(svc,'external_trial',False)
         validation = getattr(svc, 'response_validation', False)
-        mode_label = ('RESPONSE VALIDATION' if validation else
-                      'KUSA LOGON PROBE' if getattr(svc, 'kusa_trial', False) else
-                      'CPDLC REVIEW ONLY' if external and svc.manual else
-                      'LIVE SIM TRIAL' if external else 'OFFLINE PROTOCOL LAB' if lab else
-                      'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
-        f.center(11, mode_label, 1)
+        live_sim = getattr(svc, 'live_sim', False)
+        if not live_sim:
+            mode_label = ('OFFLINE FIXTURE' if external else 'OFFLINE PROTOCOL LAB' if lab else
+                          'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
+            f.center(11, mode_label, 1)
         if s=='LOGON' and external:
-            f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if svc.manual else ' LOGON TO' if svc.kusa_trial else ' TEST PEER','SESSION ',1)
-            f.pair(2,self.station or ('[    ]' if svc.manual else '[        ]'),'END>' if svc.can_end else 'START>' if self.station and svc.can_start and svc.online else '')
+            f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if svc.manual or live_sim else ' LOGON TO' if svc.kusa_trial else ' TEST PEER','SESSION ',1)
+            f.pair(2,self.station or ('[    ]' if svc.manual or live_sim else '[        ]'),'END>' if svc.can_end else 'START>' if self.station and svc.can_start and svc.online else '')
             f.put(3,' FLT NO',size=1)
-            f.pair(4,(c.fields['flight'] if svc.manual and svc.can_start else svc.flight or c.fields['flight']) or '[      ]','PEER CLOSED>' if svc.can_confirm_closure else '')
+            f.pair(4,(c.fields['flight'] if (svc.manual or live_sim) and svc.can_start else svc.flight or c.fields['flight']) or '[      ]','PEER CLOSED>' if svc.can_confirm_closure else '')
             f.pair(5,'','ACT CTR',size=1)
-            f.pair(6,'',svc.station if svc.active else '----')
+            active_center = svc.station if svc.active and svc.station != 'KUSA' else '----'
+            f.pair(6, '', active_center)
             f.put(7,' SERVICE',size=1)
             f.pair(8,svc.service_availability,'RESET>' if svc.locked and not svc.inflight else '')
             f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
@@ -336,11 +355,14 @@ class ATCPages:
             f.pair(2, 'ATS UNIT', station)
             f.pair(4, 'FLIGHT', flight or '[      ]')
             if svc.can_start and svc.link_online and generation == svc.connection_generation:
+                self.confirmation_rendered = True
                 f.pair(10, '', 'CONFIRM>')
             f.pair(12, '<CANCEL')
-        elif s=='TRIAL RESET':
-            f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK REMOTE PEER FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
+        elif s=='SESSION RESET':
+            self.confirmation_rendered = True
+            f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK ATC FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
         elif s=='PEER CLOSE VERIFY':
+            self.confirmation_rendered = True
             f.heading('CONFIRM PEER CLOSED'); f.center(4,'VERIFY AT REMOTE PEER',1)
             f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
         elif s=='LOGON' and lab:
@@ -375,9 +397,9 @@ class ATCPages:
         elif s == 'REQUEST':
             f.heading('ATC REQUEST')
             if svc.request_ready:
-                f.pair(2, '<ALTITUDE', 'VOICE CONTACT>')
+                f.pair(2, '<ALTITUDE', '' if live_sim else 'VOICE CONTACT>')
                 f.pair(4, '<SPEED')
-                f.pair(8, '<ROUTE')
+                f.pair(8, '<DIRECT TO' if live_sim else '<ROUTE')
             else:
                 f.center(6, 'REQUESTS UNAVAILABLE', 1)
             f.pair(12, '<ATC INDEX')
@@ -387,7 +409,10 @@ class ATCPages:
             if voice:
                 f.pair(2, 'SIM STATION', svc.station)
             else:
-                f.put(1, REQUEST_FIELDS[self.request_kind], size=1)
+                field = REQUEST_FIELDS[self.request_kind]
+                if live_sim:
+                    field = {'ALTITUDE': 'FLIGHT LEVEL', 'ROUTE': 'DIRECT TO FIX'}.get(self.request_kind, field)
+                f.put(1, field, size=1)
                 f.put(2, self.request_entry or '[                      ]')
             if (svc.request_ready and self.request_session == svc.session_id
                     and (voice or self.request_entry) and not c.scratch):
@@ -397,8 +422,12 @@ class ATCPages:
             f.heading('VERIFY ATC REQUEST')
             for row, line in enumerate(textwrap.wrap(self.request_draft.body, 24), 2):
                 f.put(row, line)
-            f.pair(4, 'SIM STATION', svc.station)
-            if svc.request_ready and self.request_session == svc.session_id and not c.scratch:
+            f.pair(4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
+            if live_sim:
+                f.pair(6, 'FLIGHT', svc.flight)
+            if (svc.request_ready and self.request_session == svc.session_id and not c.scratch
+                    and (not live_sim or c.fields['flight'] == svc.flight)):
+                self.confirmation_rendered = True
                 f.pair(10, '', 'SEND>')
             f.pair(12, '<CANCEL')
         elif s=='TEST SCENARIOS':
@@ -425,7 +454,7 @@ class ATCPages:
             f.pair(12,'<ATC INDEX')
         elif s=='UPLINK':
             m=self.selected; pages=self.body_pages(); self.page=min(self.page,len(pages)-1)
-            if validation:
+            if getattr(svc, 'require_review', False):
                 self.review_page()
             self.title(f,f'{m.utc} ATC '+('UPLINK' if m.direction=='RX' else 'DOWNLINK'),f'{self.page+1}/{len(pages)}')
             label = f' SIM REQ {m.request_ref}' if m.request_ref else (
@@ -445,7 +474,9 @@ class ATCPages:
             f.pair(12,'','LOG>')
         elif s=='VERIFY RESPONSE':
             f.heading('VERIFY RESPONSE'); f.put(2, response_wire_text(self.response) if external or lab else self.response); f.put(4,f'MSG {self.selected.ident}')
-            if validation:
+            if live_sim:
+                f.pair(6, 'ATS UNIT', svc.station)
+            elif validation:
                 packet = svc.refs[self.selected.ident]
                 f.pair(6, 'PEER', svc.peer)
                 f.pair(8, 'UPLINK MIN', str(packet.min))
@@ -462,16 +493,21 @@ class ATCPages:
         elif s=='VERIFY TEXT':
             f.heading('VERIFY TEST REQUEST'); f.put(2,self.draft); f.pair(10,'','SEND>'); f.pair(12,'<CANCEL')
         elif s=='END VERIFY':
-            f.heading('END SIM SESSION' if external else 'END LOCAL SESSION')
+            f.heading('END ATC SESSION' if external else 'END LOCAL SESSION')
             if external and not svc.can_end:
                 f.center(4, 'END NOT AVAILABLE')
             else:
-                f.center(4, 'SEND LOGOFF TO PEER?' if external else 'END THIS TEST SESSION?')
+                f.center(4, 'SEND ATC LOGOFF?' if external else 'END THIS TEST SESSION?')
+                if live_sim:
+                    f.pair(6, 'ATS UNIT', svc.station)
+                    f.pair(8, 'FLIGHT', svc.flight)
+                self.confirmation_rendered = True
                 f.pair(10, '', 'CONFIRM>')
             f.pair(12, '<CANCEL')
         else:
             f.heading('ATC '+s)
         notice = c.notice or (svc.error if external and not c.scratch else '')
-        warning = notice and notice not in ('LOGON QUEUED', 'SEND QUEUED', 'END SENDING')
-        f.put(13, notice or c.scratch, color='a' if external and warning else 'g')
+        if notice == 'LINK BUSY' and not c.link.busy:
+            notice = ''
+        f.put(13, notice or c.scratch, color='a' if external and notice else 'g')
         return f.encode()

@@ -15,16 +15,17 @@ from ..pages.catalog import MENUS, TITLES
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
+from ..pages.diagnostics import link_notice, offline_link
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
 from ..pages.weather import ATIS_STATIONS, AtisPage
 from ..services.weather.models import bulletin_product
 
 class CDU:
-    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None):
+    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None):
         self.flight_pages = flight_pages
         self.airline = airline
-        self.config = ConfigPages(config_root)
+        self.config = ConfigPages(config_root, hardware_status)
         self.atis = AtisPage()
         self.loadsheet_review = None
         self.pac_pages = LoadsheetPages()
@@ -348,13 +349,16 @@ class CDU:
         if self.screen in CONFIG_SCREENS:
             return self.config.render(self).encode()
         frame=Frame()
-        grid=frame.grid
         put,pair,center,heading=frame.put,frame.pair,frame.center,frame.heading
         def val(name,width): return self.fields[name] or '-'*width
         def label(row,left='',right=''): pair(row,left,right,1)
         def footer(left='<RETURN',right=''):
             # UTC shown on render only; no invented VHF frequency.
-            center(11,datetime.now(timezone.utc).strftime('%H:%MZ'),1)
+            utc = datetime.now(timezone.utc).strftime('%H:%MZ')
+            if offline_link(self.link):
+                pair(11, 'OFFLINE FIXTURE', utc, 1)
+            else:
+                center(11, utc, 1)
             pair(12,left,right)
         s=self.screen
         heading(TITLES.get(s,'ACARS '+s))
@@ -431,7 +435,6 @@ class CDU:
             label(1,' CALLSIGN'); pair(2,val('flight',8))
             label(3,' LINK STATE'); pair(4,self.link.status)
             label(5,' ROUTE'); pair(6,val('origin',4)+'-'+val('destination',4))
-            label(7,' NETWORK MODE'); pair(8,getattr(self.link, 'display_mode', self.link.mode.upper()))
             pair(10,'','DISCONNECT*' if self.link.active else 'CONNECT*')
         elif s == 'ATIS':
             self.atis.render(self, frame)
@@ -489,11 +492,11 @@ class CDU:
         elif s=='FLIGHT LOG':
             label(1,' FLT NO'); pair(2,val('flight',8))
             for i,k in enumerate(('OUT','OFF','ON','IN'),2): label(2*i-1,k+' TIME',k+' FUEL'); pair(2*i,'--:--Z','--.-')
-            grid[11]=[[] for _ in range(COLS)]; center(11,'TELEMETRY NOT CONNECTED',1)
         else:
             center(6,'NOT IMPLEMENTED',1); center(8,'SIMULATION ONLY',1)
         # Transient alerts belong in the scratchpad. Preserve entry underneath.
-        notice, color = self.notice or self.link.error, 'a'
+        notice = self.notice if self.notice != 'LINK BUSY' or self.link.busy else ''
+        notice, color = notice or link_notice(self.link.error), 'a'
         if s == 'ATIS' and not notice:
             weather_notice = self.atis.notification(self)
             if weather_notice:

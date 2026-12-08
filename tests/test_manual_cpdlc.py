@@ -37,7 +37,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
 
         self.link = Link(lambda: None, root=root, exchange=exchange, credential='FAKE')
         self.link.active, self.link.status = 'TEST1', 'CONNECTED'
-        self.atc = LiveATC.from_config(self.link)
+        self.atc = LiveATC(self.link, manual=True)
         self.session = Session(lambda: None, link=self.link, atc_service=self.atc)
         self.cdu = self.session.cdu
         self.cdu.fields['flight'] = 'TEST1'

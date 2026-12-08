@@ -26,11 +26,20 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.7f | Accept general ATIS for either preference and move provider outcomes into diagnostics |
 | v0.8.7g | Final weather and message review cleanup. SoftCDU accepted by the operator |
 | v0.8.8 | CPDLC interoperability and independent acceptance for simulated 757/767 communications |
-| v0.8.8a | Supported simulated pilot-initiated CPDLC requests, subject to peer and network validation |
-| v0.8.9 | Aircraft-independent presentation architecture |
+| v0.8.8a | Unified Live Simulation, supported pilot-initiated CPDLC requests and Hoppie polling reliability. Independent peer and network acceptance pending |
+| v0.8.9 | Aircraft-independent presentation architecture and Boeing 767 FCOM presentation review |
 | v0.9.0 | Read-only aircraft telemetry |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 
-FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. The request controls remain offline pending external interoperability. [Acceptance procedures](docs/INSTALL.md#v088-independent-cpdlc-acceptance)
+FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. Live Simulation request controls are covered by offline fixtures. Independent external and physical verification are pending. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
 
 Keep the offline regression profiles. Automatic handoffs, aircraft actions and additional hardware sit outside the current release scope. OpenCMU is for flight simulation only.
+
+
+## Boeing 767 presentation review
+
+Defer the following supplementary references from Boeing 767 FCOM Revision 9, sections 5.40, 5.45, 5.50 and 11.34, to the existing aircraft-independent presentation work in v0.8.9.
+
+- Review ATC dialogue status terminology, acceptance and rejection prompts, and ATC LOG message summaries.
+- Review distinct ACARS, ATC and FMC COMM interfaces, configuration-specific datalink availability, and dedicated communications terminals.
+- Review separate communications alert categories and how they map to the shared display and physical indications.

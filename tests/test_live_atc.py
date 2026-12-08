@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from threading import Event
-from opencmu.services.hoppie import Link, ProtocolError
+from unittest.mock import patch
+from opencmu.services.hoppie import Link, ProtocolError, parse_response
 from opencmu.services.live_atc import LiveATC
 from opencmu.services.cpdlc_codec import decode
 from opencmu.core.session import Session
@@ -105,7 +106,7 @@ class LiveTrialTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page.screen, 'VERIFY RESPONSE')
         old_message = page.selected
 
-        self.failures['poll'] = ProtocolError('SERVER REJECTED')
+        self.failures['poll'] = ProtocolError('HOPPIE AUTH FAILED')
         self.assertEqual(self.link.submit('poll'), '')
         await self.transmit()
         self.assertEqual(self.link.active, '')
@@ -205,6 +206,40 @@ class LiveTrialTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.svc.messages[-1].status, 'NOT SENT')
         self.assertFalse(self.svc.respond(message, 'WILCO'))
         self.assertEqual(len(self.calls), 1)
+
+    async def test_poll_backoff_caps_and_resets_after_success(self):
+        self.failures['poll'] = TimeoutError()
+        with patch('opencmu.services.hoppie.random.uniform', side_effect=lambda low, high: low) as delay:
+            for expected in ((45, 75), (90, 150), (180, 300), (360, 600), (360, 600)):
+                self.assertEqual(self.link.submit('poll'), '')
+                await self.transmit()
+                self.assertEqual(delay.call_args.args, expected)
+                self.assertEqual(self.link.status, 'LINK DEGRADED')
+                self.assertEqual(self.link.active, 'TEST1')
+            del self.failures['poll']
+            self.assertEqual(self.link.submit('poll'), '')
+            await self.transmit()
+            self.assertEqual(delay.call_args.args, (45, 75))
+            self.assertEqual(self.link.status, 'CONNECTED')
+            self.failures['poll'] = ProtocolError('SERVER REJECTED')
+            self.assertEqual(self.link.submit('poll'), '')
+            await self.transmit()
+            self.assertEqual(delay.call_args.args, (45, 75))
+            self.assertEqual(self.link.status, 'LINK DEGRADED')
+
+    async def test_explicit_relay_rejections_stop_polling(self):
+        for raw, reason in (('error {Invalid logon code}', 'HOPPIE AUTH FAILED'),
+                            ('error {Callsign already in use}', 'CALLSIGN IN USE')):
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(ProtocolError, reason) as rejected:
+                    parse_response(raw, 'poll')
+                self.link.active = 'TEST1'
+                self.failures['poll'] = rejected.exception
+                self.assertEqual(self.link.submit('poll'), '')
+                await self.transmit()
+                self.assertEqual(self.link.error, reason)
+                self.assertIsNone(self.link.next_poll)
+                self.assertEqual(self.link.active, '')
 
     async def test_poll_timeout_revokes_live_dialogues_without_reconnecting_acars(self):
         await self.start()

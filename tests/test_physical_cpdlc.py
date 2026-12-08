@@ -17,9 +17,9 @@ from tests.test_hardware_reliability import (
 )
 
 
-CONTROLLED = {'profile': 'controlled-peer', 'peer': 'TESTPEER'}
-ACCEPTED = ('TESTPEER', 'cpdlc', '/data2/12/1/NE/LOGON ACCEPTED')
-UPLINK = ('TESTPEER', 'cpdlc', '/data2/13//WU/BENIGN SIM TEST')
+LIVE_SIM = {'profile': 'live-sim'}
+ACCEPTED = ('SIMA', 'cpdlc', '/data2/12/1/NE/LOGON ACCEPTED')
+UPLINK = ('SIMA', 'cpdlc', '/data2/13//WU/BENIGN SIM TEST')
 KEYS = {char: code for code, char in CHARS.items()}
 
 
@@ -28,46 +28,47 @@ def frame_text(frame):
 
 
 class PhysicalCompositionTests(unittest.TestCase):
-    def test_live_simulation_profile_and_legacy_manual_use_read_only_captain_service(self):
+    def test_live_simulation_uses_shared_captain_service(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            for profile in ('live-sim', 'manual'):
-                with self.subTest(profile=profile):
-                    (root / 'config.json').write_text(json.dumps({
-                        'mode': 'live', 'experimental_atc': {'profile': profile},
-                    }))
-                    state = mobiflight.DisplayState(root=root, captain=True)
-                    service = state.app.atc.service
-                    self.assertIs(state.link.cpdlc_handler, service)
-                    self.assertTrue(service.sequential)
-                    self.assertTrue(service.valid_station('SIMA'))
-                    service.state, service.service_availability = 'LOGON ACCEPTED', 'AVAILABLE'
-                    state.link.active = service.flight = 'TEST1'
-                    state.link.status = 'CONNECTED'
-                    self.assertFalse(service.responses_enabled)
-                    self.assertFalse(service.request_ready)
-
-    def test_validation_profile_uses_existing_captain_runtime(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            profile = {'profile': 'response-validation', 'peer_consent': True, 'peers': ['OCMUT1']}
-            (root / 'config.json').write_text(json.dumps({'mode': 'live', 'experimental_atc': profile}))
+            (root / 'config.json').write_text(json.dumps({'mode': 'live', 'experimental_atc': LIVE_SIM}))
             state = mobiflight.DisplayState(root=root, captain=True)
-            self.assertIs(state.session.link, state.link)
-            self.assertIs(state.link.cpdlc_handler, state.app.atc.service)
-            self.assertTrue(state.app.atc.service.response_validation)
-            self.assertFalse(state.app.atc.service.responses_enabled)
+            service = state.app.atc.service
+            self.assertIs(state.link.cpdlc_handler, service)
+            self.assertTrue(service.live_sim)
+            self.assertTrue(service.valid_station('SIMA'))
+            self.assertFalse(service.responses_enabled)
+            self.assertFalse(service.request_ready)
+
+    def test_captain_diagnostics_share_persistent_config_and_read_integration_state(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            state = mobiflight.DisplayState(root=root, captain=True)
+            state.session.config()
+            for key in (5, 1, 11, 29, 29):
+                state.session.key(key)
+            self.assertTrue(state.app.config.diagnostic_mode)
+            self.assertIn('MOBIFLIGHT CDU', frame_text(state.current()))
+            self.assertIn('NOT READY', frame_text(state.current()))
+            state.bridge_ready = state.display_ready = True
+            state.native = synthetic_menu()
+            frame = frame_text(state.current())
+            self.assertNotIn('NOT READY', frame)
+            self.assertIn('NATIVE FMC FRAME', frame)
+            self.assertIn('AVAILABLE', frame)
+            reopened = mobiflight.DisplayState(root=root, captain=True)
+            self.assertTrue(reopened.app.config.diagnostic_mode)
 
     def test_opt_in_requires_captain_live_link_and_valid_profile(self):
         cases = [
             ('live', {}, True),
-            ('demo', CONTROLLED, True),
-            ('demo', {'profile': 'live-sim'}, True),
-            ('live', CONTROLLED, False),
-            ('live', {'profile': 'controlled-peer', 'peer': 'KUSA'}, True),
-            ('live', {'profile': 'controlled-peer', 'peer': 'SERVER'}, True),
-            ('live', {'profile': 'controlled-peer'}, True),
-            ('live', {'profile': 'kusa-probe', 'peer': 'TESTPEER'}, True),
+            ('demo', LIVE_SIM, True),
+            ('live', LIVE_SIM, False),
+            ('live', {'profile': 'controlled-peer', 'peer': 'SIMA'}, True),
+            ('live', {'profile': 'manual'}, True),
+            ('live', {'profile': 'response-validation', 'peers': ['OCMUT1'], 'peer_consent': True}, True),
+            ('live', {'profile': 'kusa-probe'}, True),
+            ('live', {'profile': 'live-sim', 'peer': 'SIMA'}, True),
             ('live', {'profile': 'unknown'}, True),
         ]
         with tempfile.TemporaryDirectory() as folder:
@@ -97,13 +98,13 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
         self.calls.append((kind, owner, peer, body))
         if kind == 'poll':
             if self.fail_poll:
-                raise ProtocolError('SERVER REJECTED')
+                raise ProtocolError('HOPPIE AUTH FAILED')
             return self.records
         if kind == 'cpdlc' and self.fail_cpdlc:
             raise TimeoutError()
         return []
 
-    def compose(self, profile=CONTROLLED):
+    def compose(self, profile=LIVE_SIM):
         (self.root / 'config.json').write_text(json.dumps({'mode': 'live', 'experimental_atc': profile}))
         self.state = mobiflight.DisplayState(
             root=self.root, captain=True, exchange=self.exchange, credential='FAKE-KEY',
@@ -134,7 +135,7 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
         for char in text:
             self.state.session.key(KEYS[char])
 
-    async def logon(self):
+    async def logon(self, station='SIMA'):
         self.app.select(2)
         self.app.go('STATUS')
         self.type_keys('TEST1')
@@ -146,26 +147,46 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.pages.station, '')
         self.state.session.key(7)
         self.assertEqual(self.app.notice, 'ENTER ATS UNIT AT 1L')
-        self.type_keys('OTHER')
+        self.type_keys('DEMO')
         self.state.session.key(1)
         self.state.session.key(7)
         self.assertEqual(self.pages.station, '')
         self.assertEqual([call[0] for call in self.calls], ['ping'])
         self.app.scratch = ''
-        self.type_keys('TESTPEER')
+        self.type_keys(station)
         self.state.session.key(1)
         self.state.session.key(7)
+        self.assertIn('CONFIRM>', frame_text(self.state.current()))
+        self.state.session.key(11)
         await self.drain()
         self.assertEqual(self.service.state, 'LOGON RELAYED')
         self.assertIn('LOGON RELAYED', frame_text(self.state.current()))
-        self.assertEqual(self.calls[-1][2], 'TESTPEER')
+        self.assertEqual(self.calls[-1][2], station)
         self.assertEqual(decode(self.calls[-1][3]).body, 'REQUEST LOGON')
-        await self.poll(ACCEPTED)
+        await self.poll((station, *ACCEPTED[1:]))
         self.assertEqual(self.service.state, 'LOGON ACCEPTED')
         self.assertEqual(self.service.service_availability, 'UNKNOWN')
         self.assertIn('LOGON ACCEPTED', frame_text(self.state.current()))
         self.assertIn('UNKNOWN', frame_text(self.state.current()))
         self.service.mark_read(self.service.messages[-1])
+
+    async def test_captain_selects_kusa_and_enables_operational_cdu_controls(self):
+        self.compose()
+        async with running(self.link.run()):
+            await self.logon('KUSA')
+            self.assertFalse(self.service.request_ready)
+            await self.poll(('KUSA', 'cpdlc', '/data2/13//NE/ATC COMMS ESTABLISHED. CPDLC SERVICES AVAILABLE.'),
+                            ('KUSA', 'cpdlc', '/data2/14//WU/BENIGN SIM TEST'))
+            self.assertTrue(self.service.request_ready)
+            self.pages.go('INDEX')
+            self.assertIn('<REQUEST', frame_text(self.state.current()))
+            self.pages.open(self.service.dialogues[14])
+            self.state.current()
+            self.state.session.key(11)
+            self.assertIn('SEND>', frame_text(self.state.current()))
+            self.state.session.key(11)
+            await self.drain()
+            self.assertEqual((self.calls[-1][2], decode(self.calls[-1][3]).mrn), ('KUSA', 14))
 
     async def test_mixed_poll_msg_native_fmc_and_relayed_response(self):
         self.compose()
@@ -191,6 +212,7 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
 
             bridge.update({b.MODE_REF: 1, b.SEQ_REF: 2, b.CURSOR_REF: 2, b.SLOT_REFS[1]: 291})
             self.assertEqual(self.pages.screen, 'UPLINK')
+            self.state.current()  # Render the uplink before offering replies.
             self.state.session.key(11)
             self.assertEqual(self.pages.screen, 'VERIFY RESPONSE')
             self.assertIn('SEND>', frame_text(state.current()))
@@ -234,6 +256,7 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(hardware_status.status_value(state, 8), 17)
             bridge.update({b.MODE_REF: 1, b.SEQ_REF: 5, b.CURSOR_REF: 5, b.SLOT_REFS[4]: 591})
             self.assertIs(self.pages.selected, old)
+            self.state.current()
             self.state.session.key(11)
             self.assertEqual(self.pages.screen, 'VERIFY RESPONSE')
             self.fail_poll = True
@@ -255,36 +278,14 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             await self.logon()
             await self.poll(UPLINK)
             self.state.session.select(1)
+            self.state.current()
             self.state.session.key(11)
             self.assertIn('SEND>', frame_text(self.state.current()))
             self.fail_cpdlc = True
             self.state.session.key(11)
             await self.drain()
             self.assertEqual(self.service.state, 'UNCERTAIN')
-            self.assertEqual(self.pages.selected.status, 'UNKNOWN')
+            self.assertEqual(self.pages.selected.status, 'UNCERTAIN')
             self.state.session.key(5)
             self.state.session.key(11)
             self.assertEqual([call[0] for call in self.calls].count('cpdlc'), 2)
-
-    async def test_kusa_probe_remains_response_disabled(self):
-        self.compose({'profile': 'kusa-probe'})
-        async with running(self.link.run()):
-            self.app.fields['flight'] = 'TEST1'
-            await self.action('connect', 'TEST1')
-            self.state.session.select(1)
-            self.assertEqual(self.pages.station, 'KUSA')
-            self.type_keys('OTHER')
-            self.state.session.key(1)
-            self.assertEqual(self.pages.station, 'KUSA')
-            self.state.session.key(7)
-            await self.drain()
-            await self.poll(('KUSA', 'cpdlc', ACCEPTED[2]), ('KUSA', 'cpdlc', UPLINK[2]),
-                            ('KUSA', 'cpdlc', '/data2/14//NE/CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'))
-            self.assertEqual(self.service.state, 'LOGON ACCEPTED')
-            self.assertEqual(self.service.service_availability, 'UNAVAILABLE')
-            self.assertFalse(self.service.responses_enabled)
-            message = self.service.messages[-2]
-            self.pages.open(message)
-            self.state.session.key(5)
-            self.assertFalse(self.service.respond(message, 'WILCO'))
-            self.assertEqual([call[0] for call in self.calls].count('cpdlc'), 1)

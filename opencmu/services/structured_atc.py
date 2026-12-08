@@ -1,4 +1,4 @@
-"""Structured request values and replies for in-process simulation fixtures."""
+"""Structured CPDLC request values for local fixtures and live simulation."""
 from dataclasses import dataclass
 import re
 
@@ -27,14 +27,34 @@ def normalize_request(kind, value):
     return None
 
 
+LIVE_REQUEST_KINDS = frozenset(('ALTITUDE', 'SPEED', 'ROUTE'))
+
+
+def live_request_body(kind, entry):
+    """Build only the independently corroborated pilot request forms."""
+    value = normalize_request(kind, entry)
+    if not value:
+        return None
+    if kind == 'ALTITUDE' and value.startswith('FL'):
+        return f'REQUEST {value}'
+    if kind == 'SPEED':
+        return 'REQUEST ' + (value if value.startswith('M.') else value.removesuffix(' KT') + 'K')
+    if kind == 'ROUTE' and ' ' not in value:
+        return f'REQUEST DIRECT TO {value}'
+    return None
+
+
 @dataclass(frozen=True, eq=False)
 class RequestDraft:
     session: int
     kind: str
     entry: str
+    live: bool = False
 
     @property
     def body(self):
+        if self.live:
+            return live_request_body(self.kind, self.entry)
         value = normalize_request(self.kind, self.entry)
         label = 'VOICE CONTACT' if self.kind == 'VOICE' else self.kind
         return f'REQUEST {label} {value}'.rstrip()

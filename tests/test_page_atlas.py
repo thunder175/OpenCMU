@@ -22,6 +22,38 @@ class PageAtlasTests(unittest.TestCase):
         self.assertEqual(html, html_atlas(build_pages()))
         self.assertNotIn('.pdf', html)
 
+    def test_live_simulation_request_confirmations_are_searchable(self):
+        expected = {
+            'live simulation altitude': 'REQUEST FL350',
+            'live simulation speed': 'REQUEST M.78',
+            'live simulation route': 'REQUEST DIRECT TO ARTIP',
+        }
+        for state, request in expected.items():
+            with self.subTest(state=state):
+                page = next(p for p in self.pages if p.screen == 'VERIFY REQUEST' and p.state == state)
+                rows = text_rows(page.cells)
+                self.assertEqual(rows[2].strip(), request)
+                self.assertTrue(rows[4].endswith('SIMA'))
+                self.assertTrue(rows[6].endswith('PAC42'))
+                self.assertTrue(rows[10].endswith('SEND>'))
+
+    def test_kusa_atlas_distinguishes_hub_logon_from_service(self):
+        for state, service in (
+            ('live simulation KUSA hub logon', 'UNKNOWN'),
+            ('live simulation KUSA unavailable', 'UNAVAILABLE'),
+            ('live simulation KUSA available', 'AVAILABLE'),
+        ):
+            with self.subTest(state=state):
+                page = next(p for p in self.pages if p.state == state)
+                rows = text_rows(page.cells)
+                self.assertTrue(rows[2].startswith('KUSA'))
+                self.assertTrue(rows[6].endswith('----'))
+                self.assertTrue(rows[8].startswith(service))
+                self.assertNotIn('LIVE SIMULATION', '\n'.join(rows))
+                self.assertTrue(rows[10].endswith('LOGON ACCEPTED'))
+        config = next(p for p in self.pages if p.state == 'live simulation KUSA')
+        self.assertIn('CPDLC ENABLED', '\n'.join(text_rows(config.cells)))
+
     def test_acars_menu_select_and_return(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
