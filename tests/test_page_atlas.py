@@ -37,6 +37,21 @@ class PageAtlasTests(unittest.TestCase):
                 self.assertTrue(rows[6].endswith('PAC42'))
                 self.assertTrue(rows[10].endswith('SEND>'))
 
+    def test_kusa_atlas_distinguishes_hub_logon_from_service(self):
+        for state, service in (
+            ('live simulation KUSA hub logon', 'UNKNOWN'),
+            ('live simulation KUSA unavailable', 'UNAVAILABLE'),
+            ('live simulation KUSA available', 'AVAILABLE'),
+        ):
+            with self.subTest(state=state):
+                page = next(p for p in self.pages if p.state == state)
+                rows = text_rows(page.cells)
+                self.assertTrue(rows[2].startswith('KUSA'))
+                self.assertTrue(rows[8].startswith(service))
+                self.assertTrue(rows[10].endswith('LOGON ACCEPTED'))
+        config = next(p for p in self.pages if p.state == 'live simulation KUSA')
+        self.assertIn('LIVE SIMULATION', '\n'.join(text_rows(config.cells)))
+
     def test_acars_menu_select_and_return(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

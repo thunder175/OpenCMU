@@ -354,7 +354,7 @@ class ATCPages:
             f.pair(12, '<CANCEL')
         elif s=='SESSION RESET':
             self.confirmation_rendered = True
-            f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK REMOTE PEER FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
+            f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK ATC FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
         elif s=='PEER CLOSE VERIFY':
             self.confirmation_rendered = True
             f.heading('CONFIRM PEER CLOSED'); f.center(4,'VERIFY AT REMOTE PEER',1)

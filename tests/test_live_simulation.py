@@ -185,6 +185,17 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.atc.state, 'LOGON REJECTED')
         self.assertFalse(self.atc.request_ready)
 
+    async def test_correlated_proxy_voice_only_notice_disables_service(self):
+        await self.logon()
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'ARTIP')))
+        await self.drain()
+        await self.poll(('SIMA', '/data2/12/2/NE/UNABLE@_@CPDLC NOT IN USE. VOICE ONLY'))
+        self.assertEqual(self.atc.requests[2].status, 'UNABLE')
+        self.assertEqual(self.atc.service_availability, 'UNAVAILABLE')
+        self.assertFalse(self.atc.request_ready)
+        await self.poll(('SIMA', '/data2/13//NE/CPDLC NOW IN USE'))
+        self.assertTrue(self.atc.request_ready)
+
     async def test_unavailability_during_pacing_cancels_queued_request(self):
         await self.logon()
         draft = self.atc.prepare_request('ROUTE', 'ARTIP')

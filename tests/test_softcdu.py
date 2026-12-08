@@ -201,14 +201,23 @@ def exercise_live_simulation():
             assert svc.state=='LOGON RELAYED' and not svc.active
             app.link.receive([('KUSA','cpdlc','/data2/12/1/NE/LOGON ACCEPTED')]); root.update(); assert svc.active
             app.key(6); app.key(3); app.key(11); assert a.screen=='INDEX'
-            app.link.receive([('KUSA','cpdlc','/data2/13//WU/LOCAL TEST')]); root.update()
-            app.key(4); app.key(7); app.key(11); root.update()
+            assert not svc.request_ready
+            app.link.receive([('KUSA','cpdlc','/data2/13//NE/ATC COMMS ESTABLISHED.')]); root.update()
+            app.key(2); app.key(1); app.cdu.scratch='FL350'; app.key(1); app.key(11)
+            assert a.screen=='VERIFY REQUEST'
+            app.link.last_request=0; app.key(11); wait()
+            assert calls[-1]==('cpdlc','KUSA','/data2/2//Y/REQUEST FL350')
+            app.link.receive([('KUSA','cpdlc','/data2/14/2/NE/UNABLE. REVERT TO VOICE.'),
+                              ('KUSA','cpdlc','/data2/15//WU/LOCAL TEST')])
+            app.draw()
+            app.key(7); app.key(11)
+            assert a.screen=='VERIFY RESPONSE'
             app.link.last_request=0; app.key(11); wait()
             assert a.selected.status=='RELAYED'
             app.key(12); app.key(6); app.key(5); app.key(7); app.link.last_request=0; app.key(11); wait()
             assert svc.state=='END RELAYED' and app.link.active=='TEST1'
             assert svc.can_start and not svc.can_confirm_closure
-            assert [x[0] for x in calls]==['ping','cpdlc','cpdlc','cpdlc']
+            assert [x[0] for x in calls]==['ping','cpdlc','cpdlc','cpdlc','cpdlc']
         finally:
             app.close(); loop.run_until_complete(loop.shutdown_default_executor()); loop.close()
     print('LIVE SIMULATION CPDLC GUI MOCK PASS')

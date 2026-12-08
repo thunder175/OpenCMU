@@ -19,7 +19,7 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | FlightFactor 757/767 captain PFP-4 integration via MobiFlight and FlyWithLua | 767 native display, keys and enhanced MENU user tested |
 | Local ATC and mock transport / protocol lab | User tested |
 | Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |
-| Live Simulation CPDLC | Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Independent acceptance pending |
+| Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Independent KUSA and other live facility acceptance pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
 
@@ -31,7 +31,7 @@ For standalone SoftCDU, run `Start_OpenCMU.bat` on Windows or `python softcdu.py
 
 SoftCDU uses Python's standard library and Tk. Hardware and the complete regression suite require `websockets` from `requirements.txt`. See [installation and launcher equivalents](docs/INSTALL.md).
 
-**Live Simulation** uses one CPDLC workflow for SoftCDU and the captain runtime. Use only authorized simulation services with the connected flight callsign and keep voice available. Hoppie transport timing, protocol evidence and compatibility limits are documented alongside the independent peer and hardware acceptance procedure. [Hoppie interface](docs/HOPPIE_ICD.md) · [Independent acceptance](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
+**Live Simulation** uses one CPDLC workflow for SoftCDU and the captain runtime. For an authorized simulated flight, use the connected callsign, select the ATS unit offering CPDLC and keep voice available. KUSA shows hub logon and controller service separately. Confirm network authorization before use. [Hoppie interface](docs/HOPPIE_ICD.md) · [Independent acceptance](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
 
 ## CDU pages and airline profiles
 
@@ -69,4 +69,4 @@ GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.te
 
 [Hoppie ACARS](https://www.hoppie.nl/acars/system/tech.html), [VATFLOW vUSAlink](https://vatflow.io/vusalink/index.html), [EasyCPDLC Modernized](https://github.com/fresH229a/EasyCPDLC-Modernized). These are interoperability and design references, not bundled dependencies or endorsements. The stock MobiFlight script must be provided by the user's own installation. Proprietary manuals and personal project files are not included.
 
-**For flight simulation only. Not certified avionics; never use in real-world aviation.** Live Simulation CPDLC is experimental. Follow the applicable simulation-network rules.
+**For flight simulation only. Not certified avionics; never use in real-world aviation.** Independent live interoperability and physical acceptance are pending.

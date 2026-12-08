@@ -17,12 +17,15 @@ KUSA_AVAILABLE = frozenset(('ATC COMMS ESTABLISHED', 'ATC COMMS ESTABLISHED. CPD
 KUSA_REQUEST_DENIED = 'UNABLE. CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'
 KUSA_UNAVAILABLE = frozenset(('ATC COMMS TERMINATED', KUSA_REQUEST_DENIED))
 KUSA_FINAL_DENIALS = frozenset(('UNABLE. REVERT TO VOICE', KUSA_REQUEST_DENIED))
+PROXY_VOICE_DENIAL = 'UNABLE CPDLC NOT IN USE. VOICE ONLY'
 UNAVAILABLE_NOTICES = frozenset({
     'CPDLC NOT IN USE',
     'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION',
     'CPDLC IS NOT IN USE',
     'CPDLC SERVICE UNAVAILABLE',
     'CPDLC TEMPORARILY UNAVAILABLE. REVERT TO VOICE',
+    'CPDLC NOT IN USE. VOICE ONLY UNTIL NOTIFIED',
+    PROXY_VOICE_DENIAL,
 })
 
 
@@ -137,11 +140,15 @@ class LiveATC(VirtualATC):
     def pending_request(self):
         return any(msg.status in REQUEST_PENDING for msg in self.requests.values())
 
+    def _request_service_available(self):
+        if self.peer == 'KUSA':
+            return self.service_availability == 'AVAILABLE'
+        return self.service_availability != 'UNAVAILABLE'
+
     @property
     def request_ready(self):
         return (self.live_sim and self.active and self.state == 'LOGON ACCEPTED' and self.online
-                and not self.uncertain and not self.inflight and self.service_availability != 'UNAVAILABLE'
-                and (self.peer != 'KUSA' or self.service_availability == 'AVAILABLE')
+                and not self.uncertain and not self.inflight and self._request_service_available()
                 and not self.pending_request and self.next_min < MAX_MESSAGE_ID)
 
     @property
@@ -163,7 +170,7 @@ class LiveATC(VirtualATC):
 
         def permitted():
             return (self.active and self.state == 'LOGON ACCEPTED'
-                    and self.service_availability != 'UNAVAILABLE' and message.status == 'QUEUED')
+                    and self._request_service_available() and message.status == 'QUEUED')
 
         def complete(ok, packet):
             if ok and message.status == 'QUEUED':
@@ -352,7 +359,8 @@ class LiveATC(VirtualATC):
                                                      or (kusa and notice in KUSA_UNAVAILABLE))
                 available = self.live_sim and informational and (notice == 'CPDLC NOW IN USE'
                                                                   or (kusa and notice in KUSA_AVAILABLE))
-                denial = informational and (notice == 'UNABLE' or (kusa and notice in KUSA_FINAL_DENIALS))
+                denial = informational and (notice in ('UNABLE', PROXY_VOICE_DENIAL)
+                                            or (kusa and notice in KUSA_FINAL_DENIALS))
                 reply_required = bool(RESPONSES.get(p.ra))
                 if request is not None:
                     if p.mrn in self.request_answers and (reply_required or denial):

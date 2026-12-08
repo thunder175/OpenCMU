@@ -441,6 +441,23 @@ def build_pages():
             session.key(11)
             pages.append(capture(session, 'ATC', 'VERIFY REQUEST', 'live simulation ' + kind.lower()))
             session.key(6)
+        kusa = LiveATC.from_config(link, {'profile': 'live-sim'})
+        atc.service, atc.station = kusa, 'KUSA'
+        kusa.peer = kusa.station = atc.station
+        kusa.flight = link.active
+        kusa.logon_id = kusa.session_id = 2
+        kusa.state = 'LOGON RELAYED'
+        for min_id, reference, body, state in (
+            (31, '2', 'LOGON ACCEPTED', 'live simulation KUSA hub logon'),
+            (32, '', 'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION', 'live simulation KUSA unavailable'),
+            (33, '', 'ATC COMMS ESTABLISHED. CPDLC SERVICES AVAILABLE.', 'live simulation KUSA available'),
+        ):
+            kusa.receive('PAC42', 'KUSA', f'/data2/{min_id}/{reference}/NE/{body}')
+            atc.go('LOGON')
+            pages.append(capture(session, 'ATC', 'LOGON', state))
+        session.config()
+        session.key(8)
+        pages.append(capture(session, 'CONFIG', 'CONFIG ATC', 'live simulation KUSA'))
         session.menu()
         (root/'config.json').write_text('{invalid JSON')
         session.key(10)
