@@ -45,6 +45,12 @@ OpenCMU shall remain a lightweight, hardware-first aircraft communications appli
 
 The MobiFlight captain installation is the primary reference. The shared runtime favors the standard library, the existing worker and event-driven publication. The diagnostic journal uses one event-driven storage writer so a slow filesystem never occupies the Hoppie executor or the MobiFlight event loop. The writer can outlive the bounded shutdown wait if storage stalls. Only significant events enter the journal. CDU rendering, key input, the heartbeat and display publication enqueue bounded in-memory data and read diagnostic counters. Existing ACARS review and private CONFIG saves still use their original local persistence paths. Physical performance acceptance requires the actual simulator and CDU. [Journal design and privacy](docs/COMMS_JOURNAL.md)
 
+## Native-first aircraft telemetry
+
+OpenCMU shall preferentially acquire aircraft telemetry through documented native simulator interfaces and standard simulation variables. Aircraft-specific datarefs, variables and adapters shall only be introduced where native simulator interfaces are unavailable, unreliable, insufficiently representative or incapable of providing required functionality.
+
+Shared communications, airline reporting and future maintenance services consume normalized simulator-independent telemetry. Aircraft and terminal adapters own integration details. Acquisition is read-only and independent of avionics presentation and hardware routing. Missing telemetry is explicit and unrelated application functions continue. Acquisition and authorization to report aircraft data are separate. [Telemetry interface and evidence](docs/TELEMETRY_ICD.md)
+
 ## Original design baseline — 0.6.5
 
 For flight simulation only. One application, multiple terminals.
