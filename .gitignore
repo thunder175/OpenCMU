@@ -20,6 +20,9 @@ venv/
 credentials.json
 config.json
 *history*.json
+comms_current.jsonl
+comms_previous.jsonl
+.comms.lock
 unhandled_network.json
 native_menu_capture.json
 *.request

@@ -20,6 +20,7 @@ from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
 from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
 from opencmu.pages.diagnostics import DETAILS, RECOVERY
+from opencmu.services.comms_journal import CommsJournal
 from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
 from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
 from opencmu.pages.weather_config import ATIS_RESULTS
@@ -242,9 +243,13 @@ def build_pages():
                 session.key(1)
                 pages.append(capture(session, 'CONFIG', target, 'diagnostic mode on'))
                 session.key(11)
-                for name in ('transport', 'protocol', 'hardware'):
+                for name in ('transport', 'protocol', 'hardware', 'journal not enabled'):
                     pages.append(capture(session, 'CONFIG', DETAILS, name))
                     session.key(29)
+                link.journal = CommsJournal(root)
+                link.journal.status = 'FILE LIMIT'
+                pages.append(capture(session, 'CONFIG', DETAILS, 'journal capacity reached'))
+                link.journal = None
                 session.key(6)
                 session.key(1)
             if target == 'CONFIG FLIGHT':

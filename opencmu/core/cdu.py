@@ -102,6 +102,10 @@ class CDU:
             message['reviewed'] = True
             changed = True
         if changed:
+            if getattr(self.link, 'journal', None):
+                self.link.journal_event('acars', 'message_reviewed', direction=message['direction'],
+                                        flight=message['owner'], facility=message['peer'],
+                                        outcome='VIEWED' if message['reviewed'] else 'OPENED')
             self.link.save()
 
     def message_pages(self):
@@ -291,14 +295,19 @@ class CDU:
             elif code==8:
                 self.editor_parent=s; self.edit_lines=self.drafts[s].copy(); self.go('EDITOR')
             elif code==11:
-                body='\n'.join(x for x in self.drafts[s] if x.strip()); data=(self.recipients[s],body)
+                data = self.draft_data(s)
                 if not self.link.active: self.notice='CONNECT FIRST'
                 elif self.link.busy: self.confirm=None; self.notice='LINK BUSY'
                 elif not all(data): self.notice='CHECK TO / MESSAGE'
                 elif self.confirm != (data, self.link.transmission_context):
                     self.confirm = data, self.link.transmission_context
                     self.notice = 'PRESS SEND AGAIN'
-                else: self.confirm=None; self.act('telex',*data)
+                else:
+                    self.confirm = None
+                    if s == 'TELEX':
+                        self.act('telex', *data)
+                    else:
+                        self.act('telex', *data, 'aoc')
         elif s=='EDITOR':
             if code==11:
                 self.drafts[self.editor_parent]=self.edit_lines.copy(); self.back(); return
@@ -356,6 +365,9 @@ class CDU:
                 self.notice = 'LOADSHEET RECEIVED'
             else:
                 self.notice = 'CHECK CURRENT REPLY'
+
+    def draft_data(self, screen):
+        return self.recipients[screen], '\n'.join(line for line in self.drafts[screen] if line.strip())
 
     def message_template(self, screen):
         key = {'TELEX': 'telex', 'OPS COMMS': 'operations', 'MX COMMS': 'maintenance',
@@ -474,7 +486,10 @@ class CDU:
             label(1,' RECVR CLSGN'); pair(2,self.recipients[s] or '[        ]')
             pair(4,'<TEMPLATE' if self.message_template(s) and not any(self.drafts[s]) else '', 'ENTR TXT>')
             for i,line in enumerate(self.drafts[s]): put(5+i,line)
-            if self.link.active and not self.link.busy and self.recipients[s] and any(self.drafts[s]): pair(10,'','CONFIRM*' if self.confirm and self.confirm[1] == self.link.transmission_context else 'SEND*')
+            data = self.draft_data(s)
+            if self.link.transmission_context and all(data):
+                prompt = 'CONFIRM*' if self.confirm == (data, self.link.transmission_context) else 'SEND*'
+                pair(10, '', prompt)
         elif s=='EDITOR':
             heading('ACARS MSG ENTRY',f'{self.page+1}/2')
             for i,idx in enumerate(range(4) if self.page==0 else (4,)):

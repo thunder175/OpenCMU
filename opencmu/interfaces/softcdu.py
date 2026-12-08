@@ -41,7 +41,7 @@ class DemoLink(Link):
 
 class Emulator:
     def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, profile_root=None,
-                 development=None, dev_airline=None, configuration_only=False, restart=None):
+                 development=None, dev_airline=None, configuration_only=False, restart=None, journal=True):
         if (mock_atc or protocol_lab) and (live or atc_history) or (mock_atc and protocol_lab): raise ValueError('Mock ATC is offline and temporary only')
         if live and (development or configuration_only):
             raise ValueError('Offline modes cannot use a live exchange')
@@ -64,7 +64,8 @@ class Emulator:
             self.link = self.lab.link
         elif live:
             options = {'exchange': exchange} if exchange is not None else {}
-            self.link = Link(self.wake, root=path, credential=credential, **options)
+            self.link = Link(self.wake, root=path, credential=credential,
+                             journal_root=(profile_root or path) if journal else None, **options)
             self.link.mode = 'live'
         else:
             self.link = DemoLink(self.wake, root=path, exchange=blocked_exchange)

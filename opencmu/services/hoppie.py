@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from ..core.configuration import ROOT, resolve_credential, trusted_https_context
 from .dispatcher import MessageDispatcher
+from .comms_journal import CommsJournal
 
 ALLOWED_REQUESTS = frozenset({'ping', 'poll', 'inforeq', 'telex'})
 
@@ -131,9 +132,12 @@ def restore_weather_record(record):
 
 
 class Link:
-    def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None):
+    def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None, *, journal_root=None):
         self.root=Path(root); self.exchange=exchange; self.wake=wake
         self._credential=credential
+        self.journal = CommsJournal(journal_root, wake=wake) if journal_root is not None else None
+        if self.journal and isinstance(credential, str):
+            self.journal.set_credential(credential)
         self.mode='demo'; self.status='STANDBY'; self.active=''; self.error=''; self.busy=False
         self.history=[]; self.actions=asyncio.Queue(); self.next_poll=None; self.last_request=0
         self.poll_failures = 0
@@ -161,7 +165,11 @@ class Link:
     def visible(self, callsign):
         return [m for m in self.history if m['owner']==callsign and m['mode']==self.mode]
 
-    def record(self,direction,peer,kind,body,*,save=True,weather=None):
+    def journal_event(self, subsystem, event, **fields):
+        if self.journal:
+            self.journal.emit(subsystem, event, **fields)
+
+    def record(self,direction,peer,kind,body,*,save=True,weather=None,subsystem='acars'):
         received_at = datetime.now(timezone.utc)
         record = dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),
                       body=str(body), utc=received_at.strftime('%H%MZ'),
@@ -169,11 +177,14 @@ class Link:
         if weather is not None:
             record['weather'] = weather
         if self.loadsheet and self.loadsheet.matches(record):
+            subsystem = 'aoc'
             self.loadsheet.observe(record, received_at=received_at)
         else:
             record['body'] = record['body'][:16000]
         self.history.append(record)
         self.history=self.history[-200:]
+        self.journal_event(subsystem, 'message', direction=direction, flight=self.active,
+                           facility=peer, component=record['kind'], body=record['body'])
         if save: self.save()
 
     def save(self):
@@ -218,6 +229,8 @@ class Link:
         return context == (self.connection_epoch, self.active, self.mode)
 
     def clear_connection(self):
+        if self.active:
+            self.journal_event('acars', 'disconnected', flight=self.active)
         self.connection_epoch = object()
         if self.weather:
             self.weather.reset()
@@ -247,6 +260,8 @@ class Link:
         code=resolve_credential(self._credential, self.root)
         if not code:
             raise self.connection_rejection(kind, ProtocolError('SET HOPPIE CODE'))
+        if self.journal:
+            self.journal.set_credential(code)
         # Serialize requests and keep deliberate actions separated.
         await asyncio.sleep(max(0,3-(time.monotonic()-self.last_request)))
         if guard is not None and not guard():
@@ -265,6 +280,8 @@ class Link:
     def connection_rejection(self, kind, error):
         # The weather provider converts transport errors into outcomes before the worker sees them.
         if kind == 'inforeq' and str(error) in STOP_REASONS:
+            self.journal_event('transport', 'failure', throttle=True, component=kind,
+                               flight=self.active, error=str(error))
             self.clear_connection()
             self.error = str(error)
         return error
@@ -282,6 +299,7 @@ class Link:
             self.active=callsign; self.status='CONNECTING'; self.wake()
             await self.request('ping')
             self.status='DEMO ONLINE' if self.mode=='demo' else 'LINK READY'
+            self.journal_event('acars', 'connected', flight=self.active, outcome=self.status)
             if self.mode=='demo': self.record('RX','DEMO','TELEX','OPENCMU OFFLINE TEST MESSAGE. NO NETWORK TRAFFIC.')
             else: self.schedule_poll()
         elif action == 'weather':
@@ -325,14 +343,14 @@ class Link:
             profile = service.profile
             epoch = service.epoch
             await self.request('telex', profile.load_control, profile.loadsheet_request)
-            self.record('TX', profile.load_control, 'TELEX', profile.loadsheet_request)
+            self.record('TX', profile.load_control, 'TELEX', profile.loadsheet_request, subsystem='aoc')
             if service.epoch is epoch:
                 service.status = 'REQUESTED'
         elif action=='telex':
-            peer,body=args
+            peer,body,*category=args
             if not CALL.fullmatch(peer) or not body.strip(): raise ProtocolError('CHECK TO / MESSAGE')
             await self.request('telex',peer,body)
-            self.record('TX',peer,'TELEX',body)
+            self.record('TX',peer,'TELEX',body,subsystem='aoc' if category == ['aoc'] else 'acars')
             if self.mode=='demo': self.record('RX','DEMO','TELEX','LOCAL ECHO: '+body)
         elif action=='cpdlc':
             peer,packet,done,guard=args
@@ -344,6 +362,8 @@ class Link:
                 done(True)
         elif action=='poll':
             records = await self.request('poll')
+            if self.poll_failures:
+                self.journal_event('transport', 'recovered', flight=self.active)
             self.poll_failures = 0
             self.status='CONNECTED'; self.error=''
             self.receive(records)
@@ -364,6 +384,15 @@ class Link:
         self.next_poll = time.monotonic() + random.uniform(*POLL_DELAYS[step])
 
     async def run(self):
+        if self.journal:
+            self.journal.start(self.mode)
+        try:
+            await self._run_worker()
+        finally:
+            if self.journal:
+                await self.journal.close()
+
+    async def _run_worker(self):
         while True:
             handler = self.cpdlc_handler
             if handler:
@@ -391,6 +420,16 @@ class Link:
                 await self.execute(action,args)
             except Exception as exc:
                 self.error=str(exc) if isinstance(exc,ProtocolError) else ('TLS VERIFY ERROR' if isinstance(getattr(exc,'reason',exc),ssl.SSLCertVerificationError) else 'NETWORK ERROR')
+                self.journal_event('transport', 'failure', throttle=True, component=action,
+                                   flight=self.active, error=self.error)
+                if action=='telex':
+                    subsystem = 'aoc' if len(args) > 2 and args[2] == 'aoc' else 'acars'
+                    self.journal_event(subsystem, 'delivery_uncertain', direction='TX',
+                                       flight=self.active, facility=args[0], error=self.error)
+                if action=='loadsheet' and self.loadsheet:
+                    self.journal_event('aoc', 'delivery_uncertain', direction='TX',
+                                       flight=self.active, facility=self.loadsheet.profile.load_control,
+                                       error=self.error)
                 if action=='cpdlc': args[2](False)
                 if action=='loadsheet' and self.loadsheet: self.loadsheet.fail()
                 if action == 'connect' or self.error in STOP_REASONS:

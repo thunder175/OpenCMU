@@ -12,7 +12,7 @@ def render_recovery(frame, available):
     frame.pair(10, '', 'CONFIRM>' if available else '')
     frame.pair(12, '<CANCEL')
 
-DIAGNOSTIC_TITLES = ('LINK DIAGNOSTICS', 'CPDLC DIAGNOSTICS', 'HARDWARE STATUS')
+DIAGNOSTIC_TITLES = ('LINK DIAGNOSTICS', 'CPDLC DIAGNOSTICS', 'HARDWARE STATUS', 'COMMS JOURNAL')
 
 LINK_ERRORS = {
     'SET HOPPIE CODE': 'SET LOGON CODE',
@@ -79,6 +79,14 @@ def render_details(c, frame, hardware_status):
         transfer = getattr(service, 'handoff', None)
         if transfer:
             rows += (('TRANSFER ' + transfer.source + ' / ' + transfer.target, transfer.outcome or transfer.phase),)
+    elif c.page == 3:
+        journal = getattr(link, 'journal', None)
+        rows = (('JOURNAL STATUS', journal.status if journal else 'NOT ENABLED'),)
+        if journal:
+            rows += (('DISCARDED EVENTS', str(journal.dropped)),
+                     ('WRITE FAILURES', str(journal.failures)),
+                     ('PENDING BYTES', str(journal.pending_bytes)),
+                     ('PEAK PENDING BYTES', str(journal.peak_pending_bytes)))
     elif hardware_status is None:
         rows = (('TERMINAL', 'SOFTWARE CDU'), ('HARDWARE INTEGRATION', 'NOT ATTACHED'))
     else:

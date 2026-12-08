@@ -42,10 +42,10 @@ def waiting_page():
 WAITING = waiting_page()
 
 class DisplayState:
-    def __init__(self, *, captain=False, root=ROOT, **link_options):
+    def __init__(self, *, captain=False, root=ROOT, journal=True, **link_options):
         self.native = None
-        self.bridge_ready = False
-        self.display_ready = False
+        self._bridge_ready = False
+        self._display_ready = False
         self.display_reset = None
         self.overlay_ticket = None
         self.overlay_sent = None
@@ -53,7 +53,8 @@ class DisplayState:
         self.changed = asyncio.Event()
         self.menu_changed = asyncio.Event()
         self.menu_ack = (0, 0.0)
-        self.link = Link(self.changed.set, root=root, **link_options)
+        self.link = Link(self.changed.set, root=root,
+                         journal_root=root if captain and journal else None, **link_options)
         atc_service = None
         if captain:
             try:
@@ -66,6 +67,28 @@ class DisplayState:
             hardware_status=lambda: (self.bridge_ready, self.display_ready, self.native is not None),
         )
         self.app = self.session.cdu
+
+    @property
+    def bridge_ready(self):
+        return self._bridge_ready
+
+    @bridge_ready.setter
+    def bridge_ready(self, ready):
+        if self._bridge_ready != ready:
+            self._bridge_ready = ready
+            self.link.journal_event('hardware', 'state', component='LUA bridge',
+                                    outcome='READY' if ready else 'UNAVAILABLE')
+
+    @property
+    def display_ready(self):
+        return self._display_ready
+
+    @display_ready.setter
+    def display_ready(self, ready):
+        if self._display_ready != ready:
+            self._display_ready = ready
+            self.link.journal_event('hardware', 'state', component='CDU display',
+                                    outcome='READY' if ready else 'UNAVAILABLE')
 
     def capture_native_menu(self, native, *, manual=False):
         captured = capture_menu(native, manual=manual)
