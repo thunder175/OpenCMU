@@ -348,7 +348,7 @@ class Link:
                     self.clear_connection()
                 elif action=='poll':
                     self.status='LINK DEGRADED'
-                    if self.cpdlc_handler and getattr(self.cpdlc_handler, 'response_validation', False):
+                    if self.cpdlc_handler:
                         self.cpdlc_handler.connection_reset()
                 elif action=='telex': self.error='SEND NOT CONFIRMED'
             finally:

@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.7g
+# OpenCMU design history through v0.8.8
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -317,7 +317,7 @@ Provider summaries and individual selector outcomes serve different purposes. An
 
 For a directional preference, the manager prefers a usable report of that direction within the source and accepts eligible general ATIS. The original classification remains available in inbox metadata. A usable general bulletin ends directional resolution, while an explicitly opposite-direction reply can trigger the existing bounded request for the preferred direction. Freshness is evaluated before a bulletin can satisfy the lookup.
 
-The request page shows DEP, ARR and the OpenCMU BOTH option at 2L. Durable freshness policy remains in WEATHER CONFIG. When the pilot selects a named source, the request page offers a temporary historical lookup. The WEATHER menu reopens the latest D-ATIS for the current flight through the existing ACARS review. This closes the weather feature-development milestone before the v0.8.8 presentation work.
+The request page shows DEP, ARR and the OpenCMU BOTH option at 2L. Durable freshness policy remains in WEATHER CONFIG. When the pilot selects a named source, the request page offers a temporary historical lookup. The WEATHER menu reopens the latest D-ATIS for the current flight through the existing ACARS review.
 
 The D-ATIS request page shows the lookup status and errors in the scratchpad. It offers STATIONS only when the active request requires a pilot selection. CONFIG → DIAGNOSTICS reads the last lookup in the current connection and shows its provider summary and selector outcomes. WEATHER opens the separate METAR request page.
 
@@ -331,3 +331,23 @@ The shared weather decoder removes Hoppie framing before saving METAR, TAF and D
 ACARS review stores unread and fully reviewed as separate history flags. Received messages start NEW, become OLD on explicit open and become VIEWED when the operator reaches the final page. An opened multipage record with no saved review flag shows OPENED until the final page is reached. Rendering leaves both flags alone. VIEWED records local review progress.
 
 On the D-ATIS request page, the scratchpad notification is dismissible independently of the retained lookup outcome. The pending notification gives way to the result, and each request can notify again. CLR reveals any typed entry underneath. The retained outcome still drives contextual station selection and CONFIG diagnostics.
+
+### v0.8.8 CPDLC interoperability assessment
+
+SoftCDU and the captain terminal reuse LiveATC, the existing data2 codec, and the shared Link queue and poll path. The new Live CPDLC selection uses the existing response-disabled manual station workflow. Local ATC remains the default. Presentation changes stay in the shared ATC pages.
+
+| Profile | Scope and limits |
+|---|---|
+| Local, Mock ATC, Protocol Lab, Response Validation Mock | Development Lab fixtures. They cover local, synthetic or Hoppie-shaped trial dialogues. They have no external transport. |
+| Live CPDLC (`live-sim`, formerly `manual`) | Explicit four-character station selection, logon verification, uplink review, logoff and sequential sessions with peer closure reconciliation. No pilot replies or requests. |
+| KUSA probe | Fixed station, single trial. Review only. Unavailability notices leave peer acceptance visible while disabling service actions. |
+| Controlled peer | Legacy single cooperating station per launch. Offers supported replies with the older unreferenced-uplink convention. |
+| Response validation | Coordinated sequential tests with a private allowlist and declared consent. Requires a positive uplink MIN and the current logon MIN as MRN. |
+
+The single-session controls, OCMUT test namespace, strict current-logon reference convention and fixed outgoing ID budget are trial choices. Revisit them only with independent evidence for peer behavior and a safe alternative. Station and flight association, session isolation, duplicate and conflicting-ID handling, explicit review and confirmation, connection-generation checks before I/O and fail-closed handling of uncertain delivery remain necessary safeguards.
+
+Paced sends recheck connection generation, station, flight and reply eligibility for every live profile. Duplicate IDs with different content retire the affected open or queued dialogue. Poll failure retires old CPDLC actions even when the same ACARS session recovers. Peer closure and station changes preserve adopted SimBrief data, accepted loadsheets and ACARS history. A full ACARS connection reset retains its existing AOC scope rules.
+
+The codec preserves opaque text. Supported trial replies cover WU, R and AN. N and NE can carry information, and unsupported response attributes expose no reply actions. External pilot requests, structured message-element interpretation, automatic handoffs, reporting, emergency functions, FMC load and peer delivery acknowledgements are outside the implemented set. A relay success is recorded as RELAYED, while receipt and closure require peer evidence. Peer software may differ on accepted logon text, reply attributes, identifier ranges and reuse, current-logon references, or closure. A new launch can reuse IDs, so coordinated trials require a fresh simulation identity and an agreed way to reconcile queued messages.
+
+Pegasus Figures 17-1, 17-20 through 17-22 and 17-25 inform the active center display, ATC entry and reply positions. Live replies show STANDBY at 4L, negative at 5L and positive at 5R when eligible. The OpenCMU verify step remains explicit. The runtime can verify that it rendered the confirmation; physical display acknowledgement is unavailable. The [independent acceptance checklist](docs/INSTALL.md#v088-independent-cpdlc-acceptance) covers the external assumptions. Hardware-in-the-loop verification and validation remain deferred.

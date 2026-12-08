@@ -24,11 +24,13 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.7d | Correct ACARS INFO envelopes. KIAD and KRDU live simulation retests passed |
 | v0.8.7e | Normalize compact directional ATIS headings and confirm split bulletin inbox delivery |
 | v0.8.7f | Accept general ATIS for either preference and move provider outcomes into diagnostics |
-| v0.8.7g | Final weather cleanup. Use three source categories and two direction preferences, decode surface weather envelopes and freeze weather development after acceptance |
-| v0.8.8 | Carry the stabilized weather behavior into the separate aircraft presentation architecture |
-| v0.9 | Telemetry, automated OOOI, dedicated CDU profile and additional hardware |
+| v0.8.7g | Final weather and message review cleanup. SoftCDU accepted by the operator |
+| v0.8.8 | CPDLC interoperability and independent acceptance for simulated 757/767 communications |
+| v0.8.8a | Supported simulated pilot-initiated CPDLC requests, subject to peer and network validation |
+| v0.8.9 | Aircraft-independent presentation architecture |
+| v0.9.0 | Read-only aircraft telemetry |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 
-FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. The v0.7.5 live captain CPDLC trial still needs physical acceptance. Follow the parked procedures in [INSTALL.md](docs/INSTALL.md). The v0.7.6 request controls remain offline while layouts and external interoperability are assessed.
+FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. The request controls remain offline pending external interoperability. [Acceptance procedures](docs/INSTALL.md#v088-independent-cpdlc-acceptance)
 
-First backlog: external response correlation, peer handoff and link recovery, native MENU latency, portable MF setup, CI validation, SimBrief, load control, dedicated CDU and Cockpit Simulator hardware support. Keep offline regression profiles permanently. No automatic aircraft control or real-world aviation use.
+Keep the offline regression profiles. Automatic handoffs, aircraft actions and additional hardware sit outside the current release scope. OpenCMU is for flight simulation only.

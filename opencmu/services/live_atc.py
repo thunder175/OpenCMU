@@ -8,6 +8,8 @@ import re
 
 VALIDATION_PEER = re.compile(r'OCMUT[A-Z0-9]{1,3}')
 VALIDATION_PENDING = frozenset(('OPEN', 'REVIEWED', 'STANDBY'))
+ACTIONABLE_STATES = VALIDATION_PENDING | {'QUEUED', 'SENDING'}
+MANUAL_PROFILES = ('manual', 'live-sim')
 UNAVAILABLE_NOTICES = frozenset({
     'CPDLC NOT IN USE',
     'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION',
@@ -45,7 +47,7 @@ class LiveATC(VirtualATC):
 
     @classmethod
     def from_config(cls, link, config=None):
-        """Compose an explicitly enabled trial from private settings."""
+        """Compose an explicitly enabled live simulation profile."""
         if config is None:
             config = link.config.get('experimental_atc', {})
         if not isinstance(config, dict):
@@ -55,7 +57,7 @@ class LiveATC(VirtualATC):
             return None
         if link.mode != 'live':
             raise ValueError('experimental ATC requires live ACARS mode')
-        if profile == 'manual' and 'peer' not in config:
+        if profile in MANUAL_PROFILES and 'peer' not in config:
             return cls(link, manual=True)
         if profile == 'kusa-probe' and 'peer' not in config:
             return cls(link, 'KUSA', kusa_trial=True)
@@ -87,6 +89,11 @@ class LiveATC(VirtualATC):
             self.sequential and self.state in ('RECOVERY REQUIRED', 'UNCERTAIN', 'REVIEW REQUIRED'))
 
     @property
+    def can_end(self):
+        return (self.state == 'LOGON ACCEPTED' and self.online and not self.inflight
+                and not self.uncertain and not self.pending)
+
+    @property
     def locked(self): return self.state not in ('OFF','REJECTED','LOGON REJECTED','PEER CLOSED','LOCAL CLOSED')
     @property
     def link_online(self):
@@ -109,8 +116,9 @@ class LiveATC(VirtualATC):
         return [m for m in self.dialogues.values() if m.status in VALIDATION_PENDING]
 
     def invalidate_pending(self):
-        for message in self.pending:
-            message.status = 'STALE'
+        for message in self.messages:
+            if message.response_required and message.status in ACTIONABLE_STATES:
+                message.status = 'STALE'
 
     def connection_reset(self):
         self.connection_generation += 1
@@ -137,21 +145,21 @@ class LiveATC(VirtualATC):
 
         def done(ok):
             self.inflight=False
-            if generation != self.connection_generation and ok is not None:
-                complete(False, packet)
+            if generation != self.connection_generation:
+                complete(None if ok is None else False, packet)
                 self.link.wake()
                 return
-            if ok is None and generation == self.connection_generation:
+            if ok is None:
                 self.error = 'RESPONSE NOT SENT'
             if ok is False:
-                if self.response_validation:
-                    self.invalidate_pending()
                 self.uncertain=True; self.error='DELIVERY UNKNOWN'; self.state='UNCERTAIN'
                 self.active = False
                 self.service_availability = 'UNKNOWN'
             complete(ok,packet)
+            if ok is False:
+                self.invalidate_pending()
             self.link.wake()
-        error=self.link.submit_cpdlc(peer,encode(packet),done,permitted if self.response_validation else None)
+        error=self.link.submit_cpdlc(peer,encode(packet),done,permitted)
         if error: self.error=error; return False
         self.next_min+=1; self.inflight=True; self.error=''; return True
 
@@ -166,8 +174,8 @@ class LiveATC(VirtualATC):
             self.peer = station
         self.flight=flight
         def complete(ok,p):
-            self.logon_id=p.min
             if ok:
+                self.logon_id=p.min
                 self.state = 'LOGON RELAYED'
             elif ok is None and self.state == 'LOGON SENDING':
                 self.state = 'LOGON REJECTED'  # Guard stopped transmission before network I/O.
@@ -217,11 +225,10 @@ class LiveATC(VirtualATC):
         if p.min in self.seen:
             if self.seen[p.min]==p: self.duplicates+=1; return True
             self.rejected += 1
-            if self.response_validation:
-                message = self.dialogues.get(p.min)
-                if message and message.status in VALIDATION_PENDING | {'QUEUED'}:
-                    message.status = 'CONFLICT'
-                    self.link.wake()
+            message = self.dialogues.get(p.min)
+            if message and message.status in ACTIONABLE_STATES:
+                message.status = 'CONFLICT'
+                self.link.wake()
             return False
         body=p.body.strip().upper()
         if self.state=='LOGON RELAYED':
@@ -239,8 +246,7 @@ class LiveATC(VirtualATC):
                 self.record('RX',p.body.replace('@','\n'),status='INFO',response_required=False)
                 self.state='REVIEW REQUIRED'; self.active=False; self.error='CHECK PEER / END TRIAL'
                 self.service_availability = 'UNKNOWN'
-                if self.response_validation:
-                    self.invalidate_pending()
+                self.invalidate_pending()
             elif management and body.startswith(('LOGON ACCEPTED', 'LOGON REJECTED', 'REQUEST LOGON')):
                 return False
             else:
@@ -255,7 +261,7 @@ class LiveATC(VirtualATC):
                 status = ('READ ONLY' if self.manual else 'OPEN') if supported else ('INFO' if informational else 'UNSUPPORTED')
                 m=self.record('RX',p.body.replace('@','\n'),status=status,response_required=supported and not self.manual)
                 self.refs[m.ident]=p
-                if self.response_validation and supported:
+                if supported and not self.manual:
                     self.dialogues[p.min] = m
         self.seen[p.min]=p; self.link.wake(); return True
 
@@ -294,42 +300,40 @@ class LiveATC(VirtualATC):
 
         wire_text = response_wire_text(response)
         original_status = msg.status
+        queued_status = 'QUEUED' if self.response_validation else 'SENDING'
         outgoing = None
 
         def complete(ok, packet):
             status = 'RELAYED' if ok else 'NOT SENT' if ok is None else 'UNCERTAIN' if self.response_validation else 'UNKNOWN'
+            if msg.status == queued_status:
+                session_available = self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
+                if ok is None:
+                    msg.status = original_status if session_available else 'STALE'
+                elif ok and response == 'STANDBY':
+                    msg.status = 'STANDBY' if session_available else 'STALE'
+                else:
+                    msg.status = status
             if self.response_validation:
                 outgoing.status = status
                 self.refs[outgoing.ident] = packet
-                if msg.status == 'QUEUED':
-                    if ok is None:
-                        msg.status = original_status if self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE' else 'STALE'
-                    elif ok and response == 'STANDBY':
-                        msg.status = ('STANDBY' if self.state == 'LOGON ACCEPTED'
-                                      and self.service_availability == 'AVAILABLE' else 'STALE')
-                    else:
-                        msg.status = status
             else:
-                msg.status = 'STANDBY' if ok and response == 'STANDBY' else status
                 self.record('TX', f'{wire_text} / MSG {msg.ident}', status=status, unread=False,
                             response_required=False)
 
         def still_queued():
             return (self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
-                    and msg.session == self.session_id and msg.status == 'QUEUED')
+                    and msg.session == self.session_id and msg.status == queued_status)
 
         if not self._send(NO_RESPONSE, wire_text, self.refs[msg.ident].min, complete, guard=still_queued):
             return False
+        msg.status = queued_status
         if self.response_validation:
-            msg.status = 'QUEUED'
             outgoing = self.record('TX', f'{wire_text} / MSG {msg.ident}', status='QUEUED',
                                    unread=False, response_required=False)
-        else:
-            msg.status = 'SENDING'
         return True
 
     def disconnect(self):
-        if self.state!='LOGON ACCEPTED' or self.pending:
+        if not self.can_end:
             self.error='REVIEW / CLOSE MESSAGES'; return False
         def complete(ok,p):
             self.record('TX', 'LOGOFF', status='RELAYED' if ok else 'NOT SENT' if ok is None else 'UNKNOWN',

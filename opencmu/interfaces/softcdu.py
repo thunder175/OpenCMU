@@ -17,7 +17,8 @@ from ..display.renderer import Frame
 from ..pages.system import SYSTEM_MENU
 from .development import ACTIONS, DevelopmentLab, disabled_flight, fixture_airline, fixture_flight
 from ..services.weather.fixtures import SCENARIOS as WEATHER_SCENARIOS
-from .startup import CONFIG, LAB, LIVE, PREVIEW, Launch, choose_startup
+from .startup import CONFIG, LAB, LIVE, LIVE_CPDLC, PREVIEW, Launch, choose_startup
+from ..services.live_atc import LiveATC, MANUAL_PROFILES
 
 
 def blocked_exchange(*args, **kwargs):
@@ -63,7 +64,6 @@ class Emulator:
             self.link.mode = 'demo'
         from ..services.mock_atc import MockNetworkATC
         from ..services.cpdlc_lab import ProtocolLabATC
-        from ..services.live_atc import LiveATC
         service = None
         if self.lab:
             service = self.lab.make_protocol_lab(self.link)
@@ -95,7 +95,7 @@ class Emulator:
         self.task = loop.create_task(self.link.run())
         profile = ('KUSA LOGON PROBE' if kusa_trial else
                    'CPDLC RESPONSE VALIDATION' if response_config is not None else
-                   'MANUAL CPDLC REVIEW' if manual_cpdlc else 'LIVE CPDLC TRIAL' if trial_peer else
+                   'LIVE CPDLC REVIEW' if manual_cpdlc else 'LIVE CPDLC TRIAL' if trial_peer else
                    'LIVE HOPPIE / LOCAL ATC' if live else self.lab.transport if self.lab else
                    'CPDLC LAB' if protocol_lab else 'MOCK ATC' if mock_atc else 'OFFLINE')
         self.profile = profile
@@ -320,7 +320,8 @@ def parse_startup(argv=None):
     profiles = parser.add_mutually_exclusive_group()
     profiles.add_argument('--live-cpdlc', dest='live_profile', action='store_const', const='Controlled peer')
     profiles.add_argument('--kusa-trial', dest='live_profile', action='store_const', const='KUSA probe')
-    profiles.add_argument('--manual-cpdlc', dest='live_profile', action='store_const', const='Manual CPDLC')
+    profiles.add_argument('--live-sim-cpdlc', '--manual-cpdlc', dest='live_profile',
+                          action='store_const', const=LIVE_CPDLC)
     profiles.add_argument('--response-validation', dest='live_profile', action='store_const', const='Response validation')
     profiles.add_argument('--local-atc', dest='live_profile', action='store_const', const='Local ATC')
     parser.add_argument('--settings-dir', type=Path, default=ROOT, help='OpenCMU private settings directory')
@@ -337,8 +338,9 @@ def parse_startup(argv=None):
     if args.live:
         profile = args.live_profile
         if not profile:
-            legacy_manual = isinstance(experimental, dict) and experimental.get('profile') == 'manual' and 'peer' not in experimental
-            profile = 'Manual CPDLC' if legacy_manual else 'Local ATC'
+            configured = (isinstance(experimental, dict) and experimental.get('profile') in MANUAL_PROFILES
+                          and 'peer' not in experimental)
+            profile = LIVE_CPDLC if configured else 'Local ATC'
         return args.settings_dir, Launch(LIVE, live_atc=profile)
     if args.configuration:
         return args.settings_dir, Launch(CONFIG)
@@ -351,8 +353,6 @@ def parse_startup(argv=None):
 
 def live_options(root, settings_root, selection):
     """Collect this launch's consent and secret without starting a connection."""
-    from ..services.live_atc import LiveATC
-
     config = read_settings(settings_root).get('experimental_atc', {})
     profile = selection.live_atc
     options = {'live': True}
@@ -367,7 +367,7 @@ def live_options(root, settings_root, selection):
         if peer is None:
             return None
         options['trial_peer'] = peer
-    elif profile == 'Manual CPDLC':
+    elif profile == LIVE_CPDLC:
         options['manual_cpdlc'] = True
     elif profile == 'Response validation':
         if not isinstance(config, dict) or config.get('profile') != 'response-validation':

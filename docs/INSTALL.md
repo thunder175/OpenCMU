@@ -1,11 +1,11 @@
-# Installation — v0.8.7g repository baseline
+# Installation — v0.8.8 alpha
 
 ## Desktop quick start
 
 1. Install Python 3.11 or newer with Tkinter. On Windows, open `Start_OpenCMU.bat` beside `softcdu.py`. On other systems run `python softcdu.py` in the source checkout or extracted ZIP. SoftCDU needs no pip packages. For hardware or the complete regression suite, install the dependencies listed in `requirements.txt` manually.
 2. Choose **Development Lab** for an offline session. **Advanced options** selects Protocol Lab, Local ATC, Mock ATC, or Response Validation Mock. Select **Pagani fixture** or **Raw loadsheet fixture** to override the test airline for that launch. Configured airline uses your saved profile.
 3. Choose **Integrated Preview** for the synthetic native MENU or **Configuration** to open the shared CONFIG pages offline. Use **Session → Back to startup selector** when finished. The selector remembers the offline transport and test-airline preference.
-4. Choose **Live Simulation** only for an authorized simulation session. Advanced options offers Local ATC with live ACARS, Manual CPDLC, Controlled peer, KUSA probe and Response validation. Confirm live permission for each launch before connecting. Manual and KUSA remain response-disabled. Controlled peer and response validation keep their existing authorization requirements. Close any other live runtime using the same callsign.
+4. Choose **Live Simulation** only for an authorized simulation session. Local ATC with live ACARS is the default. Advanced options offers **Live CPDLC** for manual logon and uplink review, plus Controlled peer, KUSA probe and Response validation for coordinated testing. Confirm live permission for each launch before connecting. Close any other live runtime using the same callsign.
 
 The desktop reads its usual private settings directory. Use `--settings-dir PATH` to inspect or configure a separate local directory. Live launches use the standard private credential lookup, with a masked prompt when no credential is available. TLS verification stays enabled. Install a trusted local CA for your environment if needed. SoftCDU history is temporary by default. `--persist-atc` enables local legacy history explicitly.
 
@@ -21,7 +21,7 @@ The desktop reads its usual private settings directory. Use `--settings-dir PATH
 | Start_Live_CPDLC_Trial.bat | Live Simulation → Controlled peer, or `python softcdu.py --live --live-cpdlc` |
 | Start_KUSA_Trial.bat | Live Simulation → KUSA probe, or `python softcdu.py --live --kusa-trial` |
 
-`--live --manual-cpdlc` and `--live --response-validation` remain available. For direct offline setup use `--configuration`. The historical batch wrappers remain in source for reference. Deployment includes one desktop batch file. The MobiFlight integrated entry point is separate.
+`--live --live-sim-cpdlc` selects Live CPDLC. The older `--live --manual-cpdlc` spelling still selects it. For direct offline setup use `--configuration`. The historical batch wrappers remain in source for reference. Deployment includes one desktop batch file. The MobiFlight integrated entry point is separate.
 
 ### Development Lab quick start
 
@@ -220,4 +220,18 @@ Verify launch from a directory containing spaces and confirm that the extracted 
 
 For diagnostic capture, set `"diagnostics": true` inside the private `"weather"` object in `config.json` and restart. SoftCDU and MobiFlight write `weather-diagnostics.jsonl` in the active settings directory. It rotates at 128 KiB with one backup. See the [weather diagnostic reference](WEATHER_PROVIDERS.md).
 
-December 7, 2026 v0.8.7e live simulation testing confirmed KIAD bounded no-data handling, KRDU general ATIS and independent KCLT arrivals and departures. KIND's general bulletin was rejected under DEP during v0.8.7e selection. Live v0.8.7f testing also exposed a METAR ACARS INFO wrapper in the inbox. Live v0.8.7g testing reported an unexpected OLD status and a persistent ATIS RECEIVED notification. A live retest of the corrected interaction and physical acceptance are pending.
+December 7, 2026 v0.8.7e live simulation testing confirmed KIAD bounded no-data handling, KRDU general ATIS and independent KCLT arrivals and departures. KIND's general bulletin was rejected under DEP during v0.8.7e selection. Live v0.8.7f testing also exposed a METAR ACARS INFO wrapper in the inbox. The operator accepted the v0.8.7g SoftCDU baseline after the message review and scratchpad corrections. Physical verification and validation remain deferred.
+
+### v0.8.8 independent CPDLC acceptance
+
+For SoftCDU, select **Live Simulation → Advanced options → Live CPDLC** for read-only CPDLC review. For a captain CDU trial, merge `"mode": "live", "experimental_atc": {"profile": "live-sim"}` into the private settings and restart. The previous `manual` profile value is still supported. The profile sends confirmed logon and logoff messages and blocks all pilot replies and pilot-initiated requests. Use the existing Lua, MobiFlight and native MENU installation. Local ATC is still available on both terminals.
+
+Use the [response-validation configuration](#v084-experimental-cpdlc-response-validation) for the following coordinated tests. Exchange only benign synthetic text with independently implemented, explicitly consenting endpoints. First agree on the authorized simulation network, endpoint and fresh pilot identifiers, an independent contact channel and a stop condition. Use distinct endpoint and pilot logs so receipt can be compared with the relay result.
+
+1. On SoftCDU, connect ACARS and verify the pilot identity. Cancel one logon at VERIFY, then send a confirmed logon. At the peer, record the received reference. Return a matching acceptance or rejection. Confirm that LINK, LOGON RELAYED, peer acceptance and SERVICE show distinct states. Send an informational message and verify review and MSG.
+2. Send two concurrent dialogues, then exercise each supported reply family with WU, R and AN fixtures. Review all pages. Test STANDBY and a final reply on one dialogue while the other is pending. Check the downlink at the peer for literal response text, N, and MRN equal to the selected uplink MIN. Record RELAYED and peer receipt as separate results.
+3. Replay an identical packet, then send a conflicting packet with the same pending MIN. Verify one displayed dialogue and blocked replies after conflict. Check that recognized service withdrawal removes outstanding reply prompts. Use the offline suite to exercise queued sends, interrupted delivery and recovery without retransmission.
+4. Close the dialogues and send a confirmed LOGOFF. Check N with blank MRN at the peer. Verify remote closure through the independent channel before selecting PEER CLOSED. Log on to a second authorized station, try a delayed packet with the old reference, and verify isolation, read-only archive access and continuity of the ACARS link, adopted OFP and accepted loadsheet. After link loss or uncertain delivery, reconcile the remote session before any new logon.
+5. Record both software revisions, profile, outcomes and redacted message references. Where peer behavior differs, retain the restriction pending review and applicable simulation-network authorization. KUSA remains a separate response-disabled probe.
+
+Hardware-in-the-loop verification and validation are deferred. When scheduled, repeat the parked hardware checks above on the target FlightFactor 757/767 setup. Check the three reply LSK positions, page-by-page review and displayed verification, combined MSG in native FMC and OpenCMU modes, watchdog fallback and recovery. The bridge does not acknowledge the physical display contents to OpenCMU.

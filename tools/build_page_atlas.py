@@ -38,7 +38,7 @@ ATC_REFERENCES = {
     'LOGON': ('17-1 to 17-8', '1L facility and 2L flight number. OpenCMU relay, service and recovery states; no ADS or tail-number prerequisite.'),
     'INDEX': ('17-20', 'REQUEST 2L, LOG 4L and LOGON/STATUS 5L. Archive and test actions are OpenCMU extensions.'),
     'LOG': ('17-51', 'Right LSK opens a displayed message. Local five-row list and archive preserve session scope.'),
-    'UPLINK': ('17-21, 17-22, 17-37', 'UTC heading, pagination and review. Simplified response actions; no FMC load, print or armed reports.'),
+    'UPLINK': ('17-21, 17-22, 17-37', 'UTC heading and pagination. Eligible live test replies use 4L standby, 5L negative and 5R positive.'),
     'VERIFY RESPONSE': ('17-25', 'Explicit confirmation. Simulated response categories and peer reference are OpenCMU-specific.'),
     'REQUEST': ('17-30', 'Altitude 1L, speed 2L and route 4L. Voice shortcut retained. Unsupported request elements are omitted.'),
     'ALTITUDE': ('17-31', 'One value at 1L; no position-derived climb/descent or combined reasons.'),
@@ -416,8 +416,19 @@ def build_pages():
         trial.state, trial.service_availability = 'LOGON ACCEPTED', 'AVAILABLE'
         atc.open(trial.messages[-1])
         pages.append(capture(session, 'ATC', 'UPLINK', 'validation'))
-        c.atc.key(c, 5)
+        c.atc.key(c, 11)
         pages.append(capture(session, 'ATC', 'VERIFY RESPONSE', 'validation'))
+        review = LiveATC.from_config(link, {'profile': 'live-sim'})
+        atc.service, atc.station = review, 'SIMA'
+        review.peer = review.station = atc.station
+        review.flight = link.active
+        review.logon_id = review.session_id = 1
+        review.state, review.active = 'LOGON ACCEPTED', True
+        review.receive('PAC42', 'SIMA', '/data2/21/1/WU/' + BODY)
+        atc.go('LOGON')
+        pages.append(capture(session, 'ATC', 'LOGON', 'live review with unread uplink'))
+        atc.open(review.messages[-1])
+        pages.append(capture(session, 'ATC', 'UPLINK', 'live review only'))
         session.menu()
         (root/'config.json').write_text('{invalid JSON')
         session.key(10)
