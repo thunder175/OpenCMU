@@ -6,6 +6,26 @@ This is the cumulative design record; earlier sections describe historical relea
 
 OpenCMU is hardware-first and MobiFlight-centric. The FlightFactor 757/767 with a Winwing PFP-4 captain CDU is the primary integration reference. Native FMC coexistence, the existing hardware mapping, Lua routing, the bridge probe and the heartbeat define the physical integration contract. Changes to shared communications pages use that contract through the captain runtime. SoftCDU provides a complementary standalone terminal with the same communications logic, synthetic cockpit preview, and an offline development and validation surface.
 
+## CDU human-machine interface design principle
+
+Use these design authorities in priority order, within their respective scopes.
+
+| Priority | Design authority |
+| --- | --- |
+| 1 | Honeywell Pegasus FMS documentation for CDU layout, prompts and interaction |
+| 2 | Boeing 757/767 FCOM for system behavior and operational indications |
+| 3 | BlueBird 757 documentation for ACARS/AOC implementation and presentation |
+| 4 | Hoppie protocol requirements and corroborated simulation implementations |
+| 5 | OpenCMU design principles where reference documentation is silent |
+
+Actionable line-select key (LSK) prompts shall appear only when the associated function is available and appropriate to the current system state, unless the applicable reference documentation explicitly specifies otherwise.
+
+Documented avionics presentation and interaction conventions take precedence over OpenCMU-specific interface preferences. Where the references are silent, favor minimal visual clutter, contextual actions, consistent navigation, and separation of operational information from engineering diagnostics.
+
+Record each intentional deviation from the reference documentation with its supporting rationale in [PAGE_FIDELITY.md](docs/PAGE_FIDELITY.md).
+
+For the v0.8.9 presentation review and subsequent CDU work, prioritize reference fidelity first, intuitive implementation second, and software convenience third.
+
 ## Original design baseline — 0.6.5
 
 For flight simulation only. One application, multiple terminals.
