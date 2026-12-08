@@ -2,7 +2,7 @@
 No real aviation use; no automatic messages, handoffs or flight control.
 """
 from .virtual_atc import VirtualATC
-from .cpdlc_codec import Packet, encode, decode, CodecError, NO_RESPONSE, RESPONSES, response_wire_text
+from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
 from .hoppie import CALL
 from .structured_atc import LIVE_REQUEST_KINDS, RequestDraft, live_request_body
 import re
@@ -11,7 +11,12 @@ VALIDATION_PEER = re.compile(r'OCMUT[A-Z0-9]{1,3}')
 VALIDATION_PENDING = frozenset(('OPEN', 'REVIEWED', 'STANDBY'))
 ACTIONABLE_STATES = VALIDATION_PENDING | {'QUEUED', 'SENDING'}
 REQUEST_PENDING = frozenset(('PENDING', 'STANDBY', 'REPLY OPEN'))
-LOGON_DENIALS = frozenset(('LOGON REJECTED', 'UNABLE LOGON, REVERT TO VOICE'))
+LOGON_DENIALS = frozenset(('LOGON REJECTED', 'UNABLE', 'UNABLE LOGON, REVERT TO VOICE'))
+KUSA_OUTSIDE_COVERAGE = 'OUTSIDE OF KUSA COVERAGE'
+KUSA_AVAILABLE = frozenset(('ATC COMMS ESTABLISHED', 'ATC COMMS ESTABLISHED. CPDLC SERVICES AVAILABLE'))
+KUSA_REQUEST_DENIED = 'UNABLE. CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'
+KUSA_UNAVAILABLE = frozenset(('ATC COMMS TERMINATED', KUSA_REQUEST_DENIED))
+KUSA_FINAL_DENIALS = frozenset(('UNABLE. REVERT TO VOICE', KUSA_REQUEST_DENIED))
 UNAVAILABLE_NOTICES = frozenset({
     'CPDLC NOT IN USE',
     'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION',
@@ -47,6 +52,7 @@ class LiveATC(VirtualATC):
         self.dialogues = {}  # Current peer MIN to local inbound message
         self.session_stations = {}
         self.reused_station = False
+        self.prior_unreferenced = {}
         self.connection_generation = 0
         self.state='OFF'; self.error=''; self.uncertain=False
         self.service_availability = 'UNKNOWN'
@@ -82,7 +88,7 @@ class LiveATC(VirtualATC):
         if self.response_validation:
             return value in self.validation_peers
         if self.live_sim:
-            return re.fullmatch(r'[A-Z]{4}', value) is not None and value not in ('DEMO', 'KUSA')
+            return re.fullmatch(r'[A-Z]{4}', value) is not None and value != 'DEMO'
         if self.manual:
             return re.fullmatch(r'[A-Z0-9]{4}', value) is not None and value != 'DEMO'
         return value == self.peer
@@ -93,7 +99,7 @@ class LiveATC(VirtualATC):
 
     @property
     def can_confirm_closure(self):
-        return not self.inflight and (self.state == 'END RELAYED' or
+        return not self.inflight and ((not self.live_sim and self.state == 'END RELAYED') or
             self.sequential and self.state in ('RECOVERY REQUIRED', 'UNCERTAIN', 'REVIEW REQUIRED'))
 
     @property
@@ -102,7 +108,10 @@ class LiveATC(VirtualATC):
                 and not self.uncertain and not self.pending and not self.pending_request)
 
     @property
-    def locked(self): return self.state not in ('OFF','REJECTED','LOGON REJECTED','PEER CLOSED','LOCAL CLOSED')
+    def locked(self):
+        if self.live_sim and self.state == 'END RELAYED':
+            return False
+        return self.state not in ('OFF', 'REJECTED', 'LOGON REJECTED', 'PEER CLOSED', 'LOCAL CLOSED')
     @property
     def link_online(self):
         return self.link.mode == 'live' and bool(self.link.active) and self.link.status in ('LINK READY', 'CONNECTED')
@@ -131,7 +140,8 @@ class LiveATC(VirtualATC):
     def request_ready(self):
         return (self.live_sim and self.active and self.state == 'LOGON ACCEPTED' and self.online
                 and not self.uncertain and not self.inflight and self.service_availability != 'UNAVAILABLE'
-                and not self.pending_request and self.next_min < 63)
+                and (self.peer != 'KUSA' or self.service_availability == 'AVAILABLE')
+                and not self.pending_request and self.next_min < MAX_MESSAGE_ID)
 
     @property
     def request_kinds(self):
@@ -189,8 +199,10 @@ class LiveATC(VirtualATC):
     def _send(self,ra,body,mrn,complete,*,guard=None):
         if not self.online or self.inflight or self.uncertain or self.link.active!=self.flight:
             self.error='CHECK LINK / SESSION'; return False
-        if self.next_min>63 or (self.next_min==63 and body!='LOGOFF'):
-            self.error='ID LIMIT - END TRIAL'; return False
+        limit = MAX_MESSAGE_ID if self.live_sim else 63
+        if self.next_min > limit or (self.next_min == limit and body != 'LOGOFF'):
+            self.error = 'ID LIMIT - END SESSION'
+            return False
         packet=Packet(self.next_min,mrn,ra,body)
         generation = self.connection_generation
         epoch = self.link.connection_epoch
@@ -226,7 +238,7 @@ class LiveATC(VirtualATC):
         # Legacy trials allow one session. Sequential profiles retain the launch-wide ID budget.
         if not self.can_start:
             self.error='RESTART WITH FRESH ID'; return False
-        previous_peer = self.peer
+        previous_peer, previous_flight = self.peer, self.flight
         if self.sequential:
             self.peer = station
         self.flight=flight
@@ -240,9 +252,12 @@ class LiveATC(VirtualATC):
             self.record('TX', p.body, status='RELAYED' if ok else 'NOT SENT' if ok is None else 'UNKNOWN',
                         unread=False, response_required=False)
         if not self._send('Y','REQUEST LOGON',None,complete):
-            self.peer = previous_peer
+            self.peer, self.flight = previous_peer, previous_flight
             return False
         if self.sequential:
+            if self.live_sim and self.seen:
+                prior = self.prior_unreferenced.setdefault((previous_flight, previous_peer), set())
+                prior.update(packet for packet in self.seen.values() if packet.mrn is None)
             self.reused_station = station in self.session_stations.values()
             for message in self.messages:
                 message.unread = False
@@ -277,13 +292,15 @@ class LiveATC(VirtualATC):
             self.rejected += 1
             return False
         request = self.requests.get(p.mrn)
-        if self.live_sim and (p.min < 1 or (p.mrn is not None and p.mrn != self.logon_id and request is None)
-                              or (self.reused_station and p.mrn is None)):
+        if self.live_sim and (p.min < 1 or (p.mrn is not None and p.mrn != self.logon_id and request is None)):
             self.rejected += 1
             return False
         if self.manual and ((p.mrn is not None and p.mrn != self.logon_id)
                             or (self.reused_station and p.mrn is None)):
             # An unsolicited uplink has no session discriminator on the wire.
+            self.rejected += 1
+            return False
+        if self.live_sim and p.mrn is None and p in self.prior_unreferenced.get((owner, peer), ()):
             self.rejected += 1
             return False
         if p.min in self.seen:
@@ -297,13 +314,17 @@ class LiveATC(VirtualATC):
                 self.link.wake()
             return False
         body=p.body.strip().upper()
-        text = ' '.join(body.replace('@', ' ').split())
+        text = ' '.join(body.replace('@_@', ' ').replace('@', ' ').split())
+        kusa = self.live_sim and peer == 'KUSA'
+        notice = text.rstrip('.')
         if self.state=='LOGON RELAYED':
             session_text = (LOGON_DENIALS if self.live_sim else {'LOGON REJECTED'}) | {'LOGON ACCEPTED'}
-            if p.mrn!=self.logon_id or p.ra not in ('N','NE') or text not in session_text:
+            if kusa:
+                session_text |= {KUSA_OUTSIDE_COVERAGE}
+            if p.mrn != self.logon_id or p.ra not in ('N', 'NE') or notice not in session_text:
                 if self.kusa_trial: self._diagnostic(raw)
                 return False
-            self.active=text=='LOGON ACCEPTED'
+            self.active = notice == 'LOGON ACCEPTED'
             self.logon_reply_id = p.min
             self.state = 'LOGON ACCEPTED' if self.active else 'LOGON REJECTED' if self.sequential else 'REJECTED'
             self.record('RX',p.body,status='INFO',response_required=False)
@@ -312,20 +333,25 @@ class LiveATC(VirtualATC):
             management = informational or not self.response_validation
             if self.live_sim and request is not None and request.status not in REQUEST_PENDING:
                 return False
-            if management and (body.startswith(('HANDOVER', 'NEXT DATA AUTHORITY'))
-                               or body in ('LOGOFF', 'LOG OFF', 'END SERVICE')):
+            if management and (text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY'))
+                               or notice in ('LOGOFF', 'LOG OFF', 'END SERVICE')
+                               or (kusa and informational and notice == KUSA_OUTSIDE_COVERAGE)):
                 self.record('RX',p.body.replace('@','\n'),status='INFO',response_required=False)
-                self.state='REVIEW REQUIRED'; self.active=False; self.error='CHECK PEER / END TRIAL'
+                self.state='REVIEW REQUIRED'; self.active=False; self.error='CHECK ATC / SESSION'
                 self.service_availability = 'UNKNOWN'
                 self.invalidate_pending()
             elif management and body.startswith(('LOGON ACCEPTED', 'LOGON REJECTED', 'REQUEST LOGON')):
                 return False
             else:
                 # The display already treats @ as a line break in CPDLC text.
-                if informational and text in UNAVAILABLE_NOTICES:
+                if informational and (text in UNAVAILABLE_NOTICES or notice in UNAVAILABLE_NOTICES
+                                      or (kusa and notice in KUSA_UNAVAILABLE)):
+                    if request and request.status in REQUEST_PENDING and kusa and notice == KUSA_REQUEST_DENIED:
+                        request.status = 'UNABLE'
                     self.service_availability = 'UNAVAILABLE'
                     self.invalidate_pending()
-                if self.live_sim and informational and text == 'CPDLC NOW IN USE':
+                if self.live_sim and informational and (notice == 'CPDLC NOW IN USE'
+                                                         or (kusa and notice in KUSA_AVAILABLE)):
                     self.service_availability = 'AVAILABLE'
                 if request and request.status == 'REPLY OPEN':
                     # A second answer cannot displace the outstanding clearance dialogue.
@@ -338,8 +364,10 @@ class LiveATC(VirtualATC):
                 if request and request.status in REQUEST_PENDING:
                     if supported:
                         request.status = 'REPLY OPEN'
-                    elif informational and text in ('STANDBY', 'UNABLE'):
-                        request.status = text
+                    elif informational and notice == 'STANDBY':
+                        request.status = 'STANDBY'
+                    elif informational and (notice == 'UNABLE' or (kusa and notice in KUSA_FINAL_DENIALS)):
+                        request.status = 'UNABLE'
                 m=self.record('RX',p.body.replace('@','\n'),status=status,response_required=supported and not self.manual)
                 self.refs[m.ident]=p
                 if supported and not self.manual:
@@ -431,7 +459,7 @@ class LiveATC(VirtualATC):
                 self.active = False
                 self.service_availability = 'UNKNOWN'
                 self.state = 'END RELAYED'
-                self.error = 'CHECK REMOTE PEER'
+                self.error = '' if self.live_sim else 'CHECK REMOTE PEER'
         if not self._send(NO_RESPONSE, 'LOGOFF', None, complete): return False
         self.state='END SENDING'; return True
 

@@ -116,7 +116,7 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
         for char in text:
             self.state.session.key(KEYS[char])
 
-    async def logon(self):
+    async def logon(self, station='SIMA'):
         self.app.select(2)
         self.app.go('STATUS')
         self.type_keys('TEST1')
@@ -128,13 +128,13 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.pages.station, '')
         self.state.session.key(7)
         self.assertEqual(self.app.notice, 'ENTER ATS UNIT AT 1L')
-        self.type_keys('KUSA')
+        self.type_keys('DEMO')
         self.state.session.key(1)
         self.state.session.key(7)
         self.assertEqual(self.pages.station, '')
         self.assertEqual([call[0] for call in self.calls], ['ping'])
         self.app.scratch = ''
-        self.type_keys('SIMA')
+        self.type_keys(station)
         self.state.session.key(1)
         self.state.session.key(7)
         self.assertIn('CONFIRM>', frame_text(self.state.current()))
@@ -142,14 +142,32 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
         await self.drain()
         self.assertEqual(self.service.state, 'LOGON RELAYED')
         self.assertIn('LOGON RELAYED', frame_text(self.state.current()))
-        self.assertEqual(self.calls[-1][2], 'SIMA')
+        self.assertEqual(self.calls[-1][2], station)
         self.assertEqual(decode(self.calls[-1][3]).body, 'REQUEST LOGON')
-        await self.poll(ACCEPTED)
+        await self.poll((station, *ACCEPTED[1:]))
         self.assertEqual(self.service.state, 'LOGON ACCEPTED')
         self.assertEqual(self.service.service_availability, 'UNKNOWN')
         self.assertIn('LOGON ACCEPTED', frame_text(self.state.current()))
         self.assertIn('UNKNOWN', frame_text(self.state.current()))
         self.service.mark_read(self.service.messages[-1])
+
+    async def test_captain_selects_kusa_and_enables_operational_cdu_controls(self):
+        self.compose()
+        async with running(self.link.run()):
+            await self.logon('KUSA')
+            self.assertFalse(self.service.request_ready)
+            await self.poll(('KUSA', 'cpdlc', '/data2/13//NE/ATC COMMS ESTABLISHED. CPDLC SERVICES AVAILABLE.'),
+                            ('KUSA', 'cpdlc', '/data2/14//WU/BENIGN SIM TEST'))
+            self.assertTrue(self.service.request_ready)
+            self.pages.go('INDEX')
+            self.assertIn('<REQUEST', frame_text(self.state.current()))
+            self.pages.open(self.service.dialogues[14])
+            self.state.current()
+            self.state.session.key(11)
+            self.assertIn('SEND>', frame_text(self.state.current()))
+            self.state.session.key(11)
+            await self.drain()
+            self.assertEqual((self.calls[-1][2], decode(self.calls[-1][3]).mrn), ('KUSA', 14))
 
     async def test_mixed_poll_msg_native_fmc_and_relayed_response(self):
         self.compose()

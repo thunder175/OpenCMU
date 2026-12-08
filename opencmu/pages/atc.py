@@ -112,7 +112,7 @@ class ATCPages:
                     elif svc.connect(self.station,c.fields['flight']): self.selected=None; c.notice='LOGON QUEUED'
                     else: c.notice=svc.error
                 elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
-                elif code==10 and svc.locked and not svc.inflight: self.go('TRIAL RESET')
+                elif code==10 and svc.locked and not svc.inflight: self.go('SESSION RESET')
                 elif code==6: self.go('INDEX')
                 elif code==12 and svc.unread:
                     self.log_scope='CURRENT'; self.go('LOG')
@@ -213,7 +213,7 @@ class ATCPages:
                         c.notice = 'LOGON QUEUED'
                     else:
                         c.notice = svc.error
-        elif s=='TRIAL RESET' and external:
+        elif s=='SESSION RESET' and external:
             if code==6: self.go('LOGON')
             elif code==11 and (not live_sim or self.confirmation_rendered) and svc.reset(): self.go('LOGON'); c.notice=svc.error
         elif s=='PEER CLOSE VERIFY' and external:
@@ -352,7 +352,7 @@ class ATCPages:
                 self.confirmation_rendered = True
                 f.pair(10, '', 'CONFIRM>')
             f.pair(12, '<CANCEL')
-        elif s=='TRIAL RESET':
+        elif s=='SESSION RESET':
             self.confirmation_rendered = True
             f.heading('RESET LOCAL SESSION'); f.center(4,'CHECK REMOTE PEER FIRST'); f.center(6,'NO REMOTE LOGOFF SENT',1); f.pair(10,'','CONFIRM>'); f.pair(12,'<CANCEL')
         elif s=='PEER CLOSE VERIFY':
@@ -416,7 +416,7 @@ class ATCPages:
             f.heading('VERIFY ATC REQUEST')
             for row, line in enumerate(textwrap.wrap(self.request_draft.body, 24), 2):
                 f.put(row, line)
-            f.pair(4, 'SIM STATION', svc.station)
+            f.pair(4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
             if live_sim:
                 f.pair(6, 'FLIGHT', svc.flight)
             if (svc.request_ready and self.request_session == svc.session_id and not c.scratch
@@ -485,13 +485,13 @@ class ATCPages:
         elif s=='VERIFY TEXT':
             f.heading('VERIFY TEST REQUEST'); f.put(2,self.draft); f.pair(10,'','SEND>'); f.pair(12,'<CANCEL')
         elif s=='END VERIFY':
-            f.heading('END SIM SESSION' if external else 'END LOCAL SESSION')
+            f.heading('END ATC SESSION' if external else 'END LOCAL SESSION')
             if external and not svc.can_end:
                 f.center(4, 'END NOT AVAILABLE')
             else:
-                f.center(4, 'SEND LOGOFF TO PEER?' if external else 'END THIS TEST SESSION?')
+                f.center(4, 'SEND ATC LOGOFF?' if external else 'END THIS TEST SESSION?')
                 if live_sim:
-                    f.pair(6, 'SIM STATION', svc.station)
+                    f.pair(6, 'ATS UNIT', svc.station)
                     f.pair(8, 'FLIGHT', svc.flight)
                 self.confirmation_rendered = True
                 f.pair(10, '', 'CONFIRM>')

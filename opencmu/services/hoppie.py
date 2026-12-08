@@ -224,7 +224,7 @@ class Link:
 
     def submit_cpdlc(self,peer,packet,done,guard=None):
         if self.mode!='live' or not self.cpdlc_handler or peer!=self.cpdlc_handler.peer:
-            return 'CPDLC TRIAL DISABLED'
+            return 'CPDLC NOT AVAILABLE'
         return self.submit('cpdlc',peer,packet,done,guard)
 
     async def request(self,kind,peer='SERVER',packet='', *, guard=None):

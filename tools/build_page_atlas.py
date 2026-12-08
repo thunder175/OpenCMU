@@ -48,7 +48,7 @@ ATC_REFERENCES = {
     'VERIFY REQUEST': ('17-36', 'Pilot review followed by SEND at 5R. Live Simulation shows the wire text, station and flight.'),
 }
 ATC_SCREENS = (set(ATC_REFERENCES) - {'ALTITUDE', 'SPEED', 'ROUTE', 'VOICE'} | {
-    'REQUEST ENTRY', 'VERIFY LOGON', 'TRIAL RESET', 'PEER CLOSE VERIFY', 'LAB RESET', 'TEST SCENARIOS',
+    'REQUEST ENTRY', 'VERIFY LOGON', 'SESSION RESET', 'PEER CLOSE VERIFY', 'LAB RESET', 'TEST SCENARIOS',
     'FREE TEXT', 'VERIFY TEXT', 'END VERIFY',
 })
 AOC_REFERENCES = {
@@ -383,7 +383,7 @@ def build_pages():
         trial.state, trial.active = 'LOGON ACCEPTED', True
         trial.receive('PAC42', 'OCMUT1', '/data2/20/1/AN/' + BODY)
         for name in sorted(ATC_SCREENS):
-            atc.service = trial if name in ('VERIFY LOGON', 'TRIAL RESET', 'PEER CLOSE VERIFY') else lab if name == 'LAB RESET' else local
+            atc.service = trial if name in ('VERIFY LOGON', 'SESSION RESET', 'PEER CLOSE VERIFY') else lab if name == 'LAB RESET' else local
             atc.go(name)
             atc.station = 'DEMO'
             atc.selected = uplink

@@ -130,8 +130,8 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unreferenced_uplinks_and_revisited_station(self):
         await self.logon()
-        await self.poll(('SIMA', '/data2/12//WU/BENIGN STATION UPLINK'),
-                        ('SIMA', '/data2/13//Y/UNSUPPORTED COMMAND'))
+        uplink = ('SIMA', '/data2/12//WU/BENIGN STATION UPLINK')
+        await self.poll(uplink, ('SIMA', '/data2/13//Y/UNSUPPORTED COMMAND'))
         message = self.atc.dialogues[12]
         self.assertEqual(self.atc.messages[-1].status, 'UNSUPPORTED')
         self.atc.mark_read(message)
@@ -139,13 +139,51 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         await self.drain()
         self.assertTrue(self.atc.disconnect())
         await self.drain()
-        self.assertTrue(self.atc.confirm_peer_closed())
+        self.assertEqual(self.atc.state, 'END RELAYED')
+        self.assertFalse(self.atc.can_confirm_closure)
         await self.logon()
-        await self.poll(('SIMA', '/data2/12//WU/OLD QUEUED UPLINK'),
-                        ('SIMA', '/data2/13/1/WU/OLD SESSION REFERENCE'))
-        self.assertFalse(self.atc.pending)
+        await self.poll(uplink, ('SIMA', '/data2/13/1/WU/OLD SESSION REFERENCE'),
+                        ('SIMA', '/data2/12//WU/NEW STATION UPLINK'))
+        self.assertEqual([msg.body for msg in self.atc.pending], ['NEW STATION UPLINK'])
         self.assertEqual(len(self.link.dispatcher.held), 2)
         self.assertIn(message, self.atc.archive)
+
+    async def test_kusa_service_lifecycle_and_message_ids_beyond_trial_limit(self):
+        self.atc.next_min = 64
+        await self.logon('KUSA')
+        self.assertEqual(self.packets[-1], ('KUSA', Packet(64, None, 'Y', 'REQUEST LOGON')))
+        self.assertFalse(self.atc.request_ready)  # Hub logon and staffed service are separate.
+        await self.poll(('KUSA', '/data2/12//NE/CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'),
+                        ('SIMA', '/data2/13//NE/ATC COMMS ESTABLISHED. CPDLC SERVICES AVAILABLE.'))
+        self.assertFalse(self.atc.request_ready)
+        await self.poll(('KUSA', '/data2/13//NE/ATC COMMS ESTABLISHED.@_@CPDLC SERVICES AVAILABLE.'))
+        self.assertTrue(self.atc.request_ready)
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'ARTIP')))
+        await self.drain()
+        self.assertEqual(self.packets[-1], ('KUSA', Packet(65, None, 'Y', 'REQUEST DIRECT TO ARTIP')))
+        await self.poll(('KUSA', '/data2/14/65/NE/UNABLE. REVERT TO VOICE.'))
+        self.assertEqual(self.atc.requests[65].status, 'UNABLE')
+        await self.poll(('KUSA', '/data2/15//NE/ATC COMMS TERMINATED.'))
+        self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
+        self.assertEqual(self.atc.service_availability, 'UNAVAILABLE')
+        self.assertFalse(self.atc.request_ready)
+        await self.poll(('KUSA', '/data2/16//NE/ATC COMMS ESTABLISHED.'))
+        self.assertTrue(self.atc.request_ready)
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('SPEED', '250')))
+        await self.drain()
+        await self.poll(('KUSA', '/data2/17/66/NE/UNABLE. CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION'))
+        self.assertEqual(self.atc.requests[66].status, 'UNABLE')
+        self.assertFalse(self.atc.request_ready)
+        self.assertTrue(self.atc.can_end)
+
+    async def test_kusa_coverage_denial_requires_the_pending_logon_reference(self):
+        self.assertTrue(self.atc.connect('KUSA', 'TEST42'))
+        await self.drain()
+        await self.poll(('KUSA', '/data2/11//NE/OUTSIDE OF KUSA COVERAGE'))
+        self.assertEqual(self.atc.state, 'LOGON RELAYED')
+        await self.poll(('KUSA', '/data2/12/1/NE/OUTSIDE OF KUSA COVERAGE'))
+        self.assertEqual(self.atc.state, 'LOGON REJECTED')
+        self.assertFalse(self.atc.request_ready)
 
     async def test_unavailability_during_pacing_cancels_queued_request(self):
         await self.logon()

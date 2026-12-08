@@ -270,6 +270,8 @@ class ConfigPages:
         service = c.atc.service
         if not getattr(service, 'external_trial', False):
             return 'LOCAL / OFFLINE'
+        if service.live_sim:
+            return 'LIVE SIMULATION'
         if service.response_validation:
             return 'RESPONSE VALIDATION'
         if service.kusa_trial:
