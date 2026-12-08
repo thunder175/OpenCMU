@@ -5,6 +5,7 @@ import random
 import re
 import ssl
 import time
+import urllib.error
 import urllib.request
 import urllib.parse
 from pathlib import Path
@@ -17,6 +18,11 @@ ALLOWED_REQUESTS = frozenset({'ping', 'poll', 'inforeq', 'telex'})
 
 URL = 'https://www.hoppie.nl/acars/system/connect.html'
 CALL = re.compile(r'[A-Z0-9]{1,8}\Z')
+POLL_DELAYS = ((45, 75), (90, 150), (180, 300), (360, 600))
+AUTH_REJECTION = re.compile(
+    r'\b(?:invalid logon|illegal logon code|invalid code|logon code (?:is )?(?:invalid|unknown)|'
+    r'authentication failed|not authorized)\b', re.I)
+STOP_REASONS = frozenset(('CALLSIGN IN USE', 'HOPPIE AUTH FAILED', 'WEATHER AUTH FAILED', 'SET HOPPIE CODE'))
 
 class ProtocolError(Exception):
     pass
@@ -55,17 +61,20 @@ def groups(text, *, separated=False):
 
 
 def parse_response(raw, kind, *, packet='', weather_secret=''):
+    raw = raw.strip()
+    success = re.match(r'^ok(?:\s|$|\{)', raw, re.I)
+    if not success and 'callsign already in use' in raw.lower():
+        raise ProtocolError('CALLSIGN IN USE')
     if kind == 'inforeq':
         from .weather.wire import WEATHER_PACKET, decode_reply
         weather = WEATHER_PACKET.fullmatch(packet)
         if weather:
             return decode_reply(raw, weather[1].lower(), weather[2].upper(), groups, ProtocolError,
                                 secret=weather_secret)
-    raw = raw.strip()
-    if not re.match(r'^ok(?:\s|$|\{)',raw, re.I):
-        if kind == 'inforeq' and re.search(r'invalid logon|authentication failed|not authorized', raw, re.I):
-            raise ProtocolError('WEATHER AUTH FAILED')
-        raise ProtocolError('CALLSIGN IN USE' if 'callsign already in use' in raw.lower() else 'SERVER REJECTED')
+    if not success:
+        if AUTH_REJECTION.search(raw):
+            raise ProtocolError('WEATHER AUTH FAILED' if kind == 'inforeq' else 'HOPPIE AUTH FAILED')
+        raise ProtocolError('SERVER REJECTED')
     body = raw[2:].strip()
     if kind == 'poll':
         out = []
@@ -127,6 +136,7 @@ class Link:
         self._credential=credential
         self.mode='demo'; self.status='STANDBY'; self.active=''; self.error=''; self.busy=False
         self.history=[]; self.actions=asyncio.Queue(); self.next_poll=None; self.last_request=0
+        self.poll_failures = 0
         self.cpdlc_handler=None
         self.loadsheet = None
         self.weather = None
@@ -205,6 +215,7 @@ class Link:
             self.weather.reset()
         self.active = ''
         self.next_poll = None
+        self.poll_failures = 0
         self.status = 'STANDBY'
         if self.cpdlc_handler:
             self.cpdlc_handler.connection_reset()
@@ -226,13 +237,29 @@ class Link:
         if guard is not None and not guard():
             raise TransmissionCancelled
         code=resolve_credential(self._credential, self.root)
-        if not code: raise ProtocolError('SET HOPPIE CODE')
+        if not code:
+            raise self.connection_rejection(kind, ProtocolError('SET HOPPIE CODE'))
         # Serialize requests and keep deliberate actions separated.
         await asyncio.sleep(max(0,3-(time.monotonic()-self.last_request)))
         if guard is not None and not guard():
             raise TransmissionCancelled
         self.last_request=time.monotonic()
-        return await asyncio.to_thread(self.exchange,code,self.active,kind,peer,packet)
+        try:
+            return await asyncio.to_thread(self.exchange,code,self.active,kind,peer,packet)
+        except urllib.error.HTTPError as error:
+            if error.code == 401:
+                raise self.connection_rejection(kind, ProtocolError('HOPPIE AUTH FAILED')) from None
+            raise
+        except ProtocolError as error:
+            self.connection_rejection(kind, error)
+            raise
+
+    def connection_rejection(self, kind, error):
+        # The weather provider converts transport errors into outcomes before the worker sees them.
+        if kind == 'inforeq' and str(error) in STOP_REASONS:
+            self.clear_connection()
+            self.error = str(error)
+        return error
 
     async def execute(self,action,args):
         if action=='connect':
@@ -248,7 +275,7 @@ class Link:
             await self.request('ping')
             self.status='DEMO ONLINE' if self.mode=='demo' else 'LINK READY'
             if self.mode=='demo': self.record('RX','DEMO','TELEX','OPENCMU OFFLINE TEST MESSAGE. NO NETWORK TRAFFIC.')
-            else: self.next_poll=time.monotonic()+random.uniform(45,75)
+            else: self.schedule_poll()
         elif action == 'weather':
             kind, airport, context = args
             if kind not in ('metar', 'taf') or not isinstance(airport, str) or not re.fullmatch('[A-Z]{4}', airport):
@@ -309,6 +336,7 @@ class Link:
                 done(True)
         elif action=='poll':
             records = await self.request('poll')
+            self.poll_failures = 0
             self.status='CONNECTED'; self.error=''
             self.receive(records)
 
@@ -321,6 +349,10 @@ class Link:
         if self.dispatcher.storage_error:
             self.error = 'INBOX NOT SAVED'
         return counts
+
+    def schedule_poll(self):
+        step = max(0, self.poll_failures - 1)
+        self.next_poll = time.monotonic() + random.uniform(*POLL_DELAYS[step])
 
     async def run(self):
         while True:
@@ -337,20 +369,22 @@ class Link:
                 self.error=str(exc) if isinstance(exc,ProtocolError) else ('TLS VERIFY ERROR' if isinstance(getattr(exc,'reason',exc),ssl.SSLCertVerificationError) else 'NETWORK ERROR')
                 if action=='cpdlc': args[2](False)
                 if action=='loadsheet' and self.loadsheet: self.loadsheet.fail()
-                if action in ('weather', 'atis'):
+                if action == 'connect' or self.error in STOP_REASONS:
+                    if self.active:
+                        self.clear_connection()
+                elif action in ('weather', 'atis'):
                     if not self.request_is_current(args[-1]):
                         self.error = ''
                     elif action == 'atis':
                         from .weather.manager import Outcome
                         self.weather.outcome = Outcome('PROVIDER ERROR')
                         self.error = ''
-                elif action=='connect' or self.error in ('CALLSIGN IN USE','SET HOPPIE CODE') or (self.error=='SERVER REJECTED' and action!='cpdlc'):
-                    self.clear_connection()
                 elif action=='poll':
+                    self.poll_failures = min(self.poll_failures + 1, len(POLL_DELAYS))
                     self.status='LINK DEGRADED'
                     if self.cpdlc_handler:
                         self.cpdlc_handler.connection_reset()
                 elif action=='telex': self.error='SEND NOT CONFIRMED'
             finally:
-                if action=='poll' and self.active: self.next_poll=time.monotonic()+random.uniform(45,75)
+                if action=='poll' and self.active: self.schedule_poll()
                 self.busy=False; self.wake()

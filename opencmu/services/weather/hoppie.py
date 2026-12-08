@@ -153,7 +153,7 @@ class HoppieATIS:
                                'MALFORMED ATIS ENVELOPE', 'MALFORMED ATIS ENCODING',
                                'EMPTY INFO RESPONSE', 'RESPONSE TOO LARGE', 'WEATHER AUTH FAILED',
                            ) else 'PROVIDER ERROR')
-            if str(error) in ('SET HOPPIE CODE', 'CALLSIGN IN USE', 'WEATHER AUTH FAILED'):
+            if str(error) in ('SET HOPPIE CODE', 'CALLSIGN IN USE', 'WEATHER AUTH FAILED', 'HOPPIE AUTH FAILED'):
                 return Result('AUTH FAILED')
             if str(error) in ('EMPTY INFO RESPONSE', 'RESPONSE TOO LARGE', 'MALFORMED ATIS ENVELOPE', 'MALFORMED ATIS ENCODING'):
                 return Result('MALFORMED')
