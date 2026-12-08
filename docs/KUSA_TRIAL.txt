@@ -1,5 +1,4 @@
-Current desktop startup: open Start_OpenCMU.bat and select Live Simulation → KUSA probe under Advanced options.
-See INSTALL.md for command-line equivalents. The original procedure follows.
+Historical procedure for the v0.7.4c trial. See INSTALL.md for current Live Simulation setup.
 
 OpenCMU 0.7.4c — experimental KUSA logon probe (FLIGHT SIMULATION ONLY)
 Extract separately. Run Start_KUSA_Trial.bat. Normal live and controlled-peer launchers

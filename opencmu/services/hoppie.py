@@ -20,7 +20,7 @@ URL = 'https://www.hoppie.nl/acars/system/connect.html'
 CALL = re.compile(r'[A-Z0-9]{1,8}\Z')
 POLL_DELAYS = ((45, 75), (90, 150), (180, 300), (360, 600))
 AUTH_REJECTION = re.compile(
-    r'\b(?:invalid logon|illegal logon code|invalid code|logon code (?:is )?(?:invalid|unknown)|'
+    r'\b(?:invalid logon(?: code)?|illegal logon code|unknown logon code|logon code (?:is )?(?:invalid|unknown)|'
     r'authentication failed|not authorized)\b', re.I)
 STOP_REASONS = frozenset(('CALLSIGN IN USE', 'HOPPIE AUTH FAILED', 'WEATHER AUTH FAILED', 'SET HOPPIE CODE'))
 

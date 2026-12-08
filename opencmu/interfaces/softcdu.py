@@ -33,12 +33,9 @@ class DemoLink(Link):
 
 
 class Emulator:
-    def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, trial_peer=None, response_config=None, profile_root=None,
+    def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, profile_root=None,
                  development=None, dev_airline=None, configuration_only=False, restart=None):
         if (mock_atc or protocol_lab) and (live or atc_history) or (mock_atc and protocol_lab): raise ValueError('Mock ATC is offline and temporary only')
-        if (trial_peer or response_config is not None) and (
-                exchange is None or not live or mock_atc or protocol_lab or atc_history or integrated_preview):
-            raise ValueError('A protocol fixture requires an injected exchange')
         if live and (development or configuration_only):
             raise ValueError('Offline modes cannot use a live exchange')
         self.root, self.loop = root, loop
@@ -66,10 +63,6 @@ class Emulator:
         service = None
         if self.lab:
             service = self.lab.make_protocol_lab(self.link)
-        elif response_config is not None:
-            service = LiveATC.validation_fixture(self.link, response_config)
-        elif trial_peer:
-            service = LiveATC(self.link, trial_peer)
         elif live:
             service = LiveATC(self.link, live_sim=True)
         elif protocol_lab:

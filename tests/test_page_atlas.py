@@ -22,6 +22,21 @@ class PageAtlasTests(unittest.TestCase):
         self.assertEqual(html, html_atlas(build_pages()))
         self.assertNotIn('.pdf', html)
 
+    def test_live_simulation_request_confirmations_are_searchable(self):
+        expected = {
+            'live simulation altitude': 'REQUEST FL350',
+            'live simulation speed': 'REQUEST M.78',
+            'live simulation route': 'REQUEST DIRECT TO ARTIP',
+        }
+        for state, request in expected.items():
+            with self.subTest(state=state):
+                page = next(p for p in self.pages if p.screen == 'VERIFY REQUEST' and p.state == state)
+                rows = text_rows(page.cells)
+                self.assertEqual(rows[2].strip(), request)
+                self.assertTrue(rows[4].endswith('SIMA'))
+                self.assertTrue(rows[6].endswith('PAC42'))
+                self.assertTrue(rows[10].endswith('SEND>'))
+
     def test_acars_menu_select_and_return(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

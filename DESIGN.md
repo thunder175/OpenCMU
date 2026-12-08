@@ -1,6 +1,10 @@
-# OpenCMU design history through v0.8.8
+# OpenCMU design history through v0.8.8a
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
+
+## Reference implementation
+
+OpenCMU is hardware-first and MobiFlight-centric. The FlightFactor 757/767 with a Winwing PFP-4 captain CDU is the primary integration reference. Native FMC coexistence, the existing hardware mapping, Lua routing, the bridge probe and the heartbeat define the physical integration contract. Changes to shared communications pages use that contract through the captain runtime. SoftCDU provides a complementary standalone terminal with the same communications logic, synthetic cockpit preview, and an offline development and validation surface.
 
 ## Original design baseline — 0.6.5
 
@@ -351,3 +355,14 @@ Paced sends recheck connection generation, station, flight and reply eligibility
 The codec preserves opaque text. Supported trial replies cover WU, R and AN. N and NE can carry information, and unsupported response attributes expose no reply actions. External pilot requests, structured message-element interpretation, automatic handoffs, reporting, emergency functions, FMC load and peer delivery acknowledgements are outside the implemented set. A relay success is recorded as RELAYED, while receipt and closure require peer evidence. Peer software may differ on accepted logon text, reply attributes, identifier ranges and reuse, current-logon references, or closure. A new launch can reuse IDs, so coordinated trials require a fresh simulation identity and an agreed way to reconcile queued messages.
 
 Pegasus Figures 17-1, 17-20 through 17-22 and 17-25 inform the active center display, ATC entry and reply positions. Live replies show STANDBY at 4L, negative at 5L and positive at 5R when eligible. The OpenCMU verify step remains explicit. The runtime can verify that it rendered the confirmation; physical display acknowledgement is unavailable. The [independent acceptance checklist](docs/INSTALL.md#v088-independent-cpdlc-acceptance) covers the external assumptions. Hardware-in-the-loop verification and validation remain deferred.
+
+
+### v0.8.8a Live Simulation and Hoppie recovery
+
+Live Simulation uses one externally connected CPDLC service. SoftCDU requires per-launch consent before loading credentials. The captain runtime requires an explicit private setting. Both require an explicit ACARS connection and a verified logon with the current flight and station. The Development Lab retains Local ATC, protocol, mock network, and response-validation fixtures.
+
+New uplinks may omit MRN at a first-visit station. Logon replies and pilot-request replies require their corresponding reference, and a revisited station requires an explicit current reference. This follows independent framing evidence while preserving the session boundary where the relay has no session identifier. The live service implements a single pending outbound request using the independently corroborated flight-level, speed and direct-to forms. Unsupported request and response forms remain inert. Unsolicited messages and request replies share the same reviewed WU, R and AN response controls.
+
+The serialized link keeps its 15-second HTTP timeout and three-second pacing. Sustained failures extend only polling. A successful poll resumes the usual interval and leaves previously invalidated CPDLC actions retired. Station, flight, connection generation, connection epoch and action eligibility are checked before a queued CPDLC send goes to the exchange. Recovery after an uncertain transmission requires independent reconciliation. [Hoppie interface and evidence](docs/HOPPIE_ICD.md)
+
+The Boeing 767 FCOM Revision 9, sections 5.40, 5.45, 5.50 and 11.34, provides supplementary presentation references identified for later review. The roadmap records dialogue terminology, acceptance and rejection prompts, ATC LOG summaries, interface and configuration distinctions, dedicated terminals, and alert categories. The v0.8.8a changes use the existing shared pages and Pegasus references. [Presentation review milestones](ROADMAP.md#boeing-767-presentation-review)

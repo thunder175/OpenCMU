@@ -177,13 +177,13 @@ def exercise_protocol_lab():
             app.close(); loop.run_until_complete(loop.shutdown_default_executor()); loop.close()
     print('OFFLINE CPDLC PROTOCOL LAB GUI PASS')
 
-def exercise_live_trial():
+def exercise_live_simulation():
     loop=asyncio.new_event_loop(); asyncio.set_event_loop(loop)
     calls=[]
     def exchange(key,owner,kind,peer,body):
         calls.append((kind,peer,body)); return []
     with tempfile.TemporaryDirectory() as path:
-        root=tk.Tk(); app=Emulator(root,loop,Path(path),live=True,credential='FAKE',exchange=exchange,trial_peer='TESTPEER')
+        root=tk.Tk(); app=Emulator(root,loop,Path(path),live=True,credential='FAKE',exchange=exchange)
         a=app.cdu.atc; svc=a.service
         def wait():
             end=time.monotonic()+3
@@ -191,15 +191,17 @@ def exercise_live_trial():
             assert not app.link.busy
             root.update()
         try:
-            assert 'LIVE CPDLC TRIAL' in root.title()
+            assert 'LIVE SIMULATION' in root.title()
             app.cdu.fields['flight']='TEST1'; app.key(3); app.key(7); assert not calls
             app.menu(); app.key(10); app.key(1); app.key(11); wait()
             assert app.link.active=='TEST1'
-            app.menu(); app.key(3); app.link.last_request=0; app.key(7); wait()
+            app.menu(); app.key(3); app.cdu.scratch='SIMA'; app.key(1); app.key(7)
+            assert a.screen=='VERIFY LOGON' and [x[0] for x in calls]==['ping']
+            app.link.last_request=0; app.key(11); wait()
             assert svc.state=='LOGON RELAYED' and not svc.active
-            app.link.receive([('TESTPEER','cpdlc','/data2/12/1/NE/LOGON ACCEPTED')]); root.update(); assert svc.active
+            app.link.receive([('SIMA','cpdlc','/data2/12/1/NE/LOGON ACCEPTED')]); root.update(); assert svc.active
             app.key(6); app.key(3); app.key(11); assert a.screen=='INDEX'
-            app.link.receive([('TESTPEER','cpdlc','/data2/13//WU/LOCAL TEST')]); root.update()
+            app.link.receive([('SIMA','cpdlc','/data2/13//WU/LOCAL TEST')]); root.update()
             app.key(4); app.key(7); app.key(11); root.update()
             app.link.last_request=0; app.key(11); wait()
             assert a.selected.status=='RELAYED'
@@ -210,20 +212,16 @@ def exercise_live_trial():
             assert [x[0] for x in calls]==['ping','cpdlc','cpdlc','cpdlc']
         finally:
             app.close(); loop.run_until_complete(loop.shutdown_default_executor()); loop.close()
-    print('LIVE CPDLC CONTROLLED PEER GUI MOCK PASS')
+    print('LIVE SIMULATION CPDLC GUI MOCK PASS')
 
 def exercise_response_validation():
-    from opencmu.services.cpdlc_lab import ResponseValidationPeer
-
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     station = 'OCMUT1'
-    config = {'profile': 'response-validation', 'peers': [station], 'peer_consent': True}
-    peer = ResponseValidationPeer(station)
     with tempfile.TemporaryDirectory() as path:
         root = tk.Tk()
-        app = Emulator(root, loop, Path(path), live=True, credential='FAKE',
-                       exchange=peer.exchange, response_config=config)
+        app = Emulator(root, loop, Path(path), development='Response Validation Mock')
+        peer = app.lab.peer
 
         def drain():
             app.link.last_request = 0
@@ -235,7 +233,7 @@ def exercise_response_validation():
             root.update()
 
         try:
-            assert 'CPDLC RESPONSE VALIDATION' in root.title()
+            assert 'Response Validation Mock' in root.title() and not app.live
             app.cdu.fields['flight'] = 'TEST1'
             app.link.active, app.link.status = 'TEST1', 'LINK READY'
             app.key(3)
@@ -499,4 +497,4 @@ with patch.object(desktop, 'Emulator', Smoke):
 
 
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_trial(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop()

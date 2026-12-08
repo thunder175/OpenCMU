@@ -72,7 +72,8 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual([name for name in names if name.endswith('.bat')], ['Start_OpenCMU.bat'])
                 self.assertTrue(all(name in names for name in (
                     'softcdu.py', 'OpenCMU.lua', 'flightfactor_75_76_opencmu.py',
-                    'docs/opencmu-page-atlas.html', 'docs/profiles/synthetic-cargo.json', 'requirements.txt')))
+                    'docs/opencmu-page-atlas.html', 'docs/HOPPIE_ICD.md', 'docs/profiles/synthetic-cargo.json',
+                    'requirements.txt')))
                 self.assertFalse(any(name.endswith(('.pdf', '.mfproj', 'config.json', 'credentials.json',
                                                     'desktop_preferences.json', 'history.json')) for name in names))
                 self.assertIn(b'pushd "%~dp0"', archive.read('Start_OpenCMU.bat'))
