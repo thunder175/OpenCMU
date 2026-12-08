@@ -34,6 +34,7 @@ class LiveATC(VirtualATC):
             raise ValueError('Live Simulation requires a live link and pilot-selected station')
         self.live_sim = live_sim
         self.requests = {}  # Local wire MIN to current outbound request
+        self.request_answers = {}  # Local wire MIN to the first recognized final uplink
         self.logon_reply_id = None
         self.validation_peers = frozenset(validation_peers)
         self.response_validation = bool(self.validation_peers)
@@ -258,7 +259,7 @@ class LiveATC(VirtualATC):
             if self.live_sim and self.seen:
                 prior = self.prior_unreferenced.setdefault((previous_flight, previous_peer), set())
                 prior.update(packet for packet in self.seen.values() if packet.mrn is None)
-            self.reused_station = station in self.session_stations.values()
+            self.reused_station = self.manual and station in self.session_stations.values()
             for message in self.messages:
                 message.unread = False
             self.archive.extend(self.messages)
@@ -268,6 +269,7 @@ class LiveATC(VirtualATC):
                 self.refs.clear()
             self.dialogues.clear()
             self.requests.clear()
+            self.request_answers.clear()
             self.logon_reply_id = None
             self.service_availability = 'UNKNOWN'
             self.logon_id = None
@@ -307,8 +309,13 @@ class LiveATC(VirtualATC):
             if self.seen[p.min]==p: self.duplicates+=1; return True
             self.rejected += 1
             message = self.dialogues.get(p.min)
-            if self.live_sim and (p.min == self.logon_reply_id or self.seen[p.min].mrn in self.requests):
-                self.connection_reset()
+            if self.live_sim:
+                earlier_ref = self.seen[p.min].mrn
+                conflicting_ref = earlier_ref if earlier_ref in self.requests else p.mrn
+                if conflicting_ref in self.requests:
+                    return self._request_conflict(conflicting_ref, p)
+                if p.min == self.logon_reply_id:
+                    self.connection_reset()
             if message and message.status in ACTIONABLE_STATES:
                 message.status = 'CONFLICT'
                 self.link.wake()
@@ -331,48 +338,64 @@ class LiveATC(VirtualATC):
         else:
             informational = p.ra in ('N', 'NE')
             management = informational or not self.response_validation
-            if self.live_sim and request is not None and request.status not in REQUEST_PENDING:
-                return False
             if management and (text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY'))
                                or notice in ('LOGOFF', 'LOG OFF', 'END SERVICE')
                                or (kusa and informational and notice == KUSA_OUTSIDE_COVERAGE)):
-                self.record('RX',p.body.replace('@','\n'),status='INFO',response_required=False)
+                self.record('RX',self._display_text(p),status='INFO',response_required=False)
                 self.state='REVIEW REQUIRED'; self.active=False; self.error='CHECK ATC / SESSION'
                 self.service_availability = 'UNKNOWN'
                 self.invalidate_pending()
             elif management and body.startswith(('LOGON ACCEPTED', 'LOGON REJECTED', 'REQUEST LOGON')):
                 return False
             else:
-                # The display already treats @ as a line break in CPDLC text.
-                if informational and (text in UNAVAILABLE_NOTICES or notice in UNAVAILABLE_NOTICES
-                                      or (kusa and notice in KUSA_UNAVAILABLE)):
-                    if request and request.status in REQUEST_PENDING and kusa and notice == KUSA_REQUEST_DENIED:
-                        request.status = 'UNABLE'
+                unavailable = informational and (notice in UNAVAILABLE_NOTICES
+                                                     or (kusa and notice in KUSA_UNAVAILABLE))
+                available = self.live_sim and informational and (notice == 'CPDLC NOW IN USE'
+                                                                  or (kusa and notice in KUSA_AVAILABLE))
+                denial = informational and (notice == 'UNABLE' or (kusa and notice in KUSA_FINAL_DENIALS))
+                reply_required = bool(RESPONSES.get(p.ra))
+                if request is not None:
+                    if p.mrn in self.request_answers and (reply_required or denial):
+                        return self._request_conflict(p.mrn, p)
+                    if request.status not in REQUEST_PENDING and not (available or unavailable):
+                        return False
+
+                supported = (reply_required and (p.mrn is None or self.sequential) and not self.kusa_trial
+                             and self.service_availability != 'UNAVAILABLE')
+                if available or supported:
+                    self.service_availability = 'AVAILABLE'
+                final_answer = request is not None and request.status in REQUEST_PENDING and (supported or denial)
+                if final_answer:
+                    request.status = 'REPLY OPEN' if supported else 'UNABLE'
+                elif request and request.status != 'REPLY OPEN' and informational and notice == 'STANDBY':
+                    request.status = 'STANDBY'
+                if unavailable:
                     self.service_availability = 'UNAVAILABLE'
                     self.invalidate_pending()
-                if self.live_sim and informational and (notice == 'CPDLC NOW IN USE'
-                                                         or (kusa and notice in KUSA_AVAILABLE)):
-                    self.service_availability = 'AVAILABLE'
-                if request and request.status == 'REPLY OPEN':
-                    # A second answer cannot displace the outstanding clearance dialogue.
-                    return False
-                supported = (bool(RESPONSES.get(p.ra)) and (p.mrn is None or self.sequential) and not self.kusa_trial
-                             and self.service_availability != 'UNAVAILABLE')
-                if supported:
-                    self.service_availability = 'AVAILABLE'
                 status = ('READ ONLY' if self.manual else 'OPEN') if supported else ('INFO' if informational else 'UNSUPPORTED')
-                if request and request.status in REQUEST_PENDING:
-                    if supported:
-                        request.status = 'REPLY OPEN'
-                    elif informational and notice == 'STANDBY':
-                        request.status = 'STANDBY'
-                    elif informational and (notice == 'UNABLE' or (kusa and notice in KUSA_FINAL_DENIALS)):
-                        request.status = 'UNABLE'
-                m=self.record('RX',p.body.replace('@','\n'),status=status,response_required=supported and not self.manual)
-                self.refs[m.ident]=p
+                m = self.record('RX', self._display_text(p), status=status, response_required=supported and not self.manual)
+                self.refs[m.ident] = p
+                if final_answer:
+                    self.request_answers[p.mrn] = m
                 if supported and not self.manual:
                     self.dialogues[p.min] = m
         self.seen[p.min]=p; self.link.wake(); return True
+
+    def _request_conflict(self, reference, packet):
+        self.requests[reference].status = 'CONFLICT'
+        original = self.request_answers.get(reference)
+        if original and original.status != 'RELAYED':
+            original.status = 'CONFLICT'
+        message = self.record('RX', self._display_text(packet), status='CONFLICT', response_required=False)
+        self.refs[message.ident] = packet
+        self.connection_reset()
+        self.error = 'CONFLICT - CHECK ATC'
+        self.link.wake()
+        return True
+
+    @staticmethod
+    def _display_text(packet):
+        return packet.body.replace('@_@', '\n').replace('@', '\n')
 
     def _diagnostic(self,raw):
         body=str(raw)[:16000]

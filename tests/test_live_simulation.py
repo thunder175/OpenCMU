@@ -111,7 +111,7 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.status, 'STANDBY')
         self.assertEqual(len(self.link.dispatcher.held), 4)
         clearance = 'SIMA', '/data2/13/2/WU/CLIMB TO AND MAINTAIN FL350'
-        await self.poll(clearance, clearance, ('SIMA', '/data2/14/2/WU/CONFLICTING ANSWER'))
+        await self.poll(clearance, clearance, ('SIMA', '/data2/14/2/NE/STANDBY'))
         message = self.atc.dialogues[13]
         self.assertEqual(request.status, 'REPLY OPEN')
         self.assertEqual(self.atc.duplicates, 1)
@@ -202,7 +202,7 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.atc.requests[2].status, 'NOT SENT')
         self.assertFalse(self.atc.submit_request(draft))
 
-    async def test_conflicting_correlated_reply_cancels_queued_clearance_response(self):
+    async def test_conflicting_same_min_is_recorded_and_cancels_queued_response(self):
         await self.logon()
         self.assertTrue(self.atc.submit_request(self.atc.prepare_request('SPEED', '250')))
         await self.drain()
@@ -213,9 +213,75 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.link.receive([('SIMA', 'cpdlc', '/data2/12/2/WU/MAINTAIN 220 KNOTS')])
         await self.drain()
         self.assertEqual(len(self.packets), 2)
-        self.assertEqual(self.atc.requests[2].status, 'STALE')
-        self.assertEqual(self.atc.messages[-1].status, 'NOT SENT')
+        self.assertEqual(self.atc.requests[2].status, 'CONFLICT')
+        self.assertEqual(message.status, 'CONFLICT')
+        self.assertEqual(self.atc.messages[-1].body, 'MAINTAIN 220 KNOTS')
+        self.assertEqual(self.atc.messages[-1].status, 'CONFLICT')
+        self.assertEqual(self.atc.messages[-2].status, 'NOT SENT')
         self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+
+    async def test_conflicting_different_min_during_pacing_is_reviewable_and_never_sent(self):
+        await self.logon()
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ALTITUDE', 'FL350')))
+        await self.drain()
+        await self.poll(('SIMA', '/data2/12/2/WU/MAINTAIN FL350'))
+        first = self.atc.dialogues[12]
+        self.atc.mark_read(first)
+        self.assertTrue(self.atc.respond(first, 'WILCO'))
+        outgoing = self.atc.messages[-1]
+
+        async def paced(_delay):
+            self.link.receive([('SIMA', 'cpdlc', '/data2/13/2/WU/MAINTAIN FL310')])
+
+        finished = asyncio.Event()
+        self.link.wake = lambda: None if self.link.busy else finished.set()
+        with patch('opencmu.services.hoppie.asyncio.sleep', side_effect=paced):
+            await asyncio.wait_for(finished.wait(), 1)
+        self.assertEqual(len(self.packets), 2)
+        self.assertEqual(outgoing.status, 'NOT SENT')
+        self.assertEqual(self.atc.requests[2].status, 'CONFLICT')
+        self.assertEqual(first.status, 'CONFLICT')
+        self.assertEqual(self.atc.messages[-1].status, 'CONFLICT')
+        self.assertEqual(self.atc.messages[-1].body, 'MAINTAIN FL310')
+        self.assertFalse(self.atc.responses_enabled)
+        self.assertFalse(self.atc.can_end)
+        self.assertTrue(self.atc.can_confirm_closure)
+
+    async def test_correlated_denial_and_clearance_in_one_poll_are_conflicting(self):
+        await self.logon()
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ALTITUDE', 'FL350')))
+        await self.drain()
+        await self.poll(('SIMA', '/data2/12/2/NE/UNABLE'), ('SIMA', '/data2/13/2/WU/MAINTAIN FL350'))
+        self.assertEqual(self.atc.requests[2].status, 'CONFLICT')
+        self.assertEqual([(msg.body, msg.status) for msg in self.atc.messages[-2:]],
+                         [('UNABLE', 'CONFLICT'), ('MAINTAIN FL350', 'CONFLICT')])
+        self.assertFalse(self.atc.can_end)
+        self.assertEqual(len(self.packets), 2)
+
+    async def test_cdu_reset_recovers_when_unresolved_request_blocks_end(self):
+        await self.logon()
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ALTITUDE', 'FL350')))
+        await self.drain()
+        self.session.select(1)
+        self.pages.go('LOGON')
+        self.assertFalse(self.atc.can_end)
+        self.assertFalse(self.atc.disconnect())
+        self.session.key(10)
+        self.assertEqual(self.pages.screen, 'SESSION RESET')
+        self.session.key(11)
+        self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
+        self.session.render()
+        self.session.key(11)
+        self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+        self.assertEqual(self.atc.requests[2].status, 'STALE')
+        self.assertEqual(len(self.packets), 2)
+        self.assertEqual(self.link.active, 'TEST42')
+        self.session.key(8)
+        self.session.render()
+        self.session.key(11)
+        self.assertEqual(self.atc.state, 'PEER CLOSED')
+        self.assertTrue(self.atc.can_start)
+        self.assertEqual(len(self.packets), 2)
 
     async def test_uncertain_request_cannot_be_retransmitted(self):
         await self.logon()
