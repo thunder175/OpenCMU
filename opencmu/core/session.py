@@ -7,6 +7,7 @@ from ..services.airline import AirlineProfile, Loadsheet
 from ..pages.system import SYSTEM_MENU
 from ..pages.telemetry import TELEMETRY
 from ..services.telemetry.model import NullTelemetry
+from ..services.oooi import Detector
 from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
 from ..services.weather.datis import AtisInfo
@@ -22,8 +23,12 @@ class Session:
         self.link = link if link is not None else Link(wake,**options)
         root = profile_root or getattr(self.link, "root", None)
         self.settings = read_settings(root) if root is not None else {}
+        self.lifecycle = Detector(wake)
         if telemetry_factory is not None and telemetry is None:
             def telemetry_changed():
+                provider = getattr(self, 'telemetry', None)
+                if provider is not None:
+                    self.lifecycle.observe(provider.snapshot(), getattr(provider, 'landing_window', None))
                 cdu = getattr(self, 'cdu', None)
                 if cdu is not None and cdu.screen == TELEMETRY and cdu.config.diagnostic_mode:
                     wake()

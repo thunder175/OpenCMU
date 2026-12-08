@@ -1,8 +1,9 @@
 """Shared gate-to-gate flight records and OOOI lifecycle."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import re
 from uuid import uuid4
+from .telemetry.model import State
 
 DAY = 86400
 EVENTS = ('OUT', 'OFF', 'ON', 'IN')
@@ -107,3 +108,245 @@ class Lifecycle:
             raise ValueError('IN NOT CAPTURED')
         self.record.complete = True
         self.changed()
+
+
+@dataclass(frozen=True, slots=True)
+class Rules:
+    out_brake: bool = True
+    out_beacon: bool = True
+    in_brake: bool = True
+    in_beacon: bool = True
+
+
+@dataclass(slots=True)
+class Candidate:
+    sample: float
+    event: Event
+
+
+MAX_GAP = 2.5
+STOPPED = .5
+MOVING = 1.5
+TAXI_IN_SPEED = 30
+OUT_SECONDS = 3
+OFF_SECONDS = 3
+ON_SECONDS = 5
+AIR_AGAIN_SECONDS = 3
+IN_SECONDS = 5
+
+
+class Detector(Lifecycle):
+    """Consumes publications from the existing telemetry provider."""
+    def __init__(self, changed=None, *, rules=None):
+        super().__init__(changed)
+        self.rules = rules or Rules()
+        self.context = None
+        self.last = None
+        self.utc = None
+        self.ground = None
+        self.parked = False
+        self.candidate = None
+        self.air_again = None
+        self.confirming_in = None
+        self.ground_since = None
+        self.suspended = False
+        self.status = 'WAITING FOR LEG'
+
+    def _status(self, status):
+        if self.status != status:
+            self.status = status
+            self.changed()
+
+    def new_segment(self):
+        self.last = None
+        self.ground = None
+        self.parked = False
+        self.candidate = self.air_again = self.confirming_in = self.ground_since = None
+
+    def start(self, flight, origin, destination):
+        super().start(flight, origin, destination)
+        self.new_segment()
+        self.context = self.utc = None
+        self.suspended = False
+        self._status('WAITING FOR TELEMETRY')
+
+    def resume(self, snapshot):
+        if not self.record or self.phase in (Phase.AT_GATE, Phase.COMPLETE):
+            raise ValueError('NO ACTIVE LEG')
+        if not self.suspended:
+            raise ValueError('REVIEW AUTO STATUS')
+        if not self.valid(snapshot):
+            raise ValueError('TELEMETRY UNAVAILABLE')
+        aircraft = snapshot.value('aircraft_id')
+        if self.record.aircraft and self.record.aircraft != aircraft:
+            raise ValueError('AIRCRAFT MISMATCH')
+        self.context = (snapshot.provider, snapshot.generation)
+        self.suspended = False
+        self.new_segment()
+        self._status('WAITING FOR NEW SAMPLE')
+
+    @staticmethod
+    def valid(snapshot):
+        return (snapshot.state == State.CONNECTED and snapshot.sampled_at is not None
+                and snapshot.value('paused') is False and snapshot.value('replay') is False
+                and bool(snapshot.value('aircraft_id'))
+                and snapshot.value('utc_seconds') is not None
+                and snapshot.value('on_ground') is not None
+                and snapshot.value('ground_speed_kt') is not None)
+
+    @staticmethod
+    def event(snapshot, utc):
+        lat, lon = snapshot.value('latitude_deg'), snapshot.value('longitude_deg')
+        position = (lat, lon) if lat is not None and lon is not None else None
+        return Event(utc, None, 'AUTO', snapshot.provider, snapshot.value('fuel_kg'), position)
+
+    def detected(self, name, utc):
+        event = replace(self.candidate.event, confirmed=utc)
+        self.candidate = self.air_again = self.confirming_in = None
+        self.capture(name, event)
+        self._status('IN CAPTURED' if name == 'IN' else 'AUTO ARMED')
+
+    def observe(self, snapshot, landing_window=None):
+        if self.phase in (Phase.IDLE, Phase.AT_GATE, Phase.COMPLETE):
+            return
+        if not self.valid(snapshot):
+            self.new_segment()
+            if not self.suspended:
+                self._status('WAITING FOR TELEMETRY')
+            return
+        context = (snapshot.provider, snapshot.generation)
+        aircraft = snapshot.value('aircraft_id')
+        if (self.suspended or (self.context is not None and self.context != context)
+                or (self.record.aircraft and aircraft != self.record.aircraft)):
+            self.suspended = True
+            self.new_segment()
+            self._status('RESUME REQUIRED')
+            return
+        if not self.record.aircraft:
+            self.record.aircraft = aircraft
+            self.changed()
+        self.context = context
+        now = snapshot.sampled_at
+        if self.last is not None and now <= self.last:
+            return
+        continuity = self.last is not None and now - self.last <= MAX_GAP
+        raw_utc = snapshot.value('utc_seconds')
+        anchor = self.utc
+        if anchor is None and self.record.events:
+            anchor = next(reversed(self.record.events.values())).at
+        utc = raw_utc if anchor is None else raw_utc + DAY * round((anchor - raw_utc) / DAY)
+        if (continuity and self.utc is not None
+                and not 0 <= utc - self.utc <= (now - self.last) * 128 + 3):
+            self.suspended = True
+            self.new_segment()
+            self._status('RESUME REQUIRED')
+            return
+        if not continuity:
+            self.new_segment()
+        previous_ground = self.ground
+        self.last, self.utc = now, utc
+        self.ground = snapshot.value('on_ground')
+        speed = snapshot.value('ground_speed_kt')
+        if self.record.events and utc < next(reversed(self.record.events.values())).at:
+            self.new_segment()
+            self._status('UTC BEFORE LAST EVENT')
+            return
+        if self.phase == Phase.PREFLIGHT:
+            self._out(snapshot, speed)
+        elif self.phase == Phase.TAXI_OUT:
+            self._off(snapshot, previous_ground)
+        elif self.phase == Phase.AIRBORNE:
+            self._on(snapshot, speed, previous_ground, landing_window)
+        else:
+            self._in(snapshot, speed)
+
+    def _out(self, snapshot, speed):
+        if not self.ground:
+            self.parked = False
+        elif speed <= STOPPED:
+            self.parked = True
+        brake, beacon = snapshot.value('parking_brake'), snapshot.value('beacon_on')
+        eligible = (self.ground and self.parked and speed >= MOVING
+                    and (not self.rules.out_brake or brake is not None and brake <= .05)
+                    and (not self.rules.out_beacon or beacon is True))
+        if not eligible:
+            self.candidate = None
+            self._status('WAITING FOR MOVEMENT' if self.parked else 'WAITING FOR PARKED BASELINE')
+        else:
+            if self.candidate is None:
+                self.candidate = Candidate(self.last, self.event(snapshot, self.utc))
+                self._status('OUT CONFIRMING')
+            if self.last - self.candidate.sample >= OUT_SECONDS:
+                self.detected('OUT', self.utc)
+
+    def _off(self, snapshot, previous_ground):
+        if self.ground:
+            self.candidate = None
+            self._status('WAITING FOR TAKEOFF')
+        elif previous_ground is True:
+            self.candidate = Candidate(self.last, self.event(snapshot, self.utc))
+            self._status('OFF CONFIRMING')
+        elif self.candidate and self.last - self.candidate.sample >= OFF_SECONDS:
+            self.detected('OFF', self.utc)
+        elif self.candidate is None:
+            self._status('TAKEOFF NOT OBSERVED')
+
+    def _on(self, snapshot, speed, previous_ground, landing_window):
+        if not self.ground:
+            self.ground_since = None
+            if self.candidate is not None:
+                self.air_again = self.last if self.air_again is None else self.air_again
+                if self.last - self.air_again < AIR_AGAIN_SECONDS:
+                    return
+            self.candidate = self.air_again = None
+            self._status('WAITING FOR LANDING')
+            return
+        if self.air_again is not None and self.last - self.air_again >= AIR_AGAIN_SECONDS:
+            self.candidate = None
+        if self.ground_since is None:
+            self.ground_since = self.last
+        if self.candidate is None and previous_ground is False:
+            event = self.event(snapshot, self.utc)
+            self.candidate = Candidate(self.last, self.touchdown(event, landing_window))
+            self._status('LANDING PROVISIONAL')
+        self.air_again = None
+        if (self.candidate and speed <= TAXI_IN_SPEED
+                and self.last - self.candidate.sample >= ON_SECONDS and self.last - self.ground_since >= 2):
+            self.detected('ON', self.utc)
+        elif self.candidate is None:
+            self._status('LANDING NOT OBSERVED')
+
+    def touchdown(self, event, landing_window):
+        return event
+
+    def _in(self, snapshot, speed):
+        if not self.ground:
+            self.candidate = self.confirming_in = None
+            self.air_again = self.last if self.air_again is None else self.air_again
+            if self.last - self.air_again >= AIR_AGAIN_SECONDS:
+                self.record.events.pop('ON')
+                self.air_again = None
+                self.changed()
+                self._status('WAITING FOR LANDING')
+            return
+        self.air_again = None
+        brake = snapshot.value('parking_brake')
+        if speed > STOPPED or (self.rules.in_brake and (brake is None or brake < .95)):
+            self.candidate = self.confirming_in = None
+            self._status('WAITING FOR ON BLOCK')
+            return
+        if self.candidate is None:
+            self.candidate = Candidate(self.last, self.event(snapshot, self.utc))
+        beacon = snapshot.value('beacon_on')
+        count, engines = snapshot.value('engine_count'), snapshot.value('engine_running')
+        if not count or engines is None or len(engines) != count:
+            self.confirming_in = None
+            self._status('ENGINE STATUS UNAVAILABLE')
+        elif any(engines) or (self.rules.in_beacon and beacon is not False):
+            self.confirming_in = None
+            self._status('WAITING FOR SHUTDOWN')
+        elif self.confirming_in is None:
+            self.confirming_in = self.last
+            self._status('IN CONFIRMING')
+        elif self.last - self.confirming_in >= IN_SECONDS:
+            self.detected('IN', self.utc)
