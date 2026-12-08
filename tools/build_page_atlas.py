@@ -20,6 +20,9 @@ from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
 from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
 from opencmu.pages.diagnostics import DETAILS, RECOVERY
+from opencmu.pages.telemetry import TELEMETRY, TITLES as TELEMETRY_TITLES
+from opencmu.services.telemetry.fixtures import FixtureTelemetry
+from opencmu.services.telemetry.model import NullTelemetry
 from opencmu.services.comms_journal import CommsJournal
 from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
 from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
@@ -250,6 +253,19 @@ def build_pages():
                 link.journal.status = 'FILE LIMIT'
                 pages.append(capture(session, 'CONFIG', DETAILS, 'journal capacity reached'))
                 link.journal = None
+                session.key(6)
+                session.key(8)
+                pages.append(capture(session, 'CONFIG', TELEMETRY, 'telemetry disabled'))
+                fixture = FixtureTelemetry()
+                c.telemetry = fixture
+                for state in ('Cruise', 'Paused', 'Replay', 'Stale', 'Partial availability',
+                              'Missing datarefs', 'Invalid values', 'Disconnected'):
+                    fixture.choose(state)
+                    c.page = 0
+                    for title in TELEMETRY_TITLES:
+                        pages.append(capture(session, 'CONFIG', TELEMETRY, f'{state.lower()} / {title.lower()}'))
+                        session.key(29)
+                c.telemetry = NullTelemetry()
                 session.key(6)
                 session.key(1)
             if target == 'CONFIG FLIGHT':

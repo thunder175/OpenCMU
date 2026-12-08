@@ -5,6 +5,8 @@ from ..pages.flight import FlightPages
 from ..services.simbrief import SimBrief
 from ..services.airline import AirlineProfile, Loadsheet
 from ..pages.system import SYSTEM_MENU
+from ..pages.telemetry import TELEMETRY
+from ..services.telemetry.model import NullTelemetry
 from ..services.hoppie import Link
 from ..services.virtual_atc import VirtualATC
 from ..services.weather.datis import AtisInfo
@@ -16,10 +18,17 @@ from ..services.weather.manager import Weather
 from ..services.weather.models import Settings, utcnow
 
 class Session:
-    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,weather_fixture=None,external_weather=None,hardware_status=None,**options):
+    def __init__(self,wake,*,link=None,atc_service=None,atc_history=None,structured_requests=False,profile_root=None,flight_factory=SimBrief,airline_override=None,weather_fixture=None,external_weather=None,hardware_status=None,telemetry=None,telemetry_factory=None,**options):
         self.link = link if link is not None else Link(wake,**options)
         root = profile_root or getattr(self.link, "root", None)
         self.settings = read_settings(root) if root is not None else {}
+        if telemetry_factory is not None and telemetry is None:
+            def telemetry_changed():
+                cdu = getattr(self, 'cdu', None)
+                if cdu is not None and cdu.screen == TELEMETRY and cdu.config.diagnostic_mode:
+                    wake()
+            telemetry = telemetry_factory(self.settings, telemetry_changed, self.link.journal_event)
+        self.telemetry = telemetry if telemetry is not None else NullTelemetry()
         self.flight = FlightPages(flight_factory(root, self.settings.get("simbrief"), wake)) if root is not None else None
         airline = airline_override if airline_override is not None else AirlineProfile.from_settings(self.settings)
         if airline and airline.has_service('loadsheet') and airline.load_control and airline.loadsheet_request:
@@ -36,7 +45,7 @@ class Session:
                 providers = (HoppieATIS(self.link.request, diagnostics=trace), AtisInfo(root))
             self.link.weather = Weather(Settings.load(weather_settings), providers, clock=clock, live=external,
                                         choices=provider_choices(weather_settings) if external else None, diagnostics=trace)
-        self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, hardware_status=hardware_status, atc_service=atc_service if atc_service is not None else
+        self.cdu = CDU(self.link, flight_pages=self.flight, airline=airline, config_root=root, hardware_status=hardware_status, telemetry=self.telemetry, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 
     def key(self,code):

@@ -6,7 +6,7 @@ from math import cos, hypot, radians
 from time import monotonic
 from urllib.parse import urlencode
 
-from ..services.telemetry.model import FIELDS, FRESH_SECONDS, State, TelemetryStore, number
+from ..services.telemetry.model import FIELDS, FRESH_SECONDS, NullTelemetry, State, TelemetryStore, number
 from .xplane_mapping import DISCOVERY_NAMES, mapping, native_text, normalize
 
 HOST = '127.0.0.1'
@@ -204,7 +204,18 @@ class XPlaneTelemetry:
                     self._unavailable(AcquisitionError('SIMULATOR UNREACHABLE'))
                 except (TypeError, ValueError):
                     self._unavailable(AcquisitionError('INVALID NATIVE FRAME'))
+                except Exception:
+                    self._unavailable(AcquisitionError('ACQUISITION FAILED'))
                 await asyncio.sleep(RETRY_SECONDS)
         finally:
             self._available = False
             self._status(State.DISCONNECTED)
+
+
+def configure_telemetry(settings, wake, event):
+    values = settings.get('telemetry', {})
+    if not isinstance(values, dict) or type(values.get('enabled', False)) is not bool:
+        return NullTelemetry(State.UNAVAILABLE, 'CHECK TELEMETRY CONFIG')
+    if values.get('enabled', False):
+        return XPlaneTelemetry(wake, event)
+    return NullTelemetry()

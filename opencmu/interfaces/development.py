@@ -9,6 +9,7 @@ from ..services.hoppie import Link
 from ..services.live_atc import LiveATC
 from ..services.mock_atc import MockNetworkATC
 from ..services.simbrief import SimBrief
+from ..services.telemetry.fixtures import FixtureTelemetry
 from ..services.weather.fixtures import FixtureWeather
 
 TRANSPORTS = ('Protocol Lab', 'Local ATC', 'Mock ATC', 'Response Validation Mock')
@@ -79,6 +80,7 @@ class DevelopmentLab:
             raise ValueError('Unknown offline transport')
         self.transport = transport
         self.weather_fixture = FixtureWeather()
+        self.telemetry = FixtureTelemetry(wake)
         self.service = None
         self.link = None
         self.peer = None

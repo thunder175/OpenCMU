@@ -16,6 +16,7 @@ import websockets
 # Load the original script explicitly from the same directory as this file.
 from ..aircraft.flightfactor import ff
 from ..aircraft.flightfactor_menu import capture_menu, enhance
+from ..aircraft.xplane import XPlaneTelemetry, configure_telemetry
 from .menu_lease import watch_menu_lease
 from .hardware_status import watch_hardware_status
 from ..core.session import Session
@@ -42,7 +43,7 @@ def waiting_page():
 WAITING = waiting_page()
 
 class DisplayState:
-    def __init__(self, *, captain=False, root=ROOT, journal=True, **link_options):
+    def __init__(self, *, captain=False, root=ROOT, journal=True, telemetry=None, **link_options):
         self.native = None
         self._bridge_ready = False
         self._display_ready = False
@@ -63,7 +64,8 @@ class DisplayState:
                 LOG.warning("Live Simulation CPDLC disabled: %s", exc)
         self.session = Session(
             self.changed.set, link=self.link, atc_service=atc_service,
-            structured_requests=captain, atc_history=self.link.root / 'atc_history.json',
+            structured_requests=captain, atc_history=self.link.root / 'atc_history.json', telemetry=telemetry,
+            telemetry_factory=configure_telemetry if captain else None,
             hardware_status=lambda: (self.bridge_ready, self.display_ready, self.native is not None),
         )
         self.app = self.session.cdu
@@ -286,6 +288,8 @@ async def main():
             tasks.append(asyncio.create_task(watch_menu_lease(state)))
             tasks.append(asyncio.create_task(watch_hardware_status(state)))
             tasks.append(asyncio.create_task(state.link.run()))
+            if isinstance(state.session.telemetry, XPlaneTelemetry):
+                tasks.append(asyncio.create_task(state.session.telemetry.run()))
     try:
         await asyncio.gather(*tasks)
     finally:

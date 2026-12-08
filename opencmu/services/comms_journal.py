@@ -30,6 +30,9 @@ SAFE_ERRORS = frozenset((
     'UNEXPECTED POLL FORMAT', 'INCOMPLETE RESPONSE', 'RESPONSE TOO LARGE', 'REDIRECT BLOCKED',
     'INVALID CALLSIGN', 'CHECK CONFIG FILE', 'INVALID AIRPORT', 'LOADSHEET NOT CONFIGURED',
     'DELIVERY UNKNOWN', 'INVALID PACKET', 'CORRELATION', 'MIN CONFLICT', 'REPLAY',
+    'ACQUISITION FAILED', 'NO FLIGHT LOADED', 'WEB API DISABLED', 'DISCOVERY FAILED', 'NO NATIVE UPDATES',
+    'INVALID NATIVE FRAME', 'SUBSCRIPTION REJECTED', 'WEBSOCKETS UNAVAILABLE',
+    'NO NATIVE DATAREFS', 'SIMULATOR UNREACHABLE',
     'UPLINK LIMIT', 'SESSION OR FACILITY', 'LOGON TIMEOUT', 'REQUEST CONFLICT',
 ))
 PRIVATE_TEXT = re.compile(
@@ -126,7 +129,7 @@ class CommsJournal:
             error = 'UNCLASSIFIED ERROR'
         if throttle:
             now = monotonic()
-            key = subsystem, event, fields.get('component'), error
+            key = subsystem, event, fields.get('component'), fields.get('outcome'), error
             if key in self._error_times and now - self._error_times[key] < 60:
                 return
             if len(self._error_times) >= 32:
