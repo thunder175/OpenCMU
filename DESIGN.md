@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.8.9
+# OpenCMU design history through v0.9.0
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 

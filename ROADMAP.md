@@ -29,8 +29,13 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.8a | Unified Live Simulation, supported pilot-initiated CPDLC requests and Hoppie polling reliability. Independent peer and network acceptance pending |
 | v0.8.8b | Automated Hoppie CPDLC facility handoff with independent authorities, dialogue ownership and manual recovery. Independent live acceptance pending |
 | v0.8.9 | Shared runtime boundaries, legacy CPDLC retirement, Pegasus CDU refinements and measured Tk and message-log efficiency |
-| v0.9.0 | Read-only aircraft telemetry |
+| v0.9.0 | Read-only native-first aircraft telemetry and shared diagnostics |
+| v0.9.1 | Automated OOOI from validated flight transitions |
+| v0.9.2 | Flight log and fuel reporting |
+| v0.9.3 | Automated airline reporting |
+| v0.9.4 | Expanded hardware integration |
 | v0.9.5 | Comprehensive efficiency and endurance testing after telemetry and automated airline workflows. Reassess communications journal retention and long-duration replay capacity |
+| v0.9.6 | Installer and deployment |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
 
 FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. Live Simulation request controls are covered by offline fixtures. Independent external and physical verification are pending. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
@@ -45,6 +50,10 @@ The v0.8.9 review used the available Pegasus material for ATC LOG summaries and 
 - Review ATC dialogue status terminology, acceptance and rejection prompts, and the FCOM perspective on ATC LOG message summaries.
 - Review distinct ACARS, ATC and FMC COMM interfaces, configuration-specific datalink availability, and dedicated communications terminals.
 - Review separate communications alert categories and how they map to the shared display and physical indications.
+
+## Deferred optional maintenance reporting
+
+Consider maintenance reporting after OOOI, flight logs and airline reporting are functional. Prefer verified native failure signals and data-driven mappings. Where native signals prove insufficient, use operator-provided FlightFactor DataRefTool evidence for aircraft-specific failure datarefs and EICAS identifiers. Activation requires airline support, explicit user authorization and verified aircraft capability. Transmission additionally requires reporting eligibility and an appropriate communications connection. A disabled feature would subscribe to no maintenance datarefs. Interpret failures independently of ordinary switch positions and inactive systems. Aircraft doors are optional corroboration for future OOOI.
 
 ## Post-v1.0 backlog
 
