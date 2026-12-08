@@ -12,6 +12,7 @@ LAB = 'Development Lab'
 LIVE = 'Live Simulation'
 PREVIEW = 'Integrated Preview'
 CONFIG = 'Configuration'
+LIVE_CPDLC = 'Live CPDLC'
 MODES = {
     LAB: 'Offline flight, airline and ATC fixtures with desktop scenario controls.',
     LIVE: 'Use Hoppie and configured flight services after explicit confirmation.',
@@ -20,7 +21,7 @@ MODES = {
 }
 LIVE_ATC = {
     'Local ATC': 'Live ACARS with local simulator ATC.',
-    'Manual CPDLC': 'Manually select a station. Responses remain disabled.',
+    LIVE_CPDLC: 'Select an authorized simulation station. Uplink review only.',
     'Controlled peer': 'One explicitly authorized test peer for this launch.',
     'KUSA probe': 'Experimental logon and message review. Responses are disabled.',
     'Response validation': 'Uses the private consenting-peer allowlist. Experimental.',

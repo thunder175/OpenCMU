@@ -274,7 +274,7 @@ class ConfigPages:
             return 'RESPONSE VALIDATION'
         if service.kusa_trial:
             return 'KUSA PROBE'
-        return 'MANUAL' if service.manual else 'CONTROLLED PEER'
+        return 'LIVE CPDLC REVIEW' if service.manual else 'CONTROLLED PEER'
 
     def render_airline(self, c, frame):
         self.begin()

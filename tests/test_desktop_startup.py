@@ -11,7 +11,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from opencmu.interfaces.softcdu import live_options, parse_startup
-from opencmu.interfaces.startup import CONFIG, LAB, LIVE, PREVIEW, Launch, load_preferences, save_preferences
+from opencmu.interfaces.startup import CONFIG, LAB, LIVE, LIVE_CPDLC, PREVIEW, Launch, load_preferences, save_preferences
 from tools import build_release
 
 
@@ -36,8 +36,9 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(self.parse('--mock-atc').transport, 'Mock ATC')
         self.assertEqual(self.parse('--preview-integrated').mode, PREVIEW)
         self.assertEqual(self.parse('--configuration').mode, CONFIG)
-        self.assertEqual(self.parse('--live').live_atc, 'Manual CPDLC')
-        for flag, name in (('--local-atc','Local ATC'), ('--manual-cpdlc','Manual CPDLC'),
+        self.assertEqual(self.parse('--live').live_atc, LIVE_CPDLC)
+        for flag, name in (('--local-atc','Local ATC'), ('--manual-cpdlc', LIVE_CPDLC),
+                           ('--live-sim-cpdlc', LIVE_CPDLC),
                            ('--live-cpdlc','Controlled peer'), ('--kusa-trial','KUSA probe'),
                            ('--response-validation','Response validation')):
             selection = self.parse('--live', flag)
@@ -45,6 +46,17 @@ class StartupTests(unittest.TestCase):
         for args in (('--mock-atc', '--live'), ('--response-validation',), ('--live', '--offline')):
             with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.parse(*args)
+
+    def test_configured_live_sim_profile_maps_to_desktop_review(self):
+        (self.root/'config.json').write_text(json.dumps({
+            'experimental_atc': {'profile': 'live-sim'},
+        }))
+        self.assertEqual(self.parse('--live').live_atc, LIVE_CPDLC)
+        self.assertEqual(self.parse('--live', '--local-atc').live_atc, 'Local ATC')
+        with (patch('opencmu.interfaces.softcdu.messagebox.askokcancel', return_value=True),
+              patch('opencmu.interfaces.softcdu.resolve_credential', return_value='FIXTURE')):
+            options = live_options(None, self.root, self.parse('--live'))
+        self.assertEqual(options, {'live': True, 'manual_cpdlc': True, 'credential': 'FIXTURE'})
 
     def test_saved_preferences_never_restore_live_permission(self):
         save_preferences(self.root, Launch(LIVE, 'Response Validation Mock', 'Pagani fixture', 'KUSA probe'))

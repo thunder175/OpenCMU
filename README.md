@@ -4,7 +4,7 @@
 
 OpenCMU brings simulated airline operational communications (AOC), ACARS and experimental CPDLC to desktop and physical cockpit terminals. Its modular architecture is inspired by Honeywell Pegasus interfaces and preserves native flight-management functions.
 
-**Alpha baseline: v0.8.7g.** Source is MIT-licensed. The project remains a private alpha during release review.
+**Alpha baseline v0.8.8.** Source is MIT-licensed.
 
 ## Capabilities and status
 
@@ -12,7 +12,7 @@ OpenCMU brings simulated airline operational communications (AOC), ACARS and exp
 |---|---|
 | Standalone SoftCDU, offline demo | User tested |
 | Live Hoppie ACARS, TELEX, METAR and TAF | User tested |
-| Automatic D-ATIS source selection | Offline verified with Hoppie wire fixtures. Live atis.info requires observed-airport opt-in. Live ATIS.guru is disabled |
+| Automatic D-ATIS source selection | v0.8.7g SoftCDU accepted. Both real-world providers remain gated |
 | SimBrief flight initialization | Explicit fetch, cached review and pilot adoption. Verified offline with fixtures |
 | Airline AOC profiles and loadsheets | Configurable addressing and pilot-reviewed raw TELEX replies |
 | Structured PAC loadsheets | Flight and edition checks, complete summary review, explicit acceptance, and read-only OFP comparison |
@@ -20,17 +20,18 @@ OpenCMU brings simulated airline operational communications (AOC), ACARS and exp
 | Local ATC and mock transport / protocol lab | User tested |
 | Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |
 | KUSA external simulated logon and information uplink | User reported successful logon; hub reported service not in use |
-| External CPDLC responses / logoff | Experimental response validation with explicitly consenting test peers. Verified offline. Independent peer verification pending |
-| Manual CPDLC station selection | Opt-in, response-disabled, sequential sessions. Physical interoperability pending |
+| Live CPDLC station selection and review | Opt-in. Manual logon and logoff, uplink review and session archive. Responses disabled. Independent endpoint acceptance pending |
+| External CPDLC responses | Restricted to explicitly consenting controlled test peers. Offline regressions passed. Independent endpoint acceptance and simulation-network authorization pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | Networked CPDLC on physical captain CDU | Opt-in experimental profiles use the shared runtime. Physical acceptance pending |
-| SimBrief, airline profiles, OOOI, additional hardware | Planned |
 
 ## Quick start
 
 Run `Start_OpenCMU.bat` on Windows or `python softcdu.py` with Python 3.11+ and Tkinter. Choose **Development Lab** for offline flight plans, weather, messages, loadsheets and ATC fixtures. **Advanced options** selects the offline transport or airline fixture. Choose **Configuration** to edit shared settings offline, **Integrated Preview** to exercise the synthetic native MENU, or **Live Simulation** for a separately confirmed network launch.
 
 SoftCDU uses Python's standard library and Tk. Hardware and the complete regression suite require `websockets` from `requirements.txt`. See [installation and old launcher equivalents](docs/INSTALL.md).
+
+Use Local ATC with live ACARS for normal simulation. The opt-in **Live CPDLC** profile adds manual session management and uplink review for authorized simulation stations. The existing controlled-peer and response-validation profiles remain available for coordinated acceptance. See the [independent interoperability checklist](docs/INSTALL.md#v088-independent-cpdlc-acceptance).
 
 ## CDU pages and airline profiles
 
@@ -62,7 +63,7 @@ python -m tests.test_softcdu
 lua tests/router_mock.lua
 ```
 
-GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.test_softcdu`). Tests use local fixtures or mocked network responses, not a live Hoppie account. CI has been configured but not run on GitHub yet.
+GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.test_softcdu`). Tests use local fixtures or mocked responses. GitHub Actions runs the same offline checks.
 
 ## References and disclaimer
 

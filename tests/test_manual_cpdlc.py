@@ -97,7 +97,7 @@ class ManualTests(unittest.IsolatedAsyncioTestCase):
         await self.drain()
         self.assertEqual(self.calls[-1][2], 'KUSA')
         self.assertEqual(self.atc.state, 'LOGON RELAYED')
-        self.assertIn('CURRENT ATS', self.text())
+        self.assertIn('ACT CTR', self.text())
         self.packet('KUSA', 'LOGON ACCEPTED', mrn=self.atc.logon_id)
         self.assertEqual(self.atc.service_availability, 'UNKNOWN')
         self.packet('KUSA', 'CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION', min=11)

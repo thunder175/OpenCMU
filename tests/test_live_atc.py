@@ -3,6 +3,7 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
 from opencmu.services.hoppie import Link, ProtocolError
 from opencmu.services.live_atc import LiveATC
 from opencmu.services.cpdlc_codec import decode
@@ -78,7 +79,17 @@ class LiveTrialTests(unittest.IsolatedAsyncioTestCase):
     async def test_ui(self):
         sess=Session(lambda:None,link=self.link,atc_service=self.svc); sess.menu(); sess.cdu.fields['flight']='TEST1'; sess.key(3); a=sess.cdu.atc
         sess.key(7); await self.transmit(); self.link.receive([('TESTPEER','cpdlc','/data2/12/1/NE/LOGON ACCEPTED')]); sess.key(6); self.assertEqual(a.screen,'INDEX'); sess.key(3); self.assertEqual(a.screen,'INDEX'); sess.key(11); self.assertEqual(len(self.calls),1)
-        self.link.receive([('TESTPEER','cpdlc','/data2/13//R/LOCAL TEST')]); sess.key(4); sess.render(); sess.key(7); self.assertEqual(a.selected.body,'LOCAL TEST'); sess.key(5); self.link.last_request=0; sess.key(11); await self.drain(); self.assertEqual(a.selected.status,'RELAYED')
+        self.link.receive([('TESTPEER','cpdlc','/data2/13//R/LOCAL TEST')])
+        sess.key(4); sess.render(); sess.key(7)
+        self.assertEqual(a.selected.body, 'LOCAL TEST')
+        sess.key(11); sess.key(11)
+        self.assertEqual(a.screen, 'UPLINK')
+        self.assertEqual(a.selected.status, 'OPEN')
+        self.assertEqual(len(self.calls), 1)
+        sess.key(11); sess.render()
+        self.link.last_request = 0
+        sess.key(11); await self.drain()
+        self.assertEqual(a.selected.status, 'RELAYED')
 
     async def test_connection_reset_revokes_selected_response_across_reconnects(self):
         await self.start()
@@ -89,7 +100,7 @@ class LiveTrialTests(unittest.IsolatedAsyncioTestCase):
         session.key(3)
         session.render()
         session.key(7)
-        session.key(5)
+        session.key(11)
         page = session.cdu.atc
         self.assertEqual(page.screen, 'VERIFY RESPONSE')
         old_message = page.selected
@@ -179,6 +190,75 @@ class LiveTrialTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.svc.pending)
         self.assertFalse(self.svc.respond(message, 'WILCO'))
         self.assertFalse(self.svc.messages[-1].response_required)
+
+    async def test_conflicting_min_revokes_queued_controlled_peer_reply(self):
+        await self.start()
+        uplink = ('TESTPEER', 'cpdlc', '/data2/13//WU/ORIGINAL SIMULATION UPLINK')
+        self.link.receive([uplink, uplink])
+        self.assertEqual(self.svc.duplicates, 1)
+        message = self.svc.pending[0]
+        self.svc.mark_read(message)
+        self.assertTrue(self.svc.respond(message, 'WILCO'))
+        self.link.receive([('TESTPEER', 'cpdlc', '/data2/13//WU/CONFLICTING SIMULATION UPLINK')])
+        await self.transmit()
+        self.assertEqual(message.status, 'CONFLICT')
+        self.assertEqual(self.svc.messages[-1].status, 'NOT SENT')
+        self.assertFalse(self.svc.respond(message, 'WILCO'))
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_poll_timeout_revokes_live_dialogues_without_reconnecting_acars(self):
+        await self.start()
+        uplink = ('TESTPEER', 'cpdlc', '/data2/13//WU/OLD SIMULATION UPLINK')
+        self.link.receive([uplink])
+        message = self.svc.pending[0]
+        epoch = self.link.connection_epoch
+        self.failures['poll'] = TimeoutError()
+        self.assertFalse(self.link.submit('poll'))
+        await self.transmit()
+        self.assertEqual(self.svc.state, 'RECOVERY REQUIRED')
+        self.assertEqual(message.status, 'STALE')
+        self.assertEqual(self.link.status, 'LINK DEGRADED')
+        del self.failures['poll']
+        self.poll = [uplink, ('DISPATCH', 'telex', 'SIM ACARS STILL AVAILABLE')]
+        self.assertFalse(self.link.submit('poll'))
+        await self.transmit()
+        self.assertEqual(self.link.status, 'CONNECTED')
+        self.assertIs(self.link.connection_epoch, epoch)
+        self.assertEqual(self.svc.state, 'RECOVERY REQUIRED')
+        self.assertFalse(self.svc.respond(message, 'WILCO'))
+        self.assertEqual(self.link.history[-1]['body'], 'SIM ACARS STILL AVAILABLE')
+        self.assertEqual([call[1] for call in self.calls], ['cpdlc', 'poll', 'poll'])
+
+    async def test_late_relay_callback_does_not_rearm_dialogue_after_reset(self):
+        await self.start()
+        self.link.receive([('TESTPEER', 'cpdlc', '/data2/13//WU/SIM STANDBY TEST')])
+        message = self.svc.pending[0]
+        self.svc.mark_read(message)
+        submitted, release = asyncio.Event(), Event()
+        loop = asyncio.get_running_loop()
+        exchange = self.link.exchange
+
+        def delayed_exchange(*args):
+            loop.call_soon_threadsafe(submitted.set)
+            if not release.wait(2):
+                raise TimeoutError()
+            return exchange(*args)
+
+        self.link.exchange = delayed_exchange
+        self.link.last_request = 0
+        self.assertTrue(self.svc.respond(message, 'STANDBY'))
+        try:
+            await asyncio.wait_for(submitted.wait(), 1)
+            self.link.clear_connection()
+            self.assertEqual(self.svc.state, 'RECOVERY REQUIRED')
+        finally:
+            release.set()
+        await self.drain()
+        self.assertEqual(message.status, 'STALE')
+        self.assertEqual(self.svc.messages[-1].status, 'UNKNOWN')
+        self.assertEqual(self.svc.state, 'RECOVERY REQUIRED')
+        self.assertFalse(self.svc.responses_enabled)
+        self.assertEqual([decode(call[3]).body for call in self.calls], ['REQUEST LOGON', 'STANDBY'])
 
     async def test_logoff_timeout_requires_local_recovery(self):
         await self.start()

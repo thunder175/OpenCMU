@@ -28,6 +28,25 @@ def frame_text(frame):
 
 
 class PhysicalCompositionTests(unittest.TestCase):
+    def test_live_simulation_profile_and_legacy_manual_use_read_only_captain_service(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for profile in ('live-sim', 'manual'):
+                with self.subTest(profile=profile):
+                    (root / 'config.json').write_text(json.dumps({
+                        'mode': 'live', 'experimental_atc': {'profile': profile},
+                    }))
+                    state = mobiflight.DisplayState(root=root, captain=True)
+                    service = state.app.atc.service
+                    self.assertIs(state.link.cpdlc_handler, service)
+                    self.assertTrue(service.sequential)
+                    self.assertTrue(service.valid_station('SIMA'))
+                    service.state, service.service_availability = 'LOGON ACCEPTED', 'AVAILABLE'
+                    state.link.active = service.flight = 'TEST1'
+                    state.link.status = 'CONNECTED'
+                    self.assertFalse(service.responses_enabled)
+                    self.assertFalse(service.request_ready)
+
     def test_validation_profile_uses_existing_captain_runtime(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -43,6 +62,7 @@ class PhysicalCompositionTests(unittest.TestCase):
         cases = [
             ('live', {}, True),
             ('demo', CONTROLLED, True),
+            ('demo', {'profile': 'live-sim'}, True),
             ('live', CONTROLLED, False),
             ('live', {'profile': 'controlled-peer', 'peer': 'KUSA'}, True),
             ('live', {'profile': 'controlled-peer', 'peer': 'SERVER'}, True),
@@ -125,7 +145,7 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
         self.state.session.select(1)
         self.assertEqual(self.pages.station, '')
         self.state.session.key(7)
-        self.assertEqual(self.app.notice, 'ENTER TEST PEER AT 1L')
+        self.assertEqual(self.app.notice, 'ENTER ATS UNIT AT 1L')
         self.type_keys('OTHER')
         self.state.session.key(1)
         self.state.session.key(7)
@@ -171,8 +191,9 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
 
             bridge.update({b.MODE_REF: 1, b.SEQ_REF: 2, b.CURSOR_REF: 2, b.SLOT_REFS[1]: 291})
             self.assertEqual(self.pages.screen, 'UPLINK')
-            self.state.session.key(5)
+            self.state.session.key(11)
             self.assertEqual(self.pages.screen, 'VERIFY RESPONSE')
+            self.assertIn('SEND>', frame_text(state.current()))
             count = len(self.calls)
             self.state.session.key(11)
             await self.drain()
@@ -213,7 +234,7 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(hardware_status.status_value(state, 8), 17)
             bridge.update({b.MODE_REF: 1, b.SEQ_REF: 5, b.CURSOR_REF: 5, b.SLOT_REFS[4]: 591})
             self.assertIs(self.pages.selected, old)
-            self.state.session.key(5)
+            self.state.session.key(11)
             self.assertEqual(self.pages.screen, 'VERIFY RESPONSE')
             self.fail_poll = True
             await self.poll()
@@ -234,7 +255,8 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             await self.logon()
             await self.poll(UPLINK)
             self.state.session.select(1)
-            self.state.session.key(5)
+            self.state.session.key(11)
+            self.assertIn('SEND>', frame_text(self.state.current()))
             self.fail_cpdlc = True
             self.state.session.key(11)
             await self.drain()

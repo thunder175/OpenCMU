@@ -1,4 +1,11 @@
 # Changelog
+## 0.8.8 alpha — CPDLC interoperability
+
+- Add one explicit Live CPDLC profile for authorized simulation logon, uplink review and manual logoff on SoftCDU and the captain CDU. Retain legacy manual settings and keep external replies restricted to cooperating test peers.
+- Check live sends again after Hoppie pacing. A conflicting uplink ID, service withdrawal or session change can cancel a queued response. A failed poll retires response eligibility even if ACARS later recovers on the same connection.
+- Align live response selectors with Pegasus Figure 17-22 and require a displayed verification page before sending. Separate active center, link, session and service status. Add a contextual unread-log shortcut.
+- Record operator acceptance of the v0.8.7g SoftCDU baseline and prepare independent CPDLC peer acceptance. Hardware-in-the-loop validation remains deferred.
+
 ## 0.8.7g alpha — final D-ATIS interface cleanup
 
 - Reduce WX SOURCE to AUTO, VATSIM and REAL, and D-ATIS TYPE to DEP and ARR. Route a directional lookup through the common airport selector and at most one preferred directional selector.
