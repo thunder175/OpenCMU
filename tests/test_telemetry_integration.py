@@ -46,6 +46,23 @@ class SharedTelemetry(unittest.TestCase):
                     self.assertEqual(captain.session.telemetry.snapshot().state, expected)
                     self.assertEqual(secondary.session.telemetry.snapshot().state, State.DISABLED)
 
+    def test_aircraft_state_displays_valid_masses_and_flow_in_pounds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = FixtureTelemetry()
+            fixture.choose('Cruise')
+            session = Session(lambda: None, root=Path(directory), telemetry=fixture, exchange=no_exchange)
+            diagnostics(session)
+            session.cdu.page = 2
+            frame = text(session)
+            self.assertIn('FOB LB', frame)
+            self.assertIn('GROSS WT LB', frame)
+            self.assertIn('TOTAL FLOW LB/H', frame)
+            for kg in (22000, 134500, 4600):
+                self.assertIn(f'{kg / .45359237:.0f}', frame)
+            self.assertEqual(fixture.snapshot().value('fuel_kg'), 22000)
+            fixture.choose('Stale')
+            self.assertIn('STALE', text(session))
+
     def test_diagnostics_share_fixture_and_gate_access(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

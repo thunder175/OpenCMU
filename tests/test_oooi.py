@@ -37,7 +37,7 @@ class FlightRecordTests(unittest.TestCase):
 
 from opencmu.aircraft.xplane_mapping import NATIVE, mapping, normalize
 from opencmu.services.oooi import Detector, Rules
-from opencmu.services.telemetry.model import FIELDS, State, TelemetryStore
+from opencmu.services.telemetry.model import FIELDS, NullTelemetry, State, TelemetryStore
 
 
 class DetectionTests(unittest.TestCase):
@@ -270,6 +270,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             flight.start('SIM123', 'KSEA', 'KPDX')
             flight.manual('OUT', '235940Z')
             flight.manual('OFF', '000010Z')
+            flight.capture('OFF', Event(DAY + 10, None, 'CORR', 'CDU', 100), correction=True)
             flight.record.reports.update(OUT='PENDING', OFF='SENDING')
             flight.record.report_recipient = 'SIMOPS'
             flight.record_changed()
@@ -284,6 +285,19 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resumed.record.reports, {'OUT': 'SUPPRESSED', 'OFF': 'UNCERTAIN'})
             self.assertEqual(resumed.record.report_recipient, 'SIMOPS')
             self.assertEqual(resumed.record.elapsed('OUT', 'OFF'), 30)
+            self.assertEqual(resumed.record.events['OFF'].fuel_kg, 100)
+            from opencmu.pages.oooi import FlightLog
+            from opencmu.display.renderer import Frame
+            from types import SimpleNamespace
+            from tools.build_page_atlas import text_rows
+            import json
+            display = FlightLog(resumed, NullTelemetry(), recovered, None)
+            frame = Frame()
+            display.render(SimpleNamespace(page=0), frame)
+            rows = text_rows(json.loads(frame.encode())['Data'])
+            self.assertIn('FUEL LB', rows[3])
+            self.assertTrue(rows[5].endswith('220'))
+            self.assertEqual(resumed.record.events['OFF'].fuel_kg, 100)
             resumed.manual('OUT', '235930Z')
             self.assertEqual(resumed.record.events['OUT'].method, 'CORR')
             resumed.close_incomplete()

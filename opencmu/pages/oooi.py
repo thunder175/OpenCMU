@@ -1,4 +1,5 @@
 """Operational flight log shared by the hardware CDU and SoftCDU."""
+from ..display.units import pounds
 from ..services.oooi import EVENTS, Phase, utc_text
 
 FLIGHT_LOG = 'FLIGHT LOG'
@@ -10,10 +11,6 @@ def duration(seconds):
         return '----'
     hours, minutes = divmod(int(seconds) // 60, 60)
     return f'{hours:02d}:{minutes:02d}'
-
-
-def fuel(kg):
-    return '----' if kg is None else f'{kg:+.0f}' if kg < 0 else f'{kg:.0f}'
 
 
 class FlightLog:
@@ -91,11 +88,11 @@ class FlightLog:
             frame.put(1, self.lifecycle.phase, size=1)
             if leg:
                 frame.pair(2, leg.flight, f'{leg.origin}-{leg.destination}')
-                frame.pair(3, 'EVENT UTC', 'FUEL KG', size=1)
+                frame.pair(3, 'EVENT UTC', 'FUEL LB', size=1)
                 for row, name in enumerate(EVENTS, 4):
                     event = leg.events.get(name)
                     frame.pair(row, f'{name:<3} {utc_text(event.at, precise=True) if event else "----"}',
-                               fuel(event.fuel_kg) if event else '----')
+                               pounds(event.fuel_kg) if event else '----')
                 if leg.reports_open and not storage_issue:
                     frame.put(8, 'PROGRESS REPORTS PENDING', size=1)
                 if not leg.complete:
@@ -124,8 +121,8 @@ class FlightLog:
                 frame.pair(2, duration(leg.elapsed('OUT', 'IN')), duration(leg.elapsed('OFF', 'ON')))
                 frame.pair(3, 'TAXI OUT', 'TAXI IN', size=1)
                 frame.pair(4, duration(leg.elapsed('OUT', 'OFF')), duration(leg.elapsed('ON', 'IN')))
-                frame.pair(5, 'BLOCK FUEL KG', 'AIR FUEL', size=1)
-                frame.pair(6, fuel(leg.fuel_used('OUT', 'IN')), fuel(leg.fuel_used('OFF', 'ON')))
+                frame.pair(5, 'BLOCK FUEL LB', 'AIRBRN LB', size=1)
+                frame.pair(6, pounds(leg.fuel_used('OUT', 'IN')), pounds(leg.fuel_used('OFF', 'ON')))
                 on = leg.events.get('ON')
                 if on and on.landing:
                     descent, load = on.landing.get('descent_fpm'), on.landing.get('observed_peak_g')
