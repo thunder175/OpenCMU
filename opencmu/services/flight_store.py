@@ -12,7 +12,7 @@ from .oooi import EVENTS, Event, FlightRecord
 from .telemetry.model import number
 
 MAX_BYTES = 16 * 1024
-REPORT_STATES = ('PENDING', 'SENDING', 'RELAYED', 'REJECTED', 'UNCERTAIN', 'SUPPRESSED')
+REPORT_STATES = ('PENDING', 'SENDING', 'RELAYED', 'REJECTED', 'UNCERTAIN', 'SUPPRESSED', 'CANCELLED')
 
 
 def decode(raw):
@@ -23,6 +23,7 @@ def decode(raw):
     if (not re.fullmatch('[0-9a-f]{32}', record.identifier)
             or not re.fullmatch('[A-Z0-9]{2,12}', record.flight)
             or any(not re.fullmatch('[A-Z0-9]{4}', item) for item in (record.origin, record.destination))
+            or not re.fullmatch(r'[A-Z0-9]{0,8}', record.report_recipient)
             or not isinstance(record.aircraft, str) or len(record.aircraft) > 256
             or type(record.complete) is not bool or not isinstance(record.events, dict)
             or set(record.events) != set(EVENTS[:len(record.events)])

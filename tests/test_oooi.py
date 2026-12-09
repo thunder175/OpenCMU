@@ -183,6 +183,55 @@ class DetectionTests(unittest.TestCase):
         self.lifecycle.manual('IN', '000003Z')
         self.assertEqual(self.lifecycle.record.events['IN'].method, 'MAN')
 
+    def test_pause_during_rollout_preserves_observed_touchdown(self):
+        self.fly()
+        self.feed(2, on_ground=True, ground_speed_kt=85)
+        self.feed(15, paused=True)
+        self.start_utc -= 15
+        self.feed(6, paused=False, ground_speed_kt=25)
+        self.assertEqual(self.lifecycle.record.events['ON'].at, DAY - 10)
+
+    def test_short_ground_gap_preserves_on_block_through_shutdown(self):
+        self.land()
+        self.feed(2, ground_speed_kt=0, parking_brake=1, engine_running=(True, False))
+        self.now += 3
+        self.feed(6, beacon_on=False, engine_running=(False, False))
+        self.assertEqual(self.lifecycle.record.events['IN'].at, DAY - 4)
+
+    def test_long_rollout_gap_surfaces_touchdown_for_manual_review(self):
+        self.fly()
+        self.feed(2, on_ground=True, ground_speed_kt=90)
+        self.now += 12
+        self.feed(8, ground_speed_kt=25)
+        self.assertNotIn('ON', self.lifecycle.record.events)
+        self.assertEqual(self.lifecycle.status, 'REVIEW ON TIME')
+        self.assertEqual(self.lifecycle.arrival_for_review, ('ON', DAY - 10))
+        self.lifecycle.manual('ON', '235950Z')
+        self.assertEqual(self.lifecycle.record.events['ON'].at, DAY - 10)
+        self.assertIsNone(self.lifecycle.arrival_for_review)
+
+    def test_short_gap_on_touch_and_go_does_not_confirm_old_contact(self):
+        self.fly()
+        self.feed(2, on_ground=True, ground_speed_kt=90)
+        self.now += 3
+        self.feed(8, on_ground=False, ground_speed_kt=140)
+        self.assertNotIn('ON', self.lifecycle.record.events)
+        self.feed(6, on_ground=True, ground_speed_kt=25)
+        self.assertGreater(self.lifecycle.record.events['ON'].at, DAY - 10)
+
+    def test_arrival_context_change_requires_review_and_resume(self):
+        self.land()
+        self.feed(2, ground_speed_kt=0, parking_brake=1, engine_running=(True, False))
+        self.store.reset(State.CONNECTING, new_context=True)
+        self.lifecycle.observe(self.store.snapshot())
+        self.feed(engine_running=(False, False), beacon_on=False)
+        self.assertTrue(self.lifecycle.suspended)
+        self.lifecycle.resume(self.store.snapshot())
+        self.feed(10)
+        self.assertEqual(self.lifecycle.status, 'REVIEW IN TIME')
+        self.assertEqual(self.lifecycle.arrival_for_review, ('IN', DAY - 4))
+        self.assertNotIn('IN', self.lifecycle.record.events)
+
     def test_acceleration_cannot_skip_wall_dwell(self):
         self.rate = 8
         self.feed()
@@ -221,7 +270,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             flight.start('SIM123', 'KSEA', 'KPDX')
             flight.manual('OUT', '235940Z')
             flight.manual('OFF', '000010Z')
-            flight.record.reports['OFF'] = 'SENDING'
+            flight.record.reports.update(OUT='PENDING', OFF='SENDING')
+            flight.record.report_recipient = 'SIMOPS'
             flight.record_changed()
             self.assertTrue(await store.flush())
             self.assertEqual(store.write_count, 1)
@@ -231,7 +281,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             resumed = Detector()
             resumed.recover(recovered.record)
             self.assertTrue(resumed.suspended)
-            self.assertEqual(resumed.record.reports['OFF'], 'UNCERTAIN')
+            self.assertEqual(resumed.record.reports, {'OUT': 'SUPPRESSED', 'OFF': 'UNCERTAIN'})
+            self.assertEqual(resumed.record.report_recipient, 'SIMOPS')
             self.assertEqual(resumed.record.elapsed('OUT', 'OFF'), 30)
             resumed.manual('OUT', '235930Z')
             self.assertEqual(resumed.record.events['OUT'].method, 'CORR')
@@ -329,6 +380,45 @@ class ReportingTests(unittest.IsolatedAsyncioTestCase):
         self.progress.offer()
         self.assertTrue(self.link.actions.empty())
         self.assertEqual(self.calls, [])
+
+    async def test_pending_reports_prevent_silent_rollover(self):
+        self.progress.authorize('SIMOPS')
+        self.capture('OFF', 150)
+        self.capture('ON', 400)
+        self.capture('IN', 500)
+        self.lifecycle.finish()
+        leg = self.lifecycle.record
+        with self.assertRaisesRegex(ValueError, 'PROGRESS REPORTS PENDING'):
+            self.lifecycle.start('NEXT42', 'KPDX', 'KSEA')
+        self.assertIs(self.lifecycle.record, leg)
+        self.assertEqual(leg.report_recipient, 'SIMOPS')
+        self.link.active, self.link.status = 'NEXT42', 'CONNECTED'
+        self.progress.offer()
+        self.assertTrue(self.link.actions.empty())
+        self.session.select(2)
+        self.session.cdu.go('FLIGHT LOG')
+        self.session.cdu.page = 3
+        self.session.key(11)
+        self.assertTrue(leg.reports_open)
+        self.session.key(11)
+        self.assertEqual(set(leg.reports.values()), {'CANCELLED'})
+        self.lifecycle.start('NEXT42', 'KPDX', 'KSEA')
+        self.assertIsNot(self.lifecycle.record, leg)
+        self.assertEqual(self.calls, [])
+
+    async def test_save_failure_visible_on_flight_log_summary(self):
+        import json
+        from unittest.mock import patch
+        from tools.build_page_atlas import text_rows
+
+        self.assertTrue(await self.session.flight_store.flush())
+        self.session.select(2)
+        self.session.cdu.go('FLIGHT LOG')
+        with patch.object(self.session.flight_store, '_write', side_effect=OSError):
+            self.capture('OFF', 200)
+            self.assertFalse(await self.session.flight_store.flush())
+        rows = text_rows(json.loads(self.session.render())['Data'])
+        self.assertTrue(any('SAVE FAILED' in row for row in rows), rows)
 
     async def test_reconnect_preserves_once_only_cumulative_delivery(self):
         self.progress.authorize('SIMOPS')

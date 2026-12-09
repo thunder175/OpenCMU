@@ -1,6 +1,7 @@
 """Shared gate-to-gate flight records and OOOI lifecycle."""
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from math import cos, hypot, radians
 import re
 from uuid import uuid4
 from .telemetry.model import State
@@ -52,6 +53,11 @@ class FlightRecord:
     events: dict[str, Event] = field(default_factory=dict)
     reports: dict[str, str] = field(default_factory=dict)
     complete: bool = False
+    report_recipient: str = ''
+
+    @property
+    def reports_open(self):
+        return any(state in ('PENDING', 'SENDING') for state in self.reports.values())
 
     @property
     def phase(self):
@@ -87,6 +93,8 @@ class Lifecycle:
     def start(self, flight, origin, destination):
         if self.record and not self.record.complete:
             raise ValueError('FINISH CURRENT LEG')
+        if self.record and self.record.reports_open:
+            raise ValueError('PROGRESS REPORTS PENDING')
         if not re.fullmatch(r'[A-Z0-9]{2,12}', flight or ''):
             raise ValueError('ENTER FLIGHT NUMBER')
         if not all(re.fullmatch(r'[A-Z0-9]{4}', airport or '') for airport in (origin, destination)):
@@ -145,6 +153,8 @@ class Candidate:
 
 
 MAX_GAP = 2.5
+MAX_ARRIVAL_GAP = 8
+POSITION_TOLERANCE_NM = .01
 STOPPED = .5
 MOVING = 1.5
 TAXI_IN_SPEED = 30
@@ -170,6 +180,9 @@ class Detector(Lifecycle):
         self.air_again = None
         self.confirming_in = None
         self.ground_since = None
+        self.arrival_sample = None
+        self.interruption = None
+        self.arrival_for_review = None
         self.suspended = False
         self.status = 'WAITING FOR LEG'
 
@@ -184,11 +197,51 @@ class Detector(Lifecycle):
         self.parked = False
         self.taxi_observed = False
         self.candidate = self.air_again = self.confirming_in = self.ground_since = None
+        self.arrival_sample = self.interruption = None
+
+    def interrupt_arrival(self):
+        if self.candidate and self.phase in (Phase.AIRBORNE, Phase.TAXI_IN):
+            name = 'ON' if self.phase == Phase.AIRBORNE else 'IN'
+            self.arrival_for_review = name, self.candidate.event.at
+        self.new_segment()
+
+    def resume_arrival(self, snapshot, utc):
+        previous = self.arrival_sample
+        if (previous is None or not self.ground or self.air_again is not None
+                or snapshot.value('on_ground') is not True):
+            return False
+        elapsed = snapshot.sampled_at - previous.sampled_at
+        simulated = utc - self.utc
+        paused = self.interruption == State.PAUSED
+        if paused:
+            if not 0 <= simulated <= 2:
+                return False
+        elif not (elapsed <= MAX_ARRIVAL_GAP and 0 <= simulated <= elapsed + 2):
+            return False
+        lat, lon = snapshot.value('latitude_deg'), snapshot.value('longitude_deg')
+        old_lat, old_lon = previous.value('latitude_deg'), previous.value('longitude_deg')
+        if None in (lat, lon, old_lat, old_lon):
+            return False
+        east = ((lon - old_lon + 180) % 360 - 180) * cos(radians((lat + old_lat) / 2))
+        motion = 0.0
+        if self.phase == Phase.TAXI_IN:
+            brake = snapshot.value('parking_brake')
+            if (snapshot.value('ground_speed_kt') > STOPPED
+                    or (self.rules.in_brake and (brake is None or brake < .95))):
+                return False
+        elif not paused:
+            speed = max(previous.value('ground_speed_kt'), snapshot.value('ground_speed_kt'))
+            motion = (speed + 15) * simulated / 3600
+        if 60 * hypot(lat - old_lat, east) > POSITION_TOLERANCE_NM + motion:
+            return False
+        self.candidate = replace(self.candidate, sample=snapshot.sampled_at)
+        self.ground_since = self.confirming_in = self.interruption = None
+        return True
 
     def start(self, flight, origin, destination):
         super().start(flight, origin, destination)
         self.new_segment()
-        self.context = self.utc = None
+        self.context = self.utc = self.arrival_for_review = None
         self.suspended = False
         self._status('WAITING FOR TELEMETRY')
 
@@ -225,23 +278,33 @@ class Detector(Lifecycle):
     def detected(self, name, utc):
         event = replace(self.candidate.event, confirmed=utc)
         self.candidate = self.air_again = self.confirming_in = None
+        self.arrival_sample = self.arrival_for_review = None
         self.capture(name, event)
         self._status('IN CAPTURED' if name == 'IN' else 'AUTO ARMED')
 
     def observe(self, snapshot, landing_window=None):
         if not self.record or self.record.complete or self.phase == Phase.AT_GATE:
             return
+        context = (snapshot.provider, snapshot.generation)
         if not self.valid(snapshot):
-            self.new_segment()
+            if self.candidate and self.arrival_sample and context == self.context and snapshot.state in (
+                    State.PAUSED, State.CONNECTED, State.STALE, State.DISCONNECTED):
+                if self.interruption is None:
+                    timely_pause = (snapshot.state == State.PAUSED and snapshot.sampled_at is not None
+                                    and 0 < snapshot.sampled_at - self.last <= MAX_GAP)
+                    self.interruption = State.PAUSED if timely_pause else State.STALE
+                elif snapshot.state != State.PAUSED:
+                    self.interruption = snapshot.state
+            else:
+                self.interrupt_arrival()
             if not self.suspended:
                 self._status('WAITING FOR TELEMETRY')
             return
-        context = (snapshot.provider, snapshot.generation)
         aircraft = snapshot.value('aircraft_id')
         if (self.suspended or (self.context is not None and self.context != context)
                 or (self.record.aircraft and aircraft != self.record.aircraft)):
             self.suspended = True
-            self.new_segment()
+            self.interrupt_arrival()
             self._status('AIRCRAFT MISMATCH' if self.record.aircraft and aircraft != self.record.aircraft
                          else 'RESUME REQUIRED')
             return
@@ -252,7 +315,7 @@ class Detector(Lifecycle):
         now = snapshot.sampled_at
         if self.last is not None and now <= self.last:
             return
-        continuity = self.last is not None and now - self.last <= MAX_GAP
+        continuity = self.last is not None and now - self.last <= MAX_GAP and self.interruption is None
         raw_utc = snapshot.value('utc_seconds')
         anchor = self.utc
         if anchor is None and self.record.events:
@@ -261,17 +324,17 @@ class Detector(Lifecycle):
         if (continuity and self.utc is not None
                 and not 0 <= utc - self.utc <= (now - self.last) * 128 + 3):
             self.suspended = True
-            self.new_segment()
+            self.interrupt_arrival()
             self._status('RESUME REQUIRED')
             return
-        if not continuity:
-            self.new_segment()
+        if not continuity and not self.resume_arrival(snapshot, utc):
+            self.interrupt_arrival()
         previous_ground = self.ground
         self.last, self.utc = now, utc
         self.ground = snapshot.value('on_ground')
         speed = snapshot.value('ground_speed_kt')
         if self.record.events and utc < next(reversed(self.record.events.values())).at:
-            self.new_segment()
+            self.interrupt_arrival()
             self._status('UTC BEFORE LAST EVENT')
             return
         if self.phase == Phase.PREFLIGHT:
@@ -282,6 +345,8 @@ class Detector(Lifecycle):
             self._on(snapshot, speed, previous_ground, landing_window)
         else:
             self._in(snapshot, speed)
+        self.arrival_sample = (snapshot if self.candidate and self.ground
+                               and self.phase in (Phase.AIRBORNE, Phase.TAXI_IN) else None)
 
     def _out(self, snapshot, speed):
         brake, beacon = snapshot.value('parking_brake'), snapshot.value('beacon_on')
@@ -330,6 +395,7 @@ class Detector(Lifecycle):
             self.ground_since = self.last
         if self.candidate is None and previous_ground is False:
             event = self.event(snapshot, self.utc)
+            self.arrival_for_review = None
             self.candidate = Candidate(self.last, self.touchdown(event, landing_window))
             self._status('LANDING PROVISIONAL')
         self.air_again = None
@@ -338,7 +404,7 @@ class Detector(Lifecycle):
             self._observe_taxi(snapshot, speed)
             self.detected('ON', self.utc)
         elif self.candidate is None:
-            self._status('LANDING NOT OBSERVED')
+            self._status('REVIEW ON TIME' if self.arrival_for_review else 'LANDING NOT OBSERVED')
 
     def touchdown(self, event, landing_window):
         window = landing_window() if landing_window else None
@@ -399,6 +465,8 @@ class Detector(Lifecycle):
             at = raw if self.utc is None else raw + DAY * round((self.utc - raw) / DAY)
         self.capture(name, Event(at, self.utc if self.utc is not None and self.utc >= at else None,
                                  'CORR' if correction else 'MAN', 'CDU'), correction=correction)
+        if self.arrival_for_review and self.arrival_for_review[0] == name:
+            self.arrival_for_review = None
         self.new_segment()
         if not self.suspended:
             self._status('MANUAL ENTRY RECORDED')
@@ -422,7 +490,7 @@ class Detector(Lifecycle):
         self.air_again = None
         self._observe_taxi(snapshot, speed)
         if not self.taxi_observed:
-            self._status('ON BLOCK NOT OBSERVED')
+            self._status('REVIEW IN TIME' if self.arrival_for_review else 'ON BLOCK NOT OBSERVED')
             return
         brake = snapshot.value('parking_brake')
         if speed > STOPPED or (self.rules.in_brake and (brake is None or brake < .95)):
@@ -430,6 +498,7 @@ class Detector(Lifecycle):
             self._status('WAITING FOR ON BLOCK')
             return
         if self.candidate is None:
+            self.arrival_for_review = None
             self.candidate = Candidate(self.last, self.event(snapshot, self.utc))
         beacon = snapshot.value('beacon_on')
         count, engines = snapshot.value('engine_count'), snapshot.value('engine_running')

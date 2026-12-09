@@ -42,14 +42,19 @@ FlightFactor and hardware acceptance. OUT and IN brake and beacon predicates
 are independent settings. An APU is outside the installed propulsion engine
 array.
 
-Pauses, replay, bad required telemetry and publication gaps greater than
-2.5 receipt seconds reset transient candidates. Ground-contact edges must be
-observed on both sides after an interruption. A changed provider generation or
-discontinuous clock requires explicit recovery of the matching aircraft.
-After an interruption, IN requires a newly observed taxi or brake-released
-condition before on-block capture. The parking baseline prevents OUT from being
-invented on an already moving aircraft. The detector unwraps nearby simulator UTC around midnight and uses
-receipt-time dwell so accelerated simulator time does not skip confirmation.
+Pauses and publication gaps reset confirmation timers. For an observed ON
+or IN candidate, a pause with matching clock and position or a short gap of
+up to eight receipt seconds can preserve the original timestamp. Both require
+the same simulator context and compatible ground samples. IN also requires
+evidence of the same stop, including the brake when configured. Fresh engine
+shutdown evidence must satisfy the entire IN confirmation interval after a gap.
+
+A changed generation or discontinuous clock requires explicit recovery.
+When continuity is ambiguous, the event page shows the observed timestamp
+with **CHECK** for manual review. A new observed transition can supersede it.
+With no retained evidence, automatic IN requires newly observed taxi or
+brake release. The detector unwraps nearby simulator UTC around midnight and
+uses receipt-time dwell so accelerated simulation does not skip confirmation.
 
 ## Review and recovery
 
@@ -58,7 +63,8 @@ OpenCMU data directory. Only the owning runtime can replace it. Captain and
 first-officer displays in one hardware runtime share that record. A second
 runtime using the same profile can capture locally in memory and indicates that
 the file is in use. Keep the appropriate runtime active for persistent capture.
-Development Lab uses an in-memory record.
+Development Lab uses an in-memory record. FLT LOG displays storage failures
+and ownership problems on each page.
 
 Only significant record mutations queue a coalesced atomic replacement. After
 a restart, an unfinished leg requires deliberate resume with the matching
@@ -92,6 +98,11 @@ authorization and connection through request pacing. Pending reports recovered
 from disk are suppressed. An attempt marked before transport is recovered as
 uncertain after interruption. Corrections cancel affected queued packets and
 never reissue a sent report.
+A finished leg stays in FLT LOG while a report is pending or sending. Wait
+for the original callsign to reconnect, or select and confirm **CANCEL
+PENDING** on **PROGRESS REPORTS** before starting the next leg. In-flight
+sends retain their actual outcome. Pending reports show their original
+recipient. A restarted session still suppresses unsent reports.
 
 `RELAYED` indicates that Hoppie acknowledged relay acceptance. Dispatch
 receipt and interpretation require operator validation. Unsupported, rejected,

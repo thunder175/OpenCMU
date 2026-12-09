@@ -58,6 +58,19 @@ class Progress:
         if record:
             self.lifecycle.record_changed()
 
+    def cancel_pending(self):
+        record = self.lifecycle.record
+        if record is None or 'PENDING' not in record.reports.values():
+            raise ValueError('NO PENDING REPORTS')
+        # An in-flight transmission retains its own outcome.
+        for name in tuple(self.pending):
+            if record.reports.get(name) == 'PENDING':
+                record.reports[name] = 'CANCELLED'
+                self.pending.pop(name)
+                self.link.journal_event('aoc', 'progress_outcome', flight=record.flight,
+                                        facility=record.report_recipient, component=name, outcome='CANCELLED')
+        self.lifecycle.record_changed()
+
     def consider(self, record):
         if record.identifier != self.identifier:
             self.identifier = record.identifier
@@ -72,10 +85,12 @@ class Progress:
             if event and name not in self.seen:
                 self.seen.add(name)
                 eligible = (event.method == 'AUTO' and self.authorized and self.link.mode == 'live'
+                            and record.report_recipient in ('', self.policy.recipient)
                             and CALL.fullmatch(record.flight) and self.policy.recipient != record.flight
                             and self.store is not None and self.store.owner is not None)
                 record.reports[name] = 'PENDING' if eligible else 'SUPPRESSED'
                 if eligible:
+                    record.report_recipient = self.policy.recipient
                     self.pending[name] = prefix(record, name)
         for name, events in tuple(self.pending.items()):
             if (not self.authorized or record.phase == Phase.CLOSED or prefix(record, name) != events):
@@ -85,6 +100,7 @@ class Progress:
     def offer(self):
         link, record = self.link, self.lifecycle.record
         if (not record or not self.pending or link.busy or link.mode != 'live' or not self.authorized
+                or record.report_recipient != self.policy.recipient
                 or self.store.status != 'ACTIVE' or link.active != record.flight
                 or link.status not in ('LINK READY', 'CONNECTED')):
             return
@@ -99,6 +115,7 @@ class Progress:
         def current():
             return (self.lifecycle.record is record and self.authorized
                     and self.permission_epoch is permission
+                    and record.report_recipient == policy.recipient and link.active == record.flight
                     and link.request_is_current(context)
                     and link.status in ('LINK READY', 'CONNECTED')
                     and record.phase != Phase.CLOSED and prefix(record, name) == events)

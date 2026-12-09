@@ -29,7 +29,7 @@ class FlightLog:
                 commands[11] = ('COMPLETE', self.lifecycle.finish)
             elif leg is None or leg.complete:
                 identity = tuple(c.fields[key] for key in ('flight', 'origin', 'destination'))
-                if all(identity):
+                if all(identity) and (leg is None or not leg.reports_open):
                     commands[11] = ('NEW LEG', lambda: self.start(*identity))
             else:
                 commands[11] = ('CLOSE LEG', self.lifecycle.close_incomplete)
@@ -41,6 +41,8 @@ class FlightLog:
             for index, name in enumerate(EVENTS):
                 if name in leg.events or (not leg.complete and index == len(leg.events)):
                     commands[index + 1] = (name, lambda name=name: self.lifecycle.manual(name, c.scratch))
+        elif c.page == 3 and leg and self.progress and 'PENDING' in leg.reports.values():
+            commands[11] = ('CANCEL PENDING', self.progress.cancel_pending)
         return commands
 
     def start(self, *identity):
@@ -63,7 +65,7 @@ class FlightLog:
                 return True
             scope = (FLIGHT_LOG, code, label, c.scratch, tuple(c.fields[k] for k in ('flight', 'origin', 'destination')),
                      leg.identifier if leg else None, tuple(leg.events.items()) if leg else (),
-                     self.lifecycle.phase, self.lifecycle.suspended)
+                     tuple(leg.reports.items()) if leg else (), self.lifecycle.phase, self.lifecycle.suspended)
             if c.confirm != scope:
                 c.confirm = scope
                 c.notice = f'CONFIRM {label}'
@@ -83,6 +85,7 @@ class FlightLog:
     def render(self, c, frame):
         leg = self.lifecycle.record
         page = c.page
+        storage_issue = self.store.status if self.store and self.store.status != 'ACTIVE' else ''
         frame.heading(TITLES[page], f'{page+1}/{len(TITLES)}')
         if page == 0:
             frame.put(1, self.lifecycle.phase, size=1)
@@ -93,6 +96,8 @@ class FlightLog:
                     event = leg.events.get(name)
                     frame.pair(row, f'{name:<3} {utc_text(event.at, precise=True) if event else "----"}',
                                fuel(event.fuel_kg) if event else '----')
+                if leg.reports_open and not storage_issue:
+                    frame.put(8, 'PROGRESS REPORTS PENDING', size=1)
                 if not leg.complete:
                     frame.put(9, self.lifecycle.status, size=1)
             else:
@@ -107,8 +112,11 @@ class FlightLog:
                 event = leg.events.get(name) if leg else None
                 editable = index in commands
                 left = '<' if editable else ' '
-                frame.pair(index * 2, f'{left}{name:<3} {utc_text(event.at, precise=True) if event else "----"}',
-                           event.method if event else '')
+                review = self.lifecycle.arrival_for_review
+                observed = review[1] if review and review[0] == name else None
+                stamp = utc_text(event.at if event else observed, precise=True)
+                frame.pair(index * 2, f'{left}{name:<3} {stamp}', event.method if event else
+                           'CHECK' if observed is not None else '')
             frame.put(10, 'ENTER HHMM[SS]Z', size=1)
         elif page == 2:
             if leg:
@@ -127,13 +135,18 @@ class FlightLog:
         elif page == 3:
             policy = self.progress.policy if self.progress else None
             frame.pair(1, 'RECIPIENT', 'AUTHORIZATION', size=1)
-            frame.pair(2, policy.recipient if policy else '----',
-                       'ON' if self.progress and self.progress.authorized else 'OFF')
-            if leg and policy:
-                for row, name in enumerate(policy.triggers, 4):
+            recipient = leg.report_recipient if leg and leg.reports else policy.recipient if policy else ''
+            authorized = self.progress and self.progress.authorized and recipient == policy.recipient
+            frame.pair(2, recipient or '----', 'ON' if authorized else 'OFF')
+            if leg:
+                names = (name for name in EVENTS if name in leg.reports or policy and name in policy.triggers)
+                for row, name in enumerate(names, 4):
                     frame.pair(row, name, leg.reports.get(name, '----'))
-            if self.store and self.store.status != 'ACTIVE':
-                frame.put(9, self.store.status, size=1)
-        if page == 0:
+        if storage_issue:
+            row = 8 if page in (0, 3) else 9
+            frame.put(row, storage_issue, size=1, color='a')
+            if page == 0 and leg and leg.reports_open:
+                frame.pair(row, '', 'PEND', size=1)
+        if page in (0, 3):
             for code, (label, _) in self.commands(c).items():
                 frame.pair(2 * (code - 6), '', label + '>')
