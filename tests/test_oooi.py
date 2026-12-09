@@ -453,6 +453,42 @@ class ReportingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.link.actions.empty())
         self.assertEqual(self.lifecycle.record.reports['OFF'], 'RELAYED')
 
+    async def test_mismatched_ofp_cancels_pending_and_inhibits_future_reports(self):
+        from opencmu.services.flight_store import decode
+        from opencmu.services.simbrief import normalize_ofp
+        from tests.test_simbrief import OFP
+
+        self.progress.authorize('SIMOPS')
+        self.capture('OFF', 150)
+        self.assertEqual(self.lifecycle.record.reports['OFF'], 'PENDING')
+        self.link.active, self.link.status = 'SIM123', 'LINK DEGRADED'
+        cdu = self.session.cdu
+        self.session.select(2)
+        cdu.flight_pages.review = normalize_ofp(OFP)
+        cdu.go('OFP REVIEW')
+        self.session.key(11)
+        self.session.key(11)
+        self.assertEqual(cdu.fields['flight'], 'SIM123')
+        self.assertEqual(self.lifecycle.record.ofp_flight, 'PAC42')
+        self.assertEqual(self.lifecycle.record.reports['OFF'], 'INHIBITED')
+        self.capture('ON', 400)
+        self.capture('IN', 500)
+        self.link.status = 'CONNECTED'
+        self.progress.offer()
+        self.assertTrue(self.link.actions.empty())
+        self.assertEqual(self.calls, [])
+        await self.session.flight_store.flush()
+        record = decode(self.session.flight_store.path.read_bytes())
+        self.assertTrue(record.ofp_mismatch)
+        self.assertEqual(set(record.reports.values()), {'INHIBITED'})
+
+        self.lifecycle.finish()
+        cdu.go('FLIGHT LOG')
+        self.session.key(11)
+        self.session.key(11)
+        self.assertTrue(self.lifecycle.record.ofp_mismatch)
+        self.assertEqual(self.lifecycle.record.ofp_flight, 'PAC42')
+
     async def test_rejection_and_uncertain_delivery_are_never_retried(self):
         from opencmu.services.hoppie import ProtocolError
 

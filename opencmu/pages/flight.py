@@ -28,17 +28,65 @@ class FlightPages:
         self.review = None
         self.adopted = None
         self.stale = False
+        self.ofp_identity = None
 
     def invalidate(self):
         if self.adopted is not None:
             self.adopted = None
             self.stale = True
 
-    def review_pages(self):
+    def source_for(self, callsign, origin, destination):
+        if self.ofp_identity:
+            owner, source, route = self.ofp_identity
+            if callsign == owner or (origin, destination) == route:
+                return source
+        return ''
+
+    @staticmethod
+    def adoption_block(c):
+        if c.atc.service.active or getattr(c.atc.service, 'locked', False):
+            return 'END ATC SESSION FIRST'
+        if c.link.busy:
+            return 'LINK BUSY'
+        return ''
+
+    def adoption_scope(self, c):
+        return ('OFP REVIEW', self.review, c.link.active, getattr(c.link, 'connection_epoch', None))
+
+    def adopt(self, c):
+        block = self.adoption_block(c)
+        scope = self.adoption_scope(c)
+        source = self.review.get('flight')
+        callsign = c.link.active or source
+        if block:
+            c.confirm = None
+            c.notice = block
+            return
+        if c.confirm is not None and c.confirm != scope:
+            c.confirm = None
+            c.notice = 'ACARS CHANGED - REVIEW'
+            return
+        if callsign != source and c.confirm is None:
+            c.confirm = scope
+            c.notice = 'CONFIRM KEEP ' + callsign
+            return
+        c.set_field('flight', callsign)
+        for key in IDENTITY_FIELDS[1:]:
+            c.set_field(key, self.review.get(key))
+        self.adopted = self.review
+        self.ofp_identity = callsign, source, (self.review.get('origin'), self.review.get('destination'))
+        self.stale = False
+        if c.lifecycle and callsign != source:
+            c.lifecycle.note_ofp_mismatch(callsign, source)
+        c.go('INIT')
+        c.notice = 'OFP ADOPTED'
+
+    def review_pages(self, active=''):
         if not self.review:
             return [[]]
         get = self.review.get
-        lines = [f"{get('flight')} {get('aircraft')}", f"{get('origin')}-{get('destination')} ALT {get('alternate', '---')}"]
+        identity = f"AIRCRAFT {get('aircraft')}" if active and active != get('flight') else f"{get('flight')} {get('aircraft')}"
+        lines = [identity[:24], f"{get('origin')}-{get('destination')} ALT {get('alternate', '---')}"]
         lines += textwrap.wrap(get('route', 'ROUTE UNAVAILABLE'), 24)
         lines.extend(f"{name.upper()} {display_time(get(name))}" for name in ('out', 'off', 'on', 'in'))
         lines.append(f"ETE {display_ete(get('ete'))}")
@@ -59,17 +107,7 @@ class FlightPages:
                 self.review = self.simbrief.plan
                 c.go('OFP REVIEW')
         elif screen == 'OFP REVIEW' and code == 11 and self.review:
-            if c.link.busy or (c.link.active and c.link.active != self.review.get('flight')):
-                c.notice = 'CHECK ACARS CALLSIGN'
-            elif c.atc.service.active or getattr(c.atc.service, 'locked', False):
-                c.notice = 'END ATC SESSION FIRST'
-            else:
-                for key in IDENTITY_FIELDS:
-                    c.set_field(key, self.review.get(key))
-                self.adopted = self.review
-                self.stale = False
-                c.go('INIT')
-                c.notice = 'OFP ADOPTED'
+            self.adopt(c)
         elif screen == 'FLT WEATHER':
             airport = {1: 'origin', 2: 'destination', 3: 'alternate'}.get(code)
             if airport and c.fields[airport]:
@@ -98,11 +136,25 @@ class FlightPages:
             if self.simbrief.params: f.pair(2, '', 'FETCH OFP>')
             if self.simbrief.plan: f.pair(10, '', 'OFP REVIEW>')
         elif screen == 'OFP REVIEW':
-            pages = self.review_pages()
+            active = c.link.active
+            source = self.review.get('flight') if self.review else ''
+            mismatch = active and source and active != source
+            pages = self.review_pages(active)
             c.page = min(c.page, len(pages)-1)
             f.heading('ACARS OFP REVIEW', f'{c.page+1}/{len(pages)}')
-            for row, line in enumerate(pages[c.page], 2): f.put(row, line)
-            f.pair(10, '', 'ADOPT OFP>')
+            if mismatch:
+                f.pair(1, 'ACTIVE ACARS', 'SOURCE OFP', size=1)
+                f.pair(2, active, source)
+            for row, line in enumerate(pages[c.page], 3 if mismatch else 2):
+                f.put(row, line)
+            block = self.adoption_block(c)
+            if block:
+                f.put(10, block, size=1)
+            elif source:
+                prompt = 'ADOPT OFP>'
+                if mismatch:
+                    prompt = 'CONFIRM KEEP ACARS>' if c.confirm == self.adoption_scope(c) else 'ADOPT KEEP ACARS>'
+                f.pair(10, '', prompt)
         elif screen == 'FUEL DATA':
             plan = self.adopted
             f.heading('ACARS FUEL DATA')

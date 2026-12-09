@@ -54,10 +54,15 @@ class FlightRecord:
     reports: dict[str, str] = field(default_factory=dict)
     complete: bool = False
     report_recipient: str = ''
+    ofp_flight: str = ''
 
     @property
     def reports_open(self):
         return any(state in ('PENDING', 'SENDING') for state in self.reports.values())
+
+    @property
+    def ofp_mismatch(self):
+        return bool(self.ofp_flight and self.ofp_flight != self.flight)
 
     @property
     def phase(self):
@@ -90,7 +95,7 @@ class Lifecycle:
     def phase(self):
         return self.record.phase if self.record else Phase.IDLE
 
-    def start(self, flight, origin, destination):
+    def start(self, flight, origin, destination, *, ofp_flight=''):
         if self.record and not self.record.complete:
             raise ValueError('FINISH CURRENT LEG')
         if self.record and self.record.reports_open:
@@ -99,8 +104,14 @@ class Lifecycle:
             raise ValueError('ENTER FLIGHT NUMBER')
         if not all(re.fullmatch(r'[A-Z0-9]{4}', airport or '') for airport in (origin, destination)):
             raise ValueError('ENTER ORIGIN AND DEST')
-        self.record = FlightRecord(uuid4().hex, flight, origin, destination)
+        self.record = FlightRecord(uuid4().hex, flight, origin, destination, ofp_flight=ofp_flight)
         self.record_changed()
+
+    def note_ofp_mismatch(self, callsign, source):
+        record = self.record
+        if record and not record.complete and record.flight == callsign and not record.ofp_mismatch:
+            record.ofp_flight = source
+            self.record_changed()
 
     def capture(self, name, event, *, correction=False):
         record = self.record
@@ -238,8 +249,8 @@ class Detector(Lifecycle):
         self.ground_since = self.confirming_in = self.interruption = None
         return True
 
-    def start(self, flight, origin, destination):
-        super().start(flight, origin, destination)
+    def start(self, flight, origin, destination, *, ofp_flight=''):
+        super().start(flight, origin, destination, ofp_flight=ofp_flight)
         self.new_segment()
         self.context = self.utc = self.arrival_for_review = None
         self.suspended = False

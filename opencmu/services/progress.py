@@ -85,22 +85,23 @@ class Progress:
             if event and name not in self.seen:
                 self.seen.add(name)
                 eligible = (event.method == 'AUTO' and self.authorized and self.link.mode == 'live'
-                            and record.report_recipient in ('', self.policy.recipient)
+                            and not record.ofp_mismatch and record.report_recipient in ('', self.policy.recipient)
                             and CALL.fullmatch(record.flight) and self.policy.recipient != record.flight
                             and self.store is not None and self.store.owner is not None)
-                record.reports[name] = 'PENDING' if eligible else 'SUPPRESSED'
+                record.reports[name] = 'PENDING' if eligible else 'INHIBITED' if record.ofp_mismatch else 'SUPPRESSED'
                 if eligible:
                     record.report_recipient = self.policy.recipient
                     self.pending[name] = prefix(record, name)
         for name, events in tuple(self.pending.items()):
-            if (not self.authorized or record.phase == Phase.CLOSED or prefix(record, name) != events):
-                record.reports[name] = 'SUPPRESSED'
+            if (not self.authorized or record.ofp_mismatch or record.phase == Phase.CLOSED
+                    or prefix(record, name) != events):
+                record.reports[name] = 'INHIBITED' if record.ofp_mismatch else 'SUPPRESSED'
                 self.pending.pop(name)
 
     def offer(self):
         link, record = self.link, self.lifecycle.record
         if (not record or not self.pending or link.busy or link.mode != 'live' or not self.authorized
-                or record.report_recipient != self.policy.recipient
+                or record.ofp_mismatch or record.report_recipient != self.policy.recipient
                 or self.store.status != 'ACTIVE' or link.active != record.flight
                 or link.status not in ('LINK READY', 'CONNECTED')):
             return
@@ -118,7 +119,7 @@ class Progress:
                     and record.report_recipient == policy.recipient and link.active == record.flight
                     and link.request_is_current(context)
                     and link.status in ('LINK READY', 'CONNECTED')
-                    and record.phase != Phase.CLOSED and prefix(record, name) == events)
+                    and not record.ofp_mismatch and record.phase != Phase.CLOSED and prefix(record, name) == events)
 
         if events is None or record.reports.get(name) != 'PENDING' or not current():
             return
@@ -129,14 +130,14 @@ class Progress:
         try:
             # A crash during dispatch leaves a durable SENDING marker, recovered as UNCERTAIN.
             if not await self.store.flush() or not current():
-                outcome = 'SUPPRESSED'
+                outcome = 'INHIBITED' if record.ofp_mismatch else 'SUPPRESSED'
                 return
             packet = policy.packet(record, name)
             await link.request('progress', policy.recipient, packet, guard=current)
             outcome = 'RELAYED'
             link.record('TX', policy.recipient, 'PROGRESS', packet, subsystem='aoc')
         except TransmissionCancelled:
-            outcome = 'SUPPRESSED'
+            outcome = 'INHIBITED' if record.ofp_mismatch else 'SUPPRESSED'
         except ProtocolError as error:
             if str(error) in STOP_REASONS or str(error) == 'SERVER REJECTED':
                 outcome = 'REJECTED'

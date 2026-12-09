@@ -27,7 +27,8 @@ class FlightLog:
             elif leg is None or leg.complete:
                 identity = tuple(c.fields[key] for key in ('flight', 'origin', 'destination'))
                 if all(identity) and (leg is None or not leg.reports_open):
-                    commands[11] = ('NEW LEG', lambda: self.start(*identity))
+                    source = c.flight_pages.source_for(*identity) if c.flight_pages else ''
+                    commands[11] = ('NEW LEG', lambda: self.start(*identity, ofp_flight=source))
             else:
                 commands[11] = ('CLOSE LEG', self.lifecycle.close_incomplete)
                 snapshot = self.telemetry.snapshot() if self.lifecycle.suspended else None
@@ -42,8 +43,8 @@ class FlightLog:
             commands[11] = ('CANCEL PENDING', self.progress.cancel_pending)
         return commands
 
-    def start(self, *identity):
-        self.lifecycle.start(*identity)
+    def start(self, *identity, ofp_flight=''):
+        self.lifecycle.start(*identity, ofp_flight=ofp_flight)
         self.lifecycle.observe(self.telemetry.snapshot(), getattr(self.telemetry, 'landing_window', None))
 
     def key(self, c, code):
@@ -62,7 +63,8 @@ class FlightLog:
                 return True
             scope = (FLIGHT_LOG, code, label, c.scratch, tuple(c.fields[k] for k in ('flight', 'origin', 'destination')),
                      leg.identifier if leg else None, tuple(leg.events.items()) if leg else (),
-                     tuple(leg.reports.items()) if leg else (), self.lifecycle.phase, self.lifecycle.suspended)
+                     tuple(leg.reports.items()) if leg else (), self.lifecycle.phase, self.lifecycle.suspended,
+                     c.flight_pages.ofp_identity if c.flight_pages else None)
             if c.confirm != scope:
                 c.confirm = scope
                 c.notice = f'CONFIRM {label}'
@@ -134,6 +136,8 @@ class FlightLog:
             frame.pair(1, 'RECIPIENT', 'AUTHORIZATION', size=1)
             recipient = leg.report_recipient if leg and leg.reports else policy.recipient if policy else ''
             authorized = self.progress and self.progress.authorized and recipient == policy.recipient
+            if leg and leg.ofp_mismatch:
+                frame.pair(9, 'OFP ' + leg.ofp_flight, 'INHIBITED', size=1)
             frame.pair(2, recipient or '----', 'ON' if authorized else 'OFF')
             if leg:
                 names = (name for name in EVENTS if name in leg.reports or policy and name in policy.triggers)

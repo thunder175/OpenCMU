@@ -61,10 +61,20 @@ class SimBriefTests(unittest.IsolatedAsyncioTestCase):
             c.key(11)
             self.assertEqual(c.screen, 'OFP REVIEW')
             self.assertEqual(c.fields['origin'], 'KSEA')
+            from tools.build_page_atlas import text_rows
+            rows = text_rows(json.loads(c.render())['Data'])
+            self.assertIn('ACTIVE ACARS', rows[1])
+            self.assertIn('SOURCE OFP', rows[1])
+            self.assertIn('TEST123', rows[2])
+            self.assertIn('PAC42', rows[2])
             c.key(11)
-            self.assertEqual(c.notice, 'CHECK ACARS CALLSIGN')
-            c.link.active = ''
+            self.assertEqual(c.notice, 'CONFIRM KEEP TEST123')
+            self.assertEqual(c.fields['origin'], 'KSEA')
             c.key(11)
+            self.assertEqual(c.fields['flight'], 'TEST123')
+            self.assertEqual(c.link.active, 'TEST123')
+            self.assertEqual(c.flight_pages.adopted.get('flight'), 'PAC42')
+            self.assertEqual(c.flight_pages.adopted.get('route'), 'DCT TEST')
             self.assertEqual(c.fields['origin'], 'KJFK')
             self.assertEqual(c.fields['alternate'], 'KMDW')
             c.key(4)
@@ -83,6 +93,30 @@ class SimBriefTests(unittest.IsolatedAsyncioTestCase):
             chars = ''.join(cell[0] if cell else ' ' for cell in json.loads(c.render())['Data'])
             self.assertIn('OFP STALE - READOPT', chars)
             self.assertNotIn('18500', chars)
+
+    def test_keep_callsign_confirmation_rechecks_acars_and_atc(self):
+        from types import SimpleNamespace
+
+        c = CDU(Fake(), flight_pages=FlightPages(None))
+        c.select(2)
+        c.go('OFP REVIEW')
+        c.flight_pages.review = normalize_ofp(OFP)
+        c.link.connection_epoch = object()
+        c.key(11)
+        c.link.connection_epoch = object()
+        c.key(11)
+        self.assertEqual(c.notice, 'ACARS CHANGED - REVIEW')
+        self.assertIsNone(c.flight_pages.adopted)
+        c.key(11)
+        service = c.atc.service
+        c.atc.service = SimpleNamespace(active=False, locked=True, unread=False)
+        try:
+            c.key(11)
+            self.assertEqual(c.notice, 'END ATC SESSION FIRST')
+            self.assertIsNone(c.confirm)
+        finally:
+            c.atc.service = service
+        self.assertIsNone(c.flight_pages.adopted)
 
     def test_review_rounds_elapsed_ete_without_utc_suffix(self):
         pages = FlightPages(None)

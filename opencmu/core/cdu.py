@@ -200,7 +200,8 @@ class CDU:
         self.notice=''
         if self.mode==1 and (1<=code<=12 or code in (28,29)):
             self.atc.key(self,code); return
-        if not (self.screen in self.drafts and code==11): self.confirm=None
+        if code != 11 or (self.screen not in self.drafts and self.screen != 'OFP REVIEW'):
+            self.confirm = None
         if code in CHARS:
             if self.scratch=='DELETE': self.scratch=''
             if len(self.scratch)<COLS: self.scratch+=CHARS[code]
@@ -226,7 +227,7 @@ class CDU:
             elif self.screen == 'LOADSHEET REVIEW':
                 self.page = max(0, min(self.page + d, len(self.loadsheet_pages()) - 1))
             elif self.screen=='OFP REVIEW' and self.flight_pages:
-                self.page=max(0,min(self.page+d,len(self.flight_pages.review_pages())-1))
+                self.page=max(0,min(self.page+d,len(self.flight_pages.review_pages(self.link.active))-1))
             elif self.screen in ('INIT','EDITOR'): self.page=max(0,min(self.page+d,1))
         elif code==25: self.notice='USE LINE SELECT KEY'
         elif 1<=code<=12: self.lsk(code)
