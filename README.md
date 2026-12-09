@@ -19,7 +19,7 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | FlightFactor 757/767 captain PFP-4 integration via MobiFlight and FlyWithLua | 767 native display, keys and enhanced MENU user tested |
 | Local ATC and mock transport / protocol lab | User tested |
 | Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |
-| Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Initial KUSA logon and unavailable-service indication confirmed live on SoftCDU. Staffed exchanges and physical acceptance pending |
+| Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Initial KUSA logon and unavailable controller service observed live on SoftCDU and FF767/PFP-4. Staffed two-way exchanges pending |
 | Automated CPDLC facility transfer | Exact Hoppie HANDOVER command, source dialogue completion and correlated target logon. Verified offline. Independent live acceptance pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | X-Plane 12 native telemetry | Opt-in read-only acquisition and shared engineering diagnostics. Offline verified. FlightFactor and physical acceptance pending |

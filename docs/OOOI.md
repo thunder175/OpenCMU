@@ -75,7 +75,7 @@ with the original timestamp can no longer be established. The simulator clock
 has no date. Closely spaced midnight crossings are unwrapped, and discontinuous
 or ambiguous timelines may require manual recovery.
 
-Fuel and position come from the event sample when valid. The optional existing
+Fuel and position come from the event sample when valid. FLT LOG displays fuel in pounds and retains kilograms in records. The optional existing
 landing window may refine the touchdown time, fuel and position and provide a
 recent pre-contact descent observation and observed peak normal load. The
 window is consumed only at contact. This summary depends on available fresh
@@ -92,7 +92,7 @@ report is held through IN, protecting against a later touch-and-go.
 Enable reports explicitly in CONFIG → FLT PLANNING → OOOI for the configured
 recipient. Changing the airline or enabling telemetry grants no permission.
 Eligibility also requires a matching live Hoppie callsign and an owned
-persistent record. Newly captured reports may wait for the matching connection
+persistent record. An adopted OFP with a differing source ID retains that ID and inhibits automatic reporting when dispatch-leg association is unavailable. OFP adoption keeps the online callsign. Newly captured reports may wait for the matching connection
 in the running session. The worker revalidates the record, recipient,
 authorization and connection through request pacing. Pending reports recovered
 from disk are suppressed. An attempt marked before transport is recovered as

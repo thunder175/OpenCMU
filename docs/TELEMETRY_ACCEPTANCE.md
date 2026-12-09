@@ -24,6 +24,13 @@ Automated verification uses synthetic Web API responses, Tk and mocked MobiFligh
 
 ## v0.9.1 gate-to-gate flight and reporting
 
+The operator observed the integrated menu, ACARS **LINK READY**, and fresh
+native telemetry on the FlightFactor 767 with the captain Winwing PFP-4.
+The same installation showed live KUSA **LOGON ACCEPTED** and controller
+service **UNAVAILABLE**. This establishes partial hardware and KUSA logon
+acceptance. Full hardware OUT/OFF/ON/IN, a staffed two-way CPDLC exchange,
+and live dispatch receipt and timestamp interpretation remain pending.
+
 The earlier acceptance items above remain open for operator verification. Record
 aircraft build, X-Plane version, time acceleration, runtime, terminal and
 whether optional landing capture was enabled.

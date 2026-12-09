@@ -358,6 +358,17 @@ def build_pages():
                 pages.append(capture(session, 'ACARS', name, 'last page'))
             if name == 'DETAIL':
                 c.back()
+        c.screen, c.page = 'OFP REVIEW', 0
+        c.flight_pages.review = normalize_ofp({
+            'atc': {'callsign': 'PAC77'}, 'aircraft': {'icaocode': 'B763'},
+            'origin': {'icao_code': 'KJFK'}, 'destination': {'icao_code': 'KORD'},
+            'general': {'route': 'DCT SIMFIX'}, 'times': {'est_time_enroute': 20599},
+        })
+        pages.append(capture(session, 'ACARS', 'OFP REVIEW', 'different source flight ID'))
+        session.key(11)
+        pages.append(capture(session, 'ACARS', 'OFP REVIEW', 'confirm retaining ACARS callsign'))
+        session.key(29)
+        pages.append(capture(session, 'ACARS', 'OFP REVIEW', 'elapsed ETE'))
         c.screen, c.page = 'FLIGHT LOG', 0
         leg = session.lifecycle
         leg.start('PAC42', 'KJFK', 'KORD')
@@ -375,6 +386,17 @@ def build_pages():
         for page, state in enumerate(('completed leg', 'event review', 'flight totals', 'progress outcomes')):
             c.page = page
             pages.append(capture(session, 'ACARS', 'FLIGHT LOG', state, controls=('PREV / NEXT PAGE',)))
+        leg.record.reports['IN'] = 'PENDING'
+        leg.record.report_recipient = 'SIMDISP'
+        pages.append(capture(session, 'ACARS', 'FLIGHT LOG', 'pending report disposition'))
+        c.page = 0
+        c.flight_log.store = SimpleNamespace(status='SAVE FAILED')
+        pages.append(capture(session, 'ACARS', 'FLIGHT LOG', 'storage failed with pending report'))
+        c.flight_log.store = None
+        leg.record.ofp_flight = 'PAC77'
+        leg.record.reports['IN'] = 'INHIBITED'
+        c.page = 3
+        pages.append(capture(session, 'ACARS', 'FLIGHT LOG', 'report inhibited for OFP mismatch'))
         c.flight_log.progress = None
         c.go('ATIS')
         c.fields['atis'] = 'EGLL'

@@ -77,3 +77,33 @@ progress traffic was emitted. [Reproducible benchmark](https://github.com/thunde
   PFP-4 and authorized Hoppie checks remain open. No live Hoppie traffic
   was generated during development or automated testing.
   [Operator checklist](TELEMETRY_ACCEPTANCE.md)
+
+## Pre-merge reliability and cockpit follow-up
+
+The four OOOI findings reproduced against draft PR #28 at `21936a3`.
+Starting the next leg dropped pending reports, a pause dropped provisional
+touchdown, a telemetry gap dropped the on-block candidate, and a failed
+write was absent from the Flight Log summary. The follow-up adds explicit
+pending disposition, conservative continuity checks, manual review of
+ambiguous observations, and a storage warning in Flight Log.
+
+Cockpit commits display native and OOOI fuel and weight in pounds, format
+the OFP's 20,599-second ETE as **05:43**, and let the pilot confirm adoption
+of an OFP while retaining the active online callsign. The source OFP ID
+remains available. The current implementation inhibits progress reports
+when the adopted identifier differs and no dispatch-leg association is
+available. Native and stored mass values remain in kilograms.
+
+Verification on the follow-up code through `8836d61` passed 311 Python
+regressions, 14 offline Tk scenarios and the Lua router, rollover and
+heartbeat/MSG mock. The regenerated 211-frame atlas passed the 24-column
+layout audit, and the installable `dist/OpenCMU_0.9.1_alpha.zip` passed
+integrity and package-content checks. Automated traffic used mocks.
+The draft PR records the final tested head and build details.
+[Draft PR #28](https://github.com/thunder175/OpenCMU/pull/28)
+
+The operator observed the integrated menu, ACARS **LINK READY**, fresh
+native telemetry, and live KUSA **LOGON ACCEPTED** with controller service
+**UNAVAILABLE** on the FF767/PFP-4. Full hardware OOOI, a staffed two-way
+CPDLC exchange, and authorized dispatch receipt and timestamp interpretation
+are still pending. [Operator checklist](TELEMETRY_ACCEPTANCE.md#v091-gate-to-gate-flight-and-reporting)

@@ -140,7 +140,7 @@ For a zero readback on a positive token, capture the FlyWithLua line beginning `
 
 ### SimBrief flight initialization
 
-Add `"simbrief": {"username": "YOUR_SIMBRIEF_NAME"}` or `"simbrief": {"pilot_id": "123456"}` to the private OpenCMU `config.json`. This is an account identifier, not a password. The same settings root applies to desktop and captain hardware. Restart the application. Open ACARS OPERATIONS → PREFLIGHT → INIT FLT, then SIMBRIEF → FETCH OFP. The fetch uses the SimBrief service even if ACARS is in DEMO. Review the route and estimates, then select ADOPT OFP to update OpenCMU flight fields. Manual entry on FLT INIT remains available. FUEL DATA shows the adopted plan's estimates in source units. FLT WEATHER opens the existing METAR page for each entered airport. The local account-scoped cache can contain flight details.
+Add `"simbrief": {"username": "YOUR_SIMBRIEF_NAME"}` or `"simbrief": {"pilot_id": "123456"}` to the private OpenCMU `config.json`. This is an account identifier, not a password. The same settings root applies to desktop and captain hardware. Restart the application. Open ACARS OPERATIONS → PREFLIGHT → INIT FLT, then SIMBRIEF → FETCH OFP. The fetch uses the SimBrief service even if ACARS is in DEMO. Review the route and estimates, then select ADOPT OFP to update OpenCMU flight fields. If the source OFP ID differs from the active ACARS callsign, review both IDs and select ADOPT KEEP ACARS, then confirm. The plan retains its source ID, route and estimates. Active or locked ATC sessions block adoption. FUEL DATA shows the adopted plan's estimates in source units. Native aircraft state and FLT LOG show live and recorded fuel quantities in pounds. FLT WEATHER opens the existing METAR page for each entered airport. The local account-scoped cache can contain flight details.
 
 ### Airline profile and loadsheets
 
@@ -228,7 +228,7 @@ Verify Live Simulation during an ordinary authorized simulated flight on SoftCDU
 
 #### Partial KUSA acceptance
 
-The operator reported a successful live KUSA logon on SoftCDU v0.8.8a. The Hoppie message log and CDU showed REQUEST LOGON, LOGON ACCEPTED, and CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION. The CDU showed an accepted logon with unavailable controller service. Staffed bidirectional CPDLC and physical CDU acceptance remain pending.
+The operator reported a successful live KUSA logon on SoftCDU v0.8.8a. The Hoppie message log and CDU showed REQUEST LOGON, LOGON ACCEPTED, and CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION. The CDU showed an accepted logon with unavailable controller service. The operator later observed the FF767/PFP-4 integrated menu, ACARS LINK READY, fresh native telemetry and live KUSA LOGON ACCEPTED with controller service unavailable. Staffed two-way CPDLC, full hardware OOOI and authorized live dispatch receipt and timestamp interpretation remain pending. [Operator acceptance](TELEMETRY_ACCEPTANCE.md#v091-gate-to-gate-flight-and-reporting)
 
 
 ### v0.8.8b simulated handoff acceptance
