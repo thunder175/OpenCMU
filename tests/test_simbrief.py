@@ -84,6 +84,15 @@ class SimBriefTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('OFP STALE - READOPT', chars)
             self.assertNotIn('18500', chars)
 
+    def test_review_rounds_elapsed_ete_without_utc_suffix(self):
+        pages = FlightPages(None)
+        ofp = dict(OFP, times=dict(OFP['times'], est_time_enroute='20599'))
+        pages.review = normalize_ofp(ofp)
+        lines = [line for page in pages.review_pages() for line in page]
+        self.assertIn('ETE 05:43', lines)
+        self.assertIn('OUT 22:13Z', lines)
+        self.assertEqual(pages.review.get('ete'), '20599')
+
     def test_simbrief_uses_local_bundle_with_normal_tls_verification(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

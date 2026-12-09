@@ -15,6 +15,13 @@ def display_time(value):
     return value or '--'
 
 
+def display_ete(seconds):
+    if not seconds or not seconds.isascii() or not seconds.isdecimal():
+        return '--:--'
+    hours, minutes = divmod((int(seconds) + 30) // 60, 60)
+    return f'{hours:02d}:{minutes:02d}'
+
+
 class FlightPages:
     def __init__(self, simbrief):
         self.simbrief = simbrief
@@ -34,7 +41,7 @@ class FlightPages:
         lines = [f"{get('flight')} {get('aircraft')}", f"{get('origin')}-{get('destination')} ALT {get('alternate', '---')}"]
         lines += textwrap.wrap(get('route', 'ROUTE UNAVAILABLE'), 24)
         lines.extend(f"{name.upper()} {display_time(get(name))}" for name in ('out', 'off', 'on', 'in'))
-        lines.append(f"ETE {get('ete', '--')} SEC")
+        lines.append(f"ETE {display_ete(get('ete'))}")
         return [lines[i:i+7] for i in range(0, len(lines), 7)]
 
     def key(self, c, code):
