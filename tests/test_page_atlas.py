@@ -78,6 +78,22 @@ class PageAtlasTests(unittest.TestCase):
         self.assertTrue(rows[2].endswith('>'))
         self.assertEqual(page.cells[24][2], 1)
 
+    def test_telex_reply_and_recent_prompts_stay_with_their_lsks(self):
+        expected = {
+            'unsent draft protected': (10, 'REPLACE>'),
+            'reply to company': (2, 'NEXT>'),
+            'manual address outside recents': (1, 'RECENT -/5'),
+            'most recent selected': (1, 'RECENT 1/5'),
+        }
+        states = {p.state: text_rows(p.cells) for p in self.pages if p.state in expected}
+        for state, (row, suffix) in expected.items():
+            self.assertTrue(states[state][row].endswith(suffix))
+        original = next(p for p in self.pages if (p.system, p.screen, p.state) == ('ACARS', 'DETAIL', 'populated'))
+        self.assertTrue(text_rows(original.cells)[12].startswith('<RETURN'))
+        self.assertTrue(text_rows(original.cells)[12].endswith('REPLY>'))
+        excluded = next(p for p in self.pages if p.state == 'loadsheet without reply')
+        self.assertNotIn('REPLY>', text_rows(excluded.cells)[12])
+
     def test_acars_menu_select_and_return(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

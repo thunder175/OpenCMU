@@ -42,7 +42,8 @@ from opencmu.services.weather.models import Request, Station
 
 ACARS_SCREENS = (set(MENUS) | {target for menu in MENUS.values() for _, target in menu.values()}
                 | FLIGHT_SCREENS | LOADSHEET_SCREENS
-                | {'LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW', 'DISPATCH', 'DETAIL', 'EDITOR'})
+                | {'LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW', 'DISPATCH', 'DETAIL', 'EDITOR',
+                   'TELEX REPLACE'})
 ATC_REFERENCES = {
     'LOGON': ('17-1 to 17-8', '1L facility and 2L flight number. OpenCMU relay, service and recovery states; no ADS or tail-number prerequisite.'),
     'INDEX': ('17-20', 'REQUEST 2L, LOG 4L and LOGON/STATUS 5L. Archive and test actions are OpenCMU extensions.'),
@@ -67,7 +68,7 @@ AOC_REFERENCES = {
     'INFLIGHT': ('55', 'Phase navigation and operations shortcut. The diversion form remains unavailable.'),
     'POSTFLIGHT': ('56', 'Phase navigation. Automatic closeout remains unavailable.'),
     'INBOX': ('03', 'Five selectable rows. NEW changes to OLD when the message opens.'),
-    'DETAIL': ('04', 'OPENED changes to VIEWED at the final page and is saved as local review progress.'),
+    'DETAIL': ('04', 'OPENED changes to VIEWED at the final page. Eligible received TELEX includes a 6R reply shortcut.'),
     'OUTBOX': ('03', 'Separate OpenCMU sent history uses the list convention. BlueBird has no separate sent page.'),
     'INIT': ('07, 08', 'Flight, origin and destination use the documented entry rows. SimBrief review and adoption are separate.'),
     'FLIGHT LOG': ('34, 35', 'OpenCMU OOOI status, event editing, flight totals and reporting for the current leg.'),
@@ -81,7 +82,7 @@ AOC_REFERENCES = {
     'OPS COMMS': ('44', 'Editable/configurable recipient and an optional template. Free text is reviewed before sending.'),
     'DISPATCH': ('44', 'OpenCMU offers a separate configurable destination.'),
     'MX COMMS': ('45', 'Editable/configurable recipient and an optional template.'),
-    'TELEX': ('47', 'Manual recipient and explicit send confirmation. Relay acceptance clears the sent text and retains the recipient.'),
+    'TELEX': ('47', 'Manual recipient and explicit send confirmation. NEXT at 1R cycles the five most recently relayed destinations.'),
     'PERFORMANCE': ('10', 'Menu navigation only. Request and result actions remain unavailable.'),
     'TO REQUEST': ('11–16', 'Placeholder. No takeoff-performance computation or service request.'),
     'TO RESULT': ('17–24', 'Placeholder. No performance results or FMC loading.'),
@@ -351,10 +352,14 @@ def build_pages():
         c.recipients['TELEX'] = 'SIMTEST'
         c.drafts['TELEX'][0] = 'SIMULATION TEST DRAFT'
         c.edit_lines[:2] = ['OFFLINE DRAFT LINE ONE', 'OFFLINE DRAFT LINE TWO']
+        for address in ('SIMOPS', 'SIMMX', 'SIMDISP', 'SIM101', 'SIMTEST'):
+            link.recent_recipients.accepted(address)
         for name in sorted(ACARS_SCREENS):
             c.screen, c.page, c.detail = name, 0, 0
             if name == 'DETAIL':
                 c.open_message(link.history[-2])
+            if name == 'TELEX REPLACE':
+                c.selected = link.history[-2]
             visit = capture(session, 'ACARS', name, 'populated')
             pages.append(visit)
             page_match = re.search(r'1/(\d+)\s*$', text_rows(visit.cells)[0])
@@ -367,6 +372,24 @@ def build_pages():
                 pages.append(capture(session, 'ACARS', name, 'last page'))
             if name == 'DETAIL':
                 c.back()
+        c.screen, c.stack = 'INBOX', []
+        c.open_message(link.history[-2])
+        session.key(12)
+        pages.append(capture(session, 'ACARS', 'TELEX REPLACE', 'unsent draft protected'))
+        session.key(11)
+        pages.append(capture(session, 'ACARS', 'TELEX', 'reply to company'))
+        link.busy = True
+        pages.append(capture(session, 'ACARS', 'TELEX', 'transmission pending'))
+        link.busy = False
+        session.key(6)
+        c.open_message(link.history[-3])
+        pages.append(capture(session, 'ACARS', 'DETAIL', 'loadsheet without reply'))
+        session.key(6)
+        c.screen, c.stack = 'TELEX', []
+        c.recipients['TELEX'] = 'OTHER'
+        pages.append(capture(session, 'ACARS', 'TELEX', 'manual address outside recents'))
+        session.key(7)
+        pages.append(capture(session, 'ACARS', 'TELEX', 'most recent selected'))
         c.screen, c.page = 'OFP REVIEW', 0
         c.flight_pages.review = normalize_ofp({
             'atc': {'callsign': 'PAC77'}, 'aircraft': {'icaocode': 'B763'},
@@ -460,6 +483,8 @@ def build_pages():
         pages.append(capture(session, 'ACARS', c.screen, 'stale OFP'))
         c.screen = 'TELEX'
         c.notice = 'ENTER RECIPIENT'
+        link.recent_recipients.entries = ()
+        c.recipients['TELEX'] = ''
         pages.append(capture(session, 'ACARS', c.screen, 'missing address'))
         c.notice = ''
 

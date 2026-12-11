@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1c alpha — TELEX usability
+
+- Reply directly from eligible ACARS message reviews. The reply copies the sender's address, confirms before replacing unsent text and returns to the original review page.
+- Cycle through up to five recent outbound TELEX recipients with 1R. Successful Hoppie relay updates the private history. Cycling preserves the text and scratchpad and clears any armed send confirmation.
+
 ## 0.9.1b alpha — event readiness
 
 - Clear acknowledged TELEX text while retaining the recipient. Preserve failed and uncertain drafts and any new edits made during transmission.

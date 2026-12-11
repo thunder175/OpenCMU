@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 from ..display.renderer import Frame, ROWS, COLS
 from ..core.keys import CHARS
 ICAO = lambda s: bool(re.fullmatch(r'[A-Z]{4}',s))
-CALL = lambda s: bool(re.fullmatch(r'[A-Z0-9]{1,8}',s))
 
 from ..pages.catalog import MENUS, TITLES, UNAVAILABLE
 from ..pages.system import SYSTEM_MENU, render_menu
@@ -19,6 +18,7 @@ from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
 from ..pages.oooi import FLIGHT_LOG, FlightLog
 from ..pages.weather import ATIS_STATIONS, AtisPage
+from ..services.telex import CALL, reply_recipient
 from ..services.weather.models import bulletin_product
 from ..services.telemetry.model import NullTelemetry
 
@@ -74,11 +74,15 @@ class CDU:
             self.atis.reset()
         self.pac_pages.clear_rendered()
         self.loadsheet_confirm = False
-        self.stack.append((self.screen,self.page)); self.screen=target; self.page=0; self.confirm=None
+        review = (self.selected, self.detail) if self.screen == 'DETAIL' else None
+        self.stack.append((self.screen,self.page,review)); self.screen=target; self.page=0; self.confirm=None
 
     def back(self):
         self.pac_pages.clear_rendered()
-        self.screen,self.page=self.stack.pop() if self.stack else ('ATC HOME' if self.mode==1 else 'HOME',0)
+        self.screen, self.page, review = self.stack.pop() if self.stack else (
+            'ATC HOME' if self.mode == 1 else 'HOME', 0, None)
+        if review is not None:
+            self.selected, self.detail = review
         self.confirm=None
         self.loadsheet_confirm = False
 
@@ -93,8 +97,8 @@ class CDU:
         return [m for m in self.messages() if m.get('direction')==direction]
 
     def open_message(self,m):
-        self.selected=m; self.detail=0
         self.go('DETAIL')
+        self.selected=m; self.detail=0
         self.update_message_review(len(self.message_pages()) == 1, opening=True)
 
     def update_message_review(self, final_page, *, opening=False):
@@ -238,18 +242,52 @@ class CDU:
             if getattr(self.atc.service, 'locked', False):
                 return '', 'END ATC SESSION FIRST'
             return 'disconnect', ''
-        if CALL(self.fields['flight']):
+        if CALL.fullmatch(self.fields['flight']):
             return 'connect', ''
         return '', 'ENTER CALLSIGN'
 
     def can_request_loadsheet(self):
         return bool(self.link.active) and not self.link.busy and self.link.loadsheet.status not in ('SENDING', 'REQUESTED')
 
+    def reply_address(self):
+        return reply_recipient(self.selected, self.airline.load_control if self.airline else '')
+
+    def start_reply(self, *, replace=False):
+        if self.link.busy:
+            self.notice = 'LINK BUSY'
+            return
+        sender = self.reply_address()
+        if not sender:
+            return
+        if not replace and any(self.drafts['TELEX']):
+            self.go('TELEX REPLACE')
+            return
+        if replace:
+            self.back()
+        self.drafts['TELEX'] = [''] * 5
+        self.recipients['TELEX'] = sender
+        self.go('TELEX')
+
+    def recent_addresses(self):
+        history = getattr(self.link, 'recent_recipients', None)
+        return history.entries if history and not self.link.busy else ()
+
+    def recent_index(self, entries):
+        address = self.recipients['TELEX']
+        return entries.index(address) if address in entries else -1
+
     def lsk(self,code):
         s=self.screen
         if code==6 and s not in ('HOME','ATC HOME'):
             if s=='EDITOR': self.edit_lines=['']*5; self.scratch=''
             self.back(); return
+        if s == 'DETAIL' and code == 12:
+            self.start_reply()
+            return
+        if s == 'TELEX REPLACE':
+            if code == 11:
+                self.start_reply(replace=True)
+            return
         if code==12 and s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS'):
             items=self.unread()
             if items: self.open_message(items[-1])
@@ -279,11 +317,11 @@ class CDU:
             return
         if s=='INIT':
             if self.page==0:
-                if code==1: self.field('flight',CALL,8)
+                if code==1: self.field('flight',CALL.fullmatch,8)
                 elif code==2: self.field('origin',ICAO,4)
                 elif code==8: self.field('destination',ICAO,4)
         elif s=='STATUS':
-            if code==1: self.field('flight',CALL,8)
+            if code==1: self.field('flight',CALL.fullmatch,8)
             elif code == 11:
                 action, reason = self.link_action()
                 if action:
@@ -302,7 +340,11 @@ class CDU:
                 if not ICAO(airport): self.notice='ENTER AIRPORT'
                 elif self.act('weather',name,airport): self.back()
         elif s in self.drafts:
-            if code==1: self.recipients[s]=self.transfer(self.recipients[s],CALL,8)
+            if code==1: self.recipients[s]=self.transfer(self.recipients[s],CALL.fullmatch,8)
+            elif code == 7 and s == 'TELEX':
+                entries = self.recent_addresses()
+                if entries:
+                    self.recipients[s] = entries[(self.recent_index(entries) + 1) % len(entries)]
             elif code == 2 and self.message_template(s):
                 if any(self.drafts[s]):
                     self.notice = 'CLEAR DRAFT FIRST'
@@ -333,8 +375,8 @@ class CDU:
             idx=code-7
             if idx<len(self.list_snapshot): self.open_message(self.list_snapshot[idx])
         elif s=='LOGON':
-            if code==1: self.field('flight',CALL,8)
-            elif code==2: self.field('station',CALL,8)
+            if code==1: self.field('flight',CALL.fullmatch,8)
+            elif code==2: self.field('station',CALL.fullmatch,8)
             elif code==11: self.notice='CPDLC NOT AVAILABLE'
         elif s in ('REQUEST','REPORT'): self.notice='CPDLC NOT AVAILABLE'
         else: self.notice='FUNCTION NOT AVAILABLE'
@@ -426,7 +468,13 @@ class CDU:
         s=self.screen
         heading(TITLES.get(s,'ACARS '+s))
         pending='MSG*' if self.unread() else ''
-        footer('' if s in ('HOME','ATC HOME') else '<RETURN',pending if s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS') else '')
+        if s == 'DETAIL':
+            footer(right='REPLY>' if not self.link.busy and self.reply_address() else '')
+        elif s == 'TELEX REPLACE':
+            footer('<CANCEL')
+        else:
+            footer('' if s in ('HOME','ATC HOME') else '<RETURN',
+                   pending if s not in ('EDITOR','INBOX','OUTBOX','STATUS') else '')
         if s in PAC_SCREENS:
             self.pac_pages.render(self, frame)
         elif s == 'LOADSHEET':
@@ -521,13 +569,25 @@ class CDU:
             elif not self.link.active:
                 center(9, 'CONNECT LINK FIRST', 1)
         elif s in self.drafts:
-            label(1,' RECVR CLSGN'); pair(2,self.recipients[s] or '[        ]')
+            entries = self.recent_addresses() if s == 'TELEX' else ()
+            index = self.recent_index(entries) if entries else -1
+            position = f'RECENT {index + 1 if index >= 0 else "-"}/{len(entries)}' if entries else ''
+            label(1, ' RECVR CLSGN', position)
+            pair(2, self.recipients[s] or '[        ]', 'NEXT>' if entries else '')
             pair(4,'<TEMPLATE' if self.message_template(s) and not any(self.drafts[s]) else '', 'ENTR TXT>')
             for i,line in enumerate(self.drafts[s]): put(5+i,line)
             data = self.draft_data(s)
             if self.link.transmission_context and all(data):
                 prompt = 'CONFIRM*' if self.confirm == (data, self.link.transmission_context) else 'SEND*'
                 pair(10, '', prompt)
+        elif s == 'TELEX REPLACE':
+            label(3, 'DRAFT TO')
+            put(4, self.recipients['TELEX'] or '[        ]')
+            label(5, 'REPLY TO')
+            put(6, self.reply_address())
+            center(8, 'REPLACE UNSENT TEXT?', 1)
+            if not self.link.busy and self.reply_address():
+                pair(10, '', 'REPLACE>')
         elif s=='EDITOR':
             heading('ACARS MSG ENTRY',f'{self.page+1}/2')
             for i,idx in enumerate(range(4) if self.page==0 else (4,)):

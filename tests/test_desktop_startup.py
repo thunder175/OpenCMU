@@ -157,9 +157,11 @@ class PackagingTests(unittest.TestCase):
                 self.assertTrue(all(name in names for name in (
                     'softcdu.py', 'OpenCMU.lua', 'flightfactor_75_76_opencmu.py',
                     'docs/opencmu-page-atlas.html', 'docs/HOPPIE_ICD.md', 'docs/profiles/synthetic-cargo.json',
-                    'docs/EVENT_QUICK_START.md', 'docs/V091B_ASSESSMENT.md', 'requirements.txt', 'LICENSE')))
+                    'docs/EVENT_QUICK_START.md', 'docs/V091B_ASSESSMENT.md', 'docs/V091C_ASSESSMENT.md',
+                    'requirements.txt', 'LICENSE')))
                 self.assertFalse(any(name.endswith(('.pdf', '.mfproj', 'config.json', 'credentials.json',
-                                                    'desktop_preferences.json', 'history.json')) for name in names))
+                                                    'desktop_preferences.json', 'history.json',
+                                                    'telex_recipient_history.lock')) for name in names))
                 self.assertIn(b'pushd "%~dp0"', archive.read('Start_OpenCMU.bat'))
                 self.assertEqual(archive.read('docs/opencmu-page-atlas.html'),
                                  (root/'opencmu-page-atlas.html').read_bytes())

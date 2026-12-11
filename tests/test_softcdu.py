@@ -57,6 +57,17 @@ def exercise(live):
                 assert [m['kind'] for m in app.link.dispatcher.held]==['CPDLC']
                 assert not app.cdu.atc.service.messages and not app.cdu.atc.service.active
                 count=len(app.link.history); app.inject(); assert len(app.link.history)==count
+                app.cdu.open_message(app.link.history[-1])
+                app.key(12)
+                assert app.cdu.screen=='TELEX'
+                assert app.cdu.recipients['TELEX']=='TESTPAL'
+                assert app.link.recent_recipients.entries==('TESTPAL',)
+                app.key(8); typechars('TEST REPLY'); app.key(1); app.key(11)
+                app.link.last_request=0; app.key(11); app.key(11); wait()
+                assert calls[-1]==('CMUTST1','telex','TESTPAL','TEST REPLY')
+                assert not any(app.cdu.drafts['TELEX'])
+                app.key(7); assert app.cdu.recipients['TELEX']=='TESTPAL'
+                app.key(6); assert app.cdu.screen=='DETAIL' and app.cdu.selected['body']=='MOCK REPLY'
             else:
                 assert not calls; assert app.link.history[-1]['body']=='LOCAL ECHO: HELLO TEST'
             app.menu(); app.key(3); assert app.cdu.screen=='ATC HOME'

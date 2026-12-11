@@ -15,11 +15,11 @@ from .. import __version__
 from ..core.configuration import ROOT, initialize_settings, resolve_credential, settings_snapshot, trusted_https_context
 from .dispatcher import MessageDispatcher
 from .comms_journal import CommsJournal
+from .telex import CALL, RecentRecipients
 
 ALLOWED_REQUESTS = frozenset({'ping', 'poll', 'inforeq', 'telex'})
 
 URL = 'https://www.hoppie.nl/acars/system/connect.html'
-CALL = re.compile(r'[A-Z0-9]{1,8}\Z')
 POLL_DELAYS = ((45, 75), (90, 150), (180, 300), (360, 600))
 AUTH_REJECTION = re.compile(
     r'\b(?:invalid logon(?: code)?|illegal logon code|unknown logon code|logon code (?:is )?(?:invalid|unknown)|'
@@ -136,7 +136,7 @@ def restore_weather_record(record):
 
 class Link:
     def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None, *, journal_root=None,
-                 initialize_config=False):
+                 initialize_config=False, recipient_root=None):
         self.root=Path(root); self.exchange=exchange; self.wake=wake
         self._credential=credential
         self.journal = CommsJournal(journal_root, wake=wake) if journal_root is not None else None
@@ -167,6 +167,7 @@ class Link:
                 self.history=[restore_weather_record(m) for m in old[-200:] if isinstance(m,dict) and all(isinstance(m.get(k),str) for k in ('owner','direction','peer','kind','body','utc','mode'))]
         except (OSError,ValueError): pass
         self.dispatcher = MessageDispatcher(self.root, lambda *args: self.record(*args, save=False))
+        self.recent_recipients = RecentRecipients(recipient_root)
 
     def visible(self, callsign):
         return [m for m in self.history if m['owner']==callsign and m['mode']==self.mode]
@@ -182,7 +183,10 @@ class Link:
                       mode=self.mode, unread=direction=='RX', reviewed=False)
         if weather is not None:
             record['weather'] = weather
-        if self.loadsheet and self.loadsheet.matches(record):
+        is_loadsheet = bool(self.loadsheet and self.loadsheet.matches(record))
+        if record['direction'] == 'RX' and record['kind'] == 'TELEX':
+            record['loadsheet'] = is_loadsheet
+        if is_loadsheet:
             subsystem = 'aoc'
             self.loadsheet.observe(record, received_at=received_at)
         else:
@@ -363,6 +367,8 @@ class Link:
             category = options[0] if options else 'acars'
             if not CALL.fullmatch(peer) or not body.strip(): raise ProtocolError('CHECK TO / MESSAGE')
             await self.request('telex',peer,body)
+            if self.mode == 'live':
+                self.recent_recipients.accepted(peer)
             if len(options) == 2:
                 options[1]()
             self.record('TX',peer,'TELEX',body,subsystem=category)

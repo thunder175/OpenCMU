@@ -37,7 +37,8 @@ def main(output_dir=None):
                 include(path, content=content)
         for name in ('PAGE_FIDELITY.md', 'AIRLINE_PROFILE.md', 'WEATHER_PROVIDERS.md', 'HOPPIE_ICD.md', 'V089_ASSESSMENT.md', 'COMMS_JOURNAL.md',
                      'TELEMETRY_ICD.md', 'TELEMETRY_ACCEPTANCE.md', 'V090_ASSESSMENT.md',
-                     'OOOI.md', 'V091_ASSESSMENT.md', 'V091B_ASSESSMENT.md', 'EVENT_QUICK_START.md'):
+                     'OOOI.md', 'V091_ASSESSMENT.md', 'V091B_ASSESSMENT.md', 'V091C_ASSESSMENT.md',
+                     'EVENT_QUICK_START.md'):
             include(ROOT / 'docs' / name)
         for path in sorted((ROOT / 'docs' / 'profiles').glob('*.json')):
             include(path)

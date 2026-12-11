@@ -86,6 +86,7 @@ class Emulator:
         elif live:
             options = {'exchange': exchange} if exchange is not None else {}
             self.link = Link(self.wake, root=path, credential=credential,
+                             recipient_root=self.settings_root,
                              journal_root=(profile_root or path) if journal else None, **options)
             self.link.mode = 'live'
         else:

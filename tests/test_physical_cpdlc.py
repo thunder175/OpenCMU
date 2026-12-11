@@ -265,8 +265,11 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             self.link.history[-1]['unread'] = False
             self.assertEqual(hardware_status.status_value(state, 8), 16)
             state.session.select(2)
-            self.app.go('TELEX')
-            self.app.recipients['TELEX'] = 'DISPATCH'
+            self.app.open_message(self.link.history[-1])
+            self.assertIn('REPLY>', frame_text(state.current()))
+            state.session.key(12)
+            self.assertEqual(self.app.screen, 'TELEX')
+            self.assertEqual(self.app.recipients['TELEX'], 'DISPATCH')
             self.app.drafts['TELEX'][0] = 'MOCK REPLY'
             state.session.key(11)
             state.session.key(11)
@@ -274,6 +277,11 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.calls[-1], ('telex', 'TEST1', 'DISPATCH', 'MOCK REPLY'))
             self.assertEqual(self.app.drafts['TELEX'], [''] * 5)
             self.assertEqual(self.app.recipients['TELEX'], 'DISPATCH')
+            self.assertIn('RECENT 1/1', frame_text(state.current()))
+            state.session.key(7)
+            self.assertEqual(self.app.recipients['TELEX'], 'DISPATCH')
+            state.session.key(6)
+            self.assertEqual(self.app.screen, 'DETAIL')
             self.assertEqual(self.service.state, 'LOGON ACCEPTED')
 
     async def test_bridge_loss_keeps_network_session_then_reset_retires_uplink(self):

@@ -1,4 +1,4 @@
-# Installation — v0.9.1b alpha
+# Installation — v0.9.1c alpha
 
 ## Desktop quick start
 
@@ -33,7 +33,7 @@ Use `--configuration` for direct offline setup. The old CPDLC trial launchers an
 
 ## Existing physical installation (Windows, captain FF767 PFP-4)
 
-For an upgrade from 0.9.1, replace only the `runtime/opencmu` package using the procedure below. The 0.9.1b launcher, Lua bridge and mapping reference match 0.9.1. Keep the working MobiFlight project and private settings.
+For an upgrade from 0.9.1 or 0.9.1b, replace only the `runtime/opencmu` package using the procedure below. The launcher, Lua bridge and mapping reference match 0.9.1. Keep the working MobiFlight project and private settings.
 
 1. Close MobiFlight and XP12. Back up the working runtime, launcher, Lua script and private `.mfproj` outside the entire MobiFlight Scripts tree and outside the repository.
 2. Copy the **opencmu** directory into `%LOCALAPPDATA%\OpenCMU\runtime`, replacing the old package. Do not merge stale files. Keep private credentials, CA bundle, configuration and history at the user data root.

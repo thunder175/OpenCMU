@@ -20,6 +20,7 @@ venv/
 credentials.json
 config.json
 *history*.json
+telex_recipient_history.lock
 comms_current.jsonl
 comms_previous.jsonl
 .comms.lock
