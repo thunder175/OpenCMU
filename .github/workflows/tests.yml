@@ -33,5 +33,32 @@ jobs:
           name: OpenCMU-deployment-and-page-atlas
           path: |
             dist/OpenCMU_*_alpha.zip
+            dist/OpenCMU_*_alpha.zip.sha256
             dist/opencmu-page-atlas.html
           if-no-files-found: error
+  windows-package:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify clean installation and upgrade in paths with spaces
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m unittest tests.test_desktop_startup tests.test_deployment -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/build_release.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (Get-Content -Raw VERSION).Trim()
+          $extract = Join-Path $env:RUNNER_TEMP 'OpenCMU clean install'
+          Expand-Archive -LiteralPath "dist/OpenCMU_${version}_alpha.zip" -DestinationPath $extract
+          Push-Location $extract
+          $launcherOutput = cmd.exe /d /c '.\Start_OpenCMU.bat --help'
+          $launcherExit = $LASTEXITCODE
+          Pop-Location
+          if (-not ($launcherOutput | Select-String 'OpenCMU SoftCDU')) { throw 'Launcher help unavailable' }
+          exit $launcherExit

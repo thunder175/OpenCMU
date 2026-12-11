@@ -1,4 +1,4 @@
-# Installation — v0.9.1 alpha
+# Installation — v0.9.1b alpha
 
 ## Desktop quick start
 
@@ -9,6 +9,8 @@
 5. Choose **Live Simulation** for an authorized simulation session and confirm permission for that launch. Use the connected flight callsign and close any other runtime using it before connecting. Use an authorized station and keep voice available.
 
 The desktop reads its usual private settings directory. Use `--settings-dir PATH` to inspect or configure a separate local directory. Live launches use the standard private credential lookup, with a masked prompt when no credential is available. TLS verification stays enabled. Install a trusted local CA for your environment if needed. SoftCDU history is temporary by default. `--persist-atc` enables local legacy history explicitly.
+
+On first launch, SoftCDU and the MobiFlight captain runtime create a private `config.json` with `"mode": "demo"` if the file is absent. Existing files are preserved. For `CHECK CONFIG FILE`, fix the JSON object or its mode value (`demo` or `live`). For `CONFIG FILE ACCESS ERROR`, check permission to read and create files in the settings folder. In SoftCDU use **Session → Open configuration folder** to locate the active folder, including a custom `--settings-dir`. The Hoppie prompt keeps the entered code only for the current launch. See the [event quick start](EVENT_QUICK_START.md) for the complete first flight workflow.
 
 ### Historical desktop launcher equivalents
 
@@ -30,6 +32,8 @@ Use `--configuration` for direct offline setup. The old CPDLC trial launchers an
 - Use **Development → Reset synthetic session** to reopen the same lab selection with fresh temporary state. Use **Documentation → Open offline page atlas** if the generated file is present. The atlas also opens directly from `docs/opencmu-page-atlas.html` in the ZIP.
 
 ## Existing physical installation (Windows, captain FF767 PFP-4)
+
+For an upgrade from 0.9.1, replace only the `runtime/opencmu` package using the procedure below. The 0.9.1b launcher, Lua bridge and mapping reference match 0.9.1. Keep the working MobiFlight project and private settings.
 
 1. Close MobiFlight and XP12. Back up the working runtime, launcher, Lua script and private `.mfproj` outside the entire MobiFlight Scripts tree and outside the repository.
 2. Copy the **opencmu** directory into `%LOCALAPPDATA%\OpenCMU\runtime`, replacing the old package. Do not merge stale files. Keep private credentials, CA bundle, configuration and history at the user data root.
@@ -139,6 +143,8 @@ The trace shows PATCH duration, delivery time for the WebSocket acknowledgement 
 For a zero readback on a positive token, capture the FlyWithLua line beginning `OpenCMU MENU positive not acknowledged` along with Python's lease, bridge probe and runtime heartbeat PATCH timings. The Lua diagnostic is rate-limited and includes the previous lease age, observed and verified tokens, heartbeat and probe ages, and native MENU validity. Use the Python and Lua from the same checkout to get both traces.
 
 ### SimBrief flight initialization
+
+To configure an account in the app, open **CONFIG → FLT PLANNING → SIMBRIEF (1L)**. Transfer a username at 1L or numeric Pilot ID at 2L. Choose **VERIFY**, review the value, and choose **CONFIRM SAVE** at 5R. In SoftCDU return to the startup selector and start a new session. On the physical captain CDU restart the MobiFlight script. A numeric Pilot ID works for usernames that exceed the CDU scratchpad or require characters it cannot enter.
 
 Add `"simbrief": {"username": "YOUR_SIMBRIEF_NAME"}` or `"simbrief": {"pilot_id": "123456"}` to the private OpenCMU `config.json`. This is an account identifier, not a password. The same settings root applies to desktop and captain hardware. Restart the application. Open ACARS OPERATIONS → PREFLIGHT → INIT FLT, then SIMBRIEF → FETCH OFP. The fetch uses the SimBrief service even if ACARS is in DEMO. Review the route and estimates, then select ADOPT OFP to update OpenCMU flight fields. If the source OFP ID differs from the active ACARS callsign, review both IDs and select ADOPT KEEP ACARS, then confirm. The plan retains its source ID, route and estimates. Active or locked ATC sessions block adoption. FUEL DATA shows the adopted plan's estimates in source units. Native aircraft state and FLT LOG show live and recorded fuel quantities in pounds. FLT WEATHER opens the existing METAR page for each entered airport. The local account-scoped cache can contain flight details.
 

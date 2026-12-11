@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1b alpha — event readiness
+
+- Clear acknowledged TELEX text while retaining the recipient. Preserve failed and uncertain drafts and any new edits made during transmission.
+- Mark unsupported ACARS controls INOP. Reach live CPDLC through MENU → ATC.
+- Create a private offline configuration on first launch. Report access and file-format errors without overwriting user settings.
+- Configure a SimBrief username or Pilot ID from the CDU. SoftCDU opens the active configuration folder from the Session menu and asks for an unsaved, masked Hoppie code when needed.
+- Package the event guide, assessment, updated atlas and SHA-256 checksum. Aircraft, CPDLC, OOOI and hardware acceptance remain tracked in the existing operator procedures.
+
 ## 0.9.1 alpha — OOOI and flight lifecycle
 
 - Automatic OUT, OFF, ON and IN from existing read-only native telemetry. Beacon status and native engine-running priority support shutdown confirmation.

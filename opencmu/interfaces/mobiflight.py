@@ -56,7 +56,10 @@ class DisplayState:
         self.menu_changed = asyncio.Event()
         self.menu_ack = (0, 0.0)
         self.link = Link(self.changed.set, root=root,
-                         journal_root=root if captain and journal else None, **link_options)
+                         journal_root=root if captain and journal else None,
+                         initialize_config=captain, **link_options)
+        if captain and self.link.config_error:
+            LOG.warning('OpenCMU config.json: %s', self.link.config_error)
         atc_service = None
         if captain:
             try:

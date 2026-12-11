@@ -2,8 +2,36 @@
 import os
 import json
 import ssl
+import tempfile
 from pathlib import Path
 ROOT = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'OpenCMU'
+
+
+def initialize_settings(root):
+    """Create the offline default once and return a safe status for either UI."""
+    try:
+        if settings_snapshot(root)[0] is not None:
+            return ''
+        root = Path(root)
+        root.mkdir(parents=True, exist_ok=True)
+        staged = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=root, delete=False) as stream:
+                staged = Path(stream.name)
+                stream.write('{"mode": "demo"}\n')
+            # Publish complete contents without overwriting a concurrent writer.
+            os.link(staged, root / 'config.json')
+        except FileExistsError:
+            pass
+        finally:
+            if staged is not None:
+                staged.unlink(missing_ok=True)
+        settings_snapshot(root)
+    except ValueError as error:
+        return str(error)
+    except OSError:
+        return 'CONFIG FILE ACCESS ERROR'
+    return ''
 
 def resolve_credential(explicit, root):
     if explicit is not None:
@@ -52,7 +80,7 @@ def settings_snapshot(root):
         return None, {}
     try:
         values = json.loads(raw.decode('utf-8-sig'))
-        if isinstance(values, dict):
+        if isinstance(values, dict) and values.get('mode', 'demo') in ('demo', 'live'):
             return raw, values
     except ValueError:
         pass
@@ -65,8 +93,6 @@ def save_airline(root, previous, profile):
 
 def save_settings_section(root, previous, name, values, *, remove=()):
     """Atomically save a single section, preserving unrelated configuration."""
-    import tempfile
-
     raw, settings = settings_snapshot(root)
     if raw != previous:
         raise ValueError('REOPEN CONFIG TO UPDATE')

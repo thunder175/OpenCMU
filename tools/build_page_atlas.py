@@ -29,6 +29,7 @@ from opencmu.services.telemetry.model import NullTelemetry
 from opencmu.services.comms_journal import CommsJournal
 from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
 from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
+from opencmu.pages.simbrief_config import SIMBRIEF_CONFIG
 from opencmu.pages.weather_config import ATIS_RESULTS
 from opencmu.services.cpdlc_lab import ProtocolLabATC
 from opencmu.services.hoppie import Link
@@ -80,7 +81,7 @@ AOC_REFERENCES = {
     'OPS COMMS': ('44', 'Editable/configurable recipient and an optional template. Free text is reviewed before sending.'),
     'DISPATCH': ('44', 'OpenCMU offers a separate configurable destination.'),
     'MX COMMS': ('45', 'Editable/configurable recipient and an optional template.'),
-    'TELEX': ('47', 'Manual recipient, editor and send confirmation using the existing ACARS workflow.'),
+    'TELEX': ('47', 'Manual recipient and explicit send confirmation. Relay acceptance clears the sent text and retains the recipient.'),
     'PERFORMANCE': ('10', 'Menu navigation only. Request and result actions remain unavailable.'),
     'TO REQUEST': ('11–16', 'Placeholder. No takeoff-performance computation or service request.'),
     'TO RESULT': ('17–24', 'Placeholder. No performance results or FMC loading.'),
@@ -91,7 +92,7 @@ AOC_REFERENCES = {
     'WB ACCEPT': ('33', 'Placeholder. PAC loadsheet review and acceptance use separate pages.'),
     'IN RANGE': ('46', 'Placeholder. No automated arrival reporting.'),
     'DELAY': ('48', 'Placeholder. No automatic company reports.'),
-    'ATS': ('49', 'Menu and placeholders. The separate ATC application follows Pegasus.'),
+    'ATS': ('49', 'Unsupported clearances are marked INOP. Use MENU → ATC for the separate Pegasus-inspired CPDLC application.'),
     'DEP CLNC': ('50, 53', 'Placeholder. No departure clearance submission from this AOC page.'),
     'OCEANIC': ('51, 52', 'Placeholder. No oceanic clearance submission from this AOC page.'),
     'DIVERT': ('54', 'Placeholder. No diversion reports or automatic flight changes.'),
@@ -110,6 +111,7 @@ FIELD_CONTROLS = {
     ('ACARS', 'MX COMMS'): ('1L recipient',),
     ('ACARS', 'EDITOR'): ('1L–4L text entry', 'PREV/NEXT editor pages'),
     ('ACARS', 'DETAIL'): ('PREV/NEXT review pages',),
+    ('CONFIG', SIMBRIEF_CONFIG): ('1L username', '2L pilot ID'),
     ('ATC', 'LOGON'): ('1L station where enabled', '2L flight in local/lab mode'),
     ('ATC', 'UPLINK'): ('PREV/NEXT message pages',),
     ('ATC', 'ALTITUDE'): ('1L altitude',),
@@ -279,6 +281,13 @@ def build_pages():
                 session.key(6)
                 session.key(1)
             if target == 'CONFIG FLIGHT':
+                session.key(1)
+                pages.append(capture(session, 'CONFIG', SIMBRIEF_CONFIG, 'no account configured'))
+                c.scratch = '123456'
+                session.key(2)
+                session.key(11)
+                pages.append(capture(session, 'CONFIG', SIMBRIEF_CONFIG, 'verify staged account'))
+                session.key(6)
                 session.key(11)
                 pages.append(capture(session, 'CONFIG', OOOI_CONFIG, 'default requirements'))
                 policy = Policy('SIMDISP', ('OFF', 'IN'), 'lines')

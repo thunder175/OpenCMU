@@ -6,6 +6,7 @@ from .. import __version__
 from ..core.configuration import read_settings, save_airline, save_settings_section, settings_snapshot
 from ..display.renderer import COLS, Frame
 from .diagnostics import DETAILS, DIAGNOSTIC_TITLES, RECOVERY, render_details, render_recovery
+from .simbrief_config import SIMBRIEF_CONFIG, SimBriefConfig
 from .telemetry import TELEMETRY, TITLES as TELEMETRY_TITLES, render_telemetry
 from .weather_config import ATIS_RESULTS, WEATHER_CONFIG, TITLES as WEATHER_TITLES, WeatherConfig
 from ..services.airline import AirlineProfile, PROFILE_REGISTRY, SERVICES, TEMPLATES, profile_values, validate_profile
@@ -31,6 +32,7 @@ OOOI_CONFIG = 'CONFIG OOOI'
 RULE_OPTIONS = {1: ('OUT PARK BRK', 'out_brake'), 7: ('IN PARK BRK', 'in_brake'),
                 2: ('OUT BEACON', 'out_beacon'), 8: ('IN BEACON', 'in_beacon')}
 TITLES[OOOI_CONFIG] = 'OOOI CONFIG'
+TITLES[SIMBRIEF_CONFIG] = 'SIMBRIEF ACCOUNT'
 TITLES.update(WEATHER_TITLES)
 SCREENS = frozenset(TITLES)
 PRESETS = tuple(PROFILE_REGISTRY)
@@ -48,7 +50,9 @@ class ConfigPages:
     def __init__(self, root, hardware_status=None):
         self.root = root
         self.hardware_status = hardware_status
-        display = read_settings(root).get('display') if root is not None else None
+        settings = read_settings(root) if root is not None else {}
+        display = settings.get('display')
+        self.simbrief = SimBriefConfig(root, settings.get('simbrief'))
         self.diagnostic_mode = isinstance(display, dict) and display.get('diagnostic_mode') is True
         self.discard()
         self.restart_required = False
@@ -151,6 +155,14 @@ class ConfigPages:
             return
         if s == OOOI_CONFIG and c.lifecycle:
             self.oooi_key(c, code)
+            return
+        if s == SIMBRIEF_CONFIG:
+            if self.simbrief.key(c, code):
+                self.restart_required = True
+            return
+        if s == 'CONFIG FLIGHT' and code == 1 and self.root is not None:
+            self.simbrief.begin()
+            c.go(SIMBRIEF_CONFIG)
             return
         if s == 'CONFIG FLIGHT' and code == 11 and c.lifecycle:
             c.go(OOOI_CONFIG)
@@ -330,6 +342,8 @@ class ConfigPages:
             action(frame, 6, 'RETURN')
         if screen in WEATHER_TITLES:
             self.weather.render(c, frame)
+        elif screen == SIMBRIEF_CONFIG:
+            self.simbrief.render(c, frame)
         elif screen == OOOI_CONFIG and c.lifecycle:
             self.render_oooi(c, frame)
         elif screen == 'SYSTEM CONFIG':
@@ -361,7 +375,7 @@ class ConfigPages:
             self.render_airline(c, frame)
         else:
             lines = {
-                'CONFIG FLIGHT': ('SIMBRIEF / MANUAL INIT', 'USE ACARS FLT INIT', 'ACCOUNT EDIT UNAVAIL'),
+                'CONFIG FLIGHT': (),
                 'CONFIG ATC': ('CURRENT PROFILE', self.atc_mode(c), 'EDIT IN PRIVATE SETTINGS'),
                 'CONFIG AIRCRAFT': ('SHARED CDU RUNTIME', 'AIRCRAFT EDIT UNAVAIL'),
                 'CONFIG DISPLAY': ('24 COLS / 14 ROWS', 'DISPLAY EDIT UNAVAIL'),
@@ -370,6 +384,9 @@ class ConfigPages:
             for i, line in enumerate(lines, 1):
                 frame.center(i*2, line, size=1 if i == 3 else 0)
             if screen == 'CONFIG FLIGHT':
+                if self.root is not None:
+                    state = 'CONFIGURED' if self.simbrief.configured else 'NOT CONFIGURED'
+                    frame.pair(2, '<SIMBRIEF', state, size=1)
                 if c.flight_pages:
                     action(frame, 4, 'FLT INIT')
                 action(frame, 10, 'WEATHER')

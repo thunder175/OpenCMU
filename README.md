@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**Alpha version v0.9.1.** Source is MIT-licensed.
+**Alpha version v0.9.1b.** Source is MIT-licensed.
 
 ## Capabilities and status
 
@@ -28,6 +28,8 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
 
 ## Quick start
+
+For the December 12 group flight, see the [event quick-start guide](docs/EVENT_QUICK_START.md).
 
 For the FlightFactor/PFP-4 cockpit, install the captain runtime and validate the MobiFlight and Lua integration in DEMO. [Physical installation](docs/INSTALL.md#existing-physical-installation-windows-captain-ff767-pfp-4)
 

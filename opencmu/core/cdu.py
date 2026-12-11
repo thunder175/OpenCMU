@@ -1,6 +1,5 @@
-"""OpenCMU 0.6.2: original simulator-only ACARS interface.
+"""OpenCMU simulator-only ACARS interface.
 Design reference: BlueBird Simulations 757 ACARS User and Training Guide v1.01.
-Compatible with the OpenCMU 0.6 Link and display wrapper; no network changes.
 """
 import re
 import textwrap
@@ -11,7 +10,7 @@ from ..core.keys import CHARS
 ICAO = lambda s: bool(re.fullmatch(r'[A-Z]{4}',s))
 CALL = lambda s: bool(re.fullmatch(r'[A-Z0-9]{1,8}',s))
 
-from ..pages.catalog import MENUS, TITLES
+from ..pages.catalog import MENUS, TITLES, UNAVAILABLE
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
@@ -271,7 +270,12 @@ class CDU:
             self.loadsheet_key(code)
             return
         if s in MENUS:
-            if code in MENUS[s]: self.go(MENUS[s][code][1])
+            if code in MENUS[s]:
+                target = MENUS[s][code][1]
+                if target in UNAVAILABLE:
+                    self.notice = 'FUNCTION NOT AVAILABLE'
+                else:
+                    self.go(target)
             return
         if s=='INIT':
             if self.page==0:
@@ -314,13 +318,10 @@ class CDU:
                 elif not all(data): self.notice='CHECK TO / MESSAGE'
                 elif self.confirm != (data, self.link.transmission_context):
                     self.confirm = data, self.link.transmission_context
-                    self.notice = 'PRESS SEND AGAIN'
+                    self.notice = 'PRESS CONFIRM'
                 else:
                     self.confirm = None
-                    if s == 'TELEX':
-                        self.act('telex', *data)
-                    else:
-                        self.act('telex', *data, 'aoc')
+                    self.send_draft(s, data)
         elif s=='EDITOR':
             if code==11:
                 self.drafts[self.editor_parent]=self.edit_lines.copy(); self.back(); return
@@ -381,6 +382,21 @@ class CDU:
 
     def draft_data(self, screen):
         return self.recipients[screen], '\n'.join(line for line in self.drafts[screen] if line.strip())
+
+    def send_draft(self, screen, data):
+        draft = self.drafts[screen]
+        sent_lines = draft.copy()
+
+        def accepted():
+            if self.drafts[screen] is draft and draft == sent_lines:
+                self.drafts[screen] = [''] * 5
+                if self.screen == 'EDITOR' and self.editor_parent == screen and self.edit_lines == sent_lines:
+                    self.edit_lines = [''] * 5
+            if self.screen == screen and not self.scratch:
+                self.notice = 'TELEX RELAYED' if self.link.mode == 'live' else 'OFFLINE TELEX SENT'
+
+        category = 'acars' if screen == 'TELEX' else 'aoc'
+        self.notice = self.link.submit_telex(*data, category, accepted)
 
     def message_template(self, screen):
         key = {'TELEX': 'telex', 'OPS COMMS': 'operations', 'MX COMMS': 'maintenance',
@@ -459,11 +475,18 @@ class CDU:
         elif s in MENUS:
             for i in range(1,6):
                 l=MENUS[s].get(i); r=MENUS[s].get(i+6)
-                pair(2*i,'<'+l[0] if l else '',r[0]+'>' if r else '')
+                left_inop = l and l[1] in UNAVAILABLE
+                right_inop = r and r[1] in UNAVAILABLE
+                if left_inop or right_inop:
+                    label(2*i-1, 'INOP' if left_inop else '', 'INOP' if right_inop else '')
+                pair(2*i, ('' if left_inop else '<')+l[0] if l else '',
+                     r[0]+('' if right_inop else '>') if r else '')
             if s == 'PREFLIGHT' and getattr(self.link, 'loadsheet', None):
                 put(8, '<LOADSHEET')
             if s == 'COMMS' and 'DISPATCH' in self.drafts:
-                pair(2, '<IN RANGE', 'DISPATCH>')
+                pair(2, 'IN RANGE', 'DISPATCH>')
+            if s == 'ATS':
+                center(8, 'CPDLC VIA MENU ATC', 1)
         elif s=='INIT':
             heading('ACARS INIT FLIGHT',f'{self.page+1}/2')
             if self.page==0:
@@ -480,7 +503,7 @@ class CDU:
                 center(9,'CREW DATA UNAVAILABLE',1)
         elif s=='STATUS':
             label(1,' CALLSIGN'); pair(2,val('flight',8))
-            label(3,' LINK STATE'); pair(4,self.link.status)
+            label(3,' LINK STATE'); pair(4,getattr(self.link, 'config_error', '') or self.link.status)
             label(5,' ROUTE'); pair(6,val('origin',4)+'-'+val('destination',4))
             action, _ = self.link_action()
             if action:

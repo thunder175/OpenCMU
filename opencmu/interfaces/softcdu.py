@@ -2,13 +2,16 @@
 import asyncio
 import argparse
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import tkinter as tk
 from tkinter import font, simpledialog, messagebox
 import webbrowser
 from pathlib import Path
 from ..core.keys import CHARS
-from ..core.configuration import ROOT, resolve_credential
+from ..core.configuration import ROOT, initialize_settings, resolve_credential
 from ..core.session import Session
 from ..services.hoppie import Link
 from .. import __version__
@@ -35,6 +38,17 @@ def blocked_exchange(*args, **kwargs):
     raise RuntimeError('Network disabled in desktop emulator')
 
 
+def open_config_directory(root):
+    folder = Path(root).resolve()
+    if not folder.is_dir():
+        raise FileNotFoundError(folder)
+    if os.name == 'nt':
+        os.startfile(str(folder))
+    else:
+        command = 'open' if sys.platform == 'darwin' else 'xdg-open'
+        subprocess.Popen([command, str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 class DemoLink(Link):
     async def request(self, kind, peer='SERVER', packet='', *, guard=None):
         if self.mode != 'demo':
@@ -52,6 +66,7 @@ class Emulator:
                                    or mock_atc or protocol_lab):
             raise ValueError('Standalone Offline uses only local simulator telemetry')
         self.root, self.loop = root, loop
+        self.settings_root = profile_root or path
         self.lab = DevelopmentLab(development, path, self.wake) if development else None
         self.restart = restart
         self.reset_allowed = not atc_history
@@ -168,6 +183,7 @@ class Emulator:
         session = tk.Menu(menu, tearoff=False)
         if self.restart:
             session.add_command(label='Back to startup selector', command=lambda: self.restart('selector'))
+        session.add_command(label='Open configuration folder', command=self.open_settings)
         session.add_command(label='Close', command=self.close)
         menu.add_cascade(label='Session', menu=session)
         if self.lab:
@@ -202,6 +218,13 @@ class Emulator:
             docs.add_command(label='Offline page atlas unavailable', state='disabled')
         menu.add_cascade(label='Documentation', menu=docs)
         self.root.configure(menu=menu)
+
+    def open_settings(self):
+        try:
+            open_config_directory(self.settings_root)
+        except OSError:
+            messagebox.showerror('Configuration folder', 'Could not open the active configuration folder.',
+                                 parent=self.root)
 
     def telemetry_scenario(self, scenario):
         if self.lab and not self.live:
@@ -366,17 +389,23 @@ def live_options(root, settings_root):
         return None
     credential = resolve_credential(None, settings_root)
     if not credential:
-        credential = simpledialog.askstring('Hoppie login', 'Enter your private Hoppie logon code (not saved):',
+        credential = simpledialog.askstring('Hoppie logon', 'Enter your private Hoppie logon code for this session:',
                                             show='*', parent=root)
     if not credential or not credential.strip():
         return None
-    return {'live': True, 'credential': credential}
+    return {'live': True, 'credential': credential.strip()}
 
 
 def run_desktop(settings_root, selection):
     while True:
         root = tk.Tk()
         root.withdraw()
+        config_error = initialize_settings(settings_root)
+        if config_error:
+            messagebox.showwarning(
+                'OpenCMU configuration',
+                f'{config_error}. Check config.json and folder permissions in {settings_root}. '
+                'Offline modes are available. Repair the file to use Live Simulation.', parent=root)
         interactive = selection is None
         if interactive:
             selection = choose_startup(root, settings_root)
@@ -385,7 +414,7 @@ def run_desktop(settings_root, selection):
             return
         options = {}
         if selection.mode == LIVE:
-            options = live_options(root, settings_root)
+            options = None if config_error else live_options(root, settings_root)
             if options is None:
                 root.destroy()
                 if not interactive:

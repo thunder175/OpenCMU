@@ -11,7 +11,8 @@ import urllib.parse
 from pathlib import Path
 from datetime import datetime, timezone
 
-from ..core.configuration import ROOT, resolve_credential, trusted_https_context
+from .. import __version__
+from ..core.configuration import ROOT, initialize_settings, resolve_credential, settings_snapshot, trusted_https_context
 from .dispatcher import MessageDispatcher
 from .comms_journal import CommsJournal
 
@@ -98,7 +99,7 @@ def http_exchange(code, callsign, kind, recipient='SERVER', packet=''):
 
     weather = kind == 'inforeq' and WEATHER_PACKET.fullmatch(packet)
     data = urllib.parse.urlencode({'logon':code,'from':callsign,'to':recipient,'type':kind,'packet':packet}).encode('ascii')
-    req = urllib.request.Request(URL,data=data,headers={'User-Agent':'OpenCMU/0.6 Flight Simulation','Content-Type':'application/x-www-form-urlencoded'})
+    req = urllib.request.Request(URL,data=data,headers={'User-Agent':f'OpenCMU/{__version__} Flight Simulation','Content-Type':'application/x-www-form-urlencoded'})
     context = trusted_https_context(ROOT)
     opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
     with opener.open(req,timeout=15) as res:
@@ -134,7 +135,8 @@ def restore_weather_record(record):
 
 
 class Link:
-    def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None, *, journal_root=None):
+    def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None, *, journal_root=None,
+                 initialize_config=False):
         self.root=Path(root); self.exchange=exchange; self.wake=wake
         self._credential=credential
         self.journal = CommsJournal(journal_root, wake=wake) if journal_root is not None else None
@@ -150,14 +152,15 @@ class Link:
         self.weather = None
         self.connection_epoch = object()
         self.config = {}
-        self.config_error=False
-        try:
-            cfg=json.loads((self.root/'config.json').read_text(encoding='utf-8-sig'))
-            self.mode=cfg.get('mode','demo')
-            if self.mode not in ('demo','live'): raise ValueError()
-            self.config = cfg
-        except FileNotFoundError: pass
-        except (OSError, ValueError, AttributeError): self.config_error=True; self.mode='demo'
+        self.config_error = initialize_settings(self.root) if initialize_config else ''
+        if not self.config_error:
+            try:
+                _, self.config = settings_snapshot(self.root)
+                self.mode = self.config.get('mode', 'demo')
+            except ValueError as error:
+                self.config_error = str(error)
+            except OSError:
+                self.config_error = 'CONFIG FILE ACCESS ERROR'
         try:
             old=json.loads((self.root/'history.json').read_text(encoding='utf-8'))
             if isinstance(old,list):
@@ -251,6 +254,9 @@ class Link:
             return 'CPDLC NOT AVAILABLE'
         return self.submit('cpdlc',peer,packet,done,guard)
 
+    def submit_telex(self, peer, body, category, accepted):
+        return self.submit('telex', peer, body, category, accepted)
+
     async def request(self,kind,peer='SERVER',packet='', *, guard=None):
         cpdlc = kind == 'cpdlc' and self.mode == 'live' and self.cpdlc_handler and peer == self.cpdlc_handler.peer
         progress = (kind == 'progress' and self.mode == 'live' and self.progress and self.progress.authorized
@@ -296,7 +302,7 @@ class Link:
         if action=='connect':
             callsign=args[0]
             if not CALL.fullmatch(callsign): raise ProtocolError('INVALID CALLSIGN')
-            if self.config_error: raise ProtocolError('CHECK CONFIG FILE')
+            if self.config_error: raise ProtocolError(self.config_error)
             if self.loadsheet:
                 self.loadsheet.reset()
             self.connection_epoch = object()
@@ -353,10 +359,13 @@ class Link:
             if service.epoch is epoch:
                 service.status = 'REQUESTED'
         elif action=='telex':
-            peer,body,*category=args
+            peer, body, *options = args
+            category = options[0] if options else 'acars'
             if not CALL.fullmatch(peer) or not body.strip(): raise ProtocolError('CHECK TO / MESSAGE')
             await self.request('telex',peer,body)
-            self.record('TX',peer,'TELEX',body,subsystem='aoc' if category == ['aoc'] else 'acars')
+            if len(options) == 2:
+                options[1]()
+            self.record('TX',peer,'TELEX',body,subsystem=category)
             if self.mode=='demo': self.record('RX','DEMO','TELEX','LOCAL ECHO: '+body)
         elif action == 'progress' and self.progress:
             await self.progress.send(*args)

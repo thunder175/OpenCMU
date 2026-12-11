@@ -6,6 +6,7 @@ import tempfile
 import tkinter as tk
 from tkinter import ttk
 
+from .. import __version__
 from .development import AIRLINES, TRANSPORTS
 
 LAB = 'Development Lab'
@@ -65,7 +66,7 @@ class StartupSelector:
         self.settings_root = settings_root
         saved = load_preferences(settings_root)
         self.window = tk.Toplevel(root)
-        self.window.title('Start OpenCMU')
+        self.window.title(f'Start OpenCMU {__version__} Alpha')
         self.window.protocol('WM_DELETE_WINDOW', self.window.destroy)
         self.mode = tk.StringVar(self.window, value=LAB)
         self.transport = tk.StringVar(self.window, value=saved.transport)

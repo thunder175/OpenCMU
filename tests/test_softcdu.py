@@ -48,6 +48,8 @@ def exercise(live):
             app.key(8); typechars('HELLO TEST'); app.key(1); app.key(11)
             app.link.last_request=0; app.key(11); app.key(11); wait()
             assert any(m['direction']=='TX' and m['body']=='HELLO TEST' for m in app.link.history)
+            assert not any(app.cdu.drafts['TELEX'])
+            assert app.cdu.recipients['TELEX']=='TESTPAL'
             if live:
                 app.link.last_request=0; assert not app.link.submit('poll'); wait()
                 assert [c[1] for c in calls]==['ping','inforeq','telex','poll']
@@ -280,6 +282,8 @@ def exercise_response_validation():
 
 
 def exercise_offline_config():
+    from unittest.mock import patch
+
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     with tempfile.TemporaryDirectory() as path:
@@ -300,6 +304,19 @@ def exercise_offline_config():
             app.key(6)
             app.key(6)
             assert app.cdu.screen == 'SYSTEM MENU'
+            app.key(10)
+            app.key(2)
+            app.key(1)
+            for key in (30, 31, 32, 33, 34, 35):
+                app.key(key)
+            app.key(2)
+            app.key(11)
+            assert app.cdu.screen == 'CONFIG SIMBRIEF'
+            app.key(11)
+            assert app.cdu.notice == 'SIMBRIEF ACCOUNT SAVED'
+            with patch('opencmu.interfaces.softcdu.open_config_directory') as launch:
+                app.open_settings()
+                launch.assert_called_once_with(Path(path))
         finally:
             app.close()
             loop.run_until_complete(loop.shutdown_default_executor())
@@ -309,6 +326,7 @@ def exercise_offline_config():
         try:
             assert reopened.link.loadsheet.structured
             assert reopened.link.loadsheet.profile.load_control == 'PACLD'
+            assert reopened.cdu.config.simbrief.configured
         finally:
             reopened.close()
             reopened.loop.run_until_complete(reopened.loop.shutdown_default_executor())
