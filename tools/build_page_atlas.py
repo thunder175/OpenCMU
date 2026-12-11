@@ -19,7 +19,9 @@ from opencmu import __version__
 from opencmu.core.session import Session
 from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
-from opencmu.pages.config import EDIT, INDEX, SCREENS as CONFIG_SCREENS
+from opencmu.pages.config import EDIT, INDEX, OOOI_CONFIG, SCREENS as CONFIG_SCREENS
+from opencmu.services.oooi import Event
+from opencmu.services.progress import Policy, Progress
 from opencmu.pages.diagnostics import DETAILS, RECOVERY
 from opencmu.pages.telemetry import TELEMETRY, TITLES as TELEMETRY_TITLES
 from opencmu.services.telemetry.fixtures import FixtureTelemetry
@@ -27,6 +29,7 @@ from opencmu.services.telemetry.model import NullTelemetry
 from opencmu.services.comms_journal import CommsJournal
 from opencmu.pages.flight import SCREENS as FLIGHT_SCREENS
 from opencmu.pages.loadsheet import SCREEN_NAMES as LOADSHEET_SCREENS
+from opencmu.pages.simbrief_config import SIMBRIEF_CONFIG
 from opencmu.pages.weather_config import ATIS_RESULTS
 from opencmu.services.cpdlc_lab import ProtocolLabATC
 from opencmu.services.hoppie import Link
@@ -39,7 +42,8 @@ from opencmu.services.weather.models import Request, Station
 
 ACARS_SCREENS = (set(MENUS) | {target for menu in MENUS.values() for _, target in menu.values()}
                 | FLIGHT_SCREENS | LOADSHEET_SCREENS
-                | {'LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW', 'DISPATCH', 'DETAIL', 'EDITOR'})
+                | {'LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW', 'DISPATCH', 'DETAIL', 'EDITOR',
+                   'TELEX REPLACE'})
 ATC_REFERENCES = {
     'LOGON': ('17-1 to 17-8', '1L facility and 2L flight number. OpenCMU relay, service and recovery states; no ADS or tail-number prerequisite.'),
     'INDEX': ('17-20', 'REQUEST 2L, LOG 4L and LOGON/STATUS 5L. Archive and test actions are OpenCMU extensions.'),
@@ -64,10 +68,10 @@ AOC_REFERENCES = {
     'INFLIGHT': ('55', 'Phase navigation and operations shortcut. The diversion form remains unavailable.'),
     'POSTFLIGHT': ('56', 'Phase navigation. Automatic closeout remains unavailable.'),
     'INBOX': ('03', 'Five selectable rows. NEW changes to OLD when the message opens.'),
-    'DETAIL': ('04', 'OPENED changes to VIEWED at the final page and is saved as local review progress.'),
+    'DETAIL': ('04', 'OPENED changes to VIEWED at the final page. Eligible received TELEX includes a 6R reply shortcut.'),
     'OUTBOX': ('03', 'Separate OpenCMU sent history uses the list convention. BlueBird has no separate sent page.'),
     'INIT': ('07, 08', 'Flight, origin and destination use the documented entry rows. SimBrief review and adoption are separate.'),
-    'FLIGHT LOG': ('34, 35', 'Only a current-flight placeholder with no captured events or prior-flight history.'),
+    'FLIGHT LOG': ('34, 35', 'OpenCMU OOOI status, event editing, flight totals and reporting for the current leg.'),
     'WEATHER': ('36', 'METAR 1L, TAF 1R and ATIS 2L.'),
     'METAR': ('37', 'One airport at 1L and send at 5R. No second-airport request.'),
     'TAF': ('38', 'One airport at 1L and send at 5R. No second-airport request.'),
@@ -78,7 +82,7 @@ AOC_REFERENCES = {
     'OPS COMMS': ('44', 'Editable/configurable recipient and an optional template. Free text is reviewed before sending.'),
     'DISPATCH': ('44', 'OpenCMU offers a separate configurable destination.'),
     'MX COMMS': ('45', 'Editable/configurable recipient and an optional template.'),
-    'TELEX': ('47', 'Manual recipient, editor and send confirmation using the existing ACARS workflow.'),
+    'TELEX': ('47', 'Manual recipient and explicit send confirmation. NEXT at 1R cycles the five most recently relayed destinations.'),
     'PERFORMANCE': ('10', 'Menu navigation only. Request and result actions remain unavailable.'),
     'TO REQUEST': ('11–16', 'Placeholder. No takeoff-performance computation or service request.'),
     'TO RESULT': ('17–24', 'Placeholder. No performance results or FMC loading.'),
@@ -89,7 +93,7 @@ AOC_REFERENCES = {
     'WB ACCEPT': ('33', 'Placeholder. PAC loadsheet review and acceptance use separate pages.'),
     'IN RANGE': ('46', 'Placeholder. No automated arrival reporting.'),
     'DELAY': ('48', 'Placeholder. No automatic company reports.'),
-    'ATS': ('49', 'Menu and placeholders. The separate ATC application follows Pegasus.'),
+    'ATS': ('49', 'Unsupported clearances are marked INOP. Use MENU → ATC for the separate Pegasus-inspired CPDLC application.'),
     'DEP CLNC': ('50, 53', 'Placeholder. No departure clearance submission from this AOC page.'),
     'OCEANIC': ('51, 52', 'Placeholder. No oceanic clearance submission from this AOC page.'),
     'DIVERT': ('54', 'Placeholder. No diversion reports or automatic flight changes.'),
@@ -108,6 +112,7 @@ FIELD_CONTROLS = {
     ('ACARS', 'MX COMMS'): ('1L recipient',),
     ('ACARS', 'EDITOR'): ('1L–4L text entry', 'PREV/NEXT editor pages'),
     ('ACARS', 'DETAIL'): ('PREV/NEXT review pages',),
+    ('CONFIG', SIMBRIEF_CONFIG): ('1L username', '2L pilot ID'),
     ('ATC', 'LOGON'): ('1L station where enabled', '2L flight in local/lab mode'),
     ('ATC', 'UPLINK'): ('PREV/NEXT message pages',),
     ('ATC', 'ALTITUDE'): ('1L altitude',),
@@ -277,6 +282,20 @@ def build_pages():
                 session.key(6)
                 session.key(1)
             if target == 'CONFIG FLIGHT':
+                session.key(1)
+                pages.append(capture(session, 'CONFIG', SIMBRIEF_CONFIG, 'no account configured'))
+                c.scratch = '123456'
+                session.key(2)
+                session.key(11)
+                pages.append(capture(session, 'CONFIG', SIMBRIEF_CONFIG, 'verify staged account'))
+                session.key(6)
+                session.key(11)
+                pages.append(capture(session, 'CONFIG', OOOI_CONFIG, 'default requirements'))
+                policy = Policy('SIMDISP', ('OFF', 'IN'), 'lines')
+                c.progress = Progress(link, session.lifecycle, None, policy, policy.recipient)
+                pages.append(capture(session, 'CONFIG', OOOI_CONFIG, 'dispatch reporting authorized'))
+                c.progress = None
+                session.key(6)
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', 'CONFIG WEATHER'))
                 session.key(1)
@@ -333,10 +352,14 @@ def build_pages():
         c.recipients['TELEX'] = 'SIMTEST'
         c.drafts['TELEX'][0] = 'SIMULATION TEST DRAFT'
         c.edit_lines[:2] = ['OFFLINE DRAFT LINE ONE', 'OFFLINE DRAFT LINE TWO']
+        for address in ('SIMOPS', 'SIMMX', 'SIMDISP', 'SIM101', 'SIMTEST'):
+            link.recent_recipients.accepted(address)
         for name in sorted(ACARS_SCREENS):
             c.screen, c.page, c.detail = name, 0, 0
             if name == 'DETAIL':
                 c.open_message(link.history[-2])
+            if name == 'TELEX REPLACE':
+                c.selected = link.history[-2]
             visit = capture(session, 'ACARS', name, 'populated')
             pages.append(visit)
             page_match = re.search(r'1/(\d+)\s*$', text_rows(visit.cells)[0])
@@ -349,6 +372,64 @@ def build_pages():
                 pages.append(capture(session, 'ACARS', name, 'last page'))
             if name == 'DETAIL':
                 c.back()
+        c.screen, c.stack = 'INBOX', []
+        c.open_message(link.history[-2])
+        session.key(12)
+        pages.append(capture(session, 'ACARS', 'TELEX REPLACE', 'unsent draft protected'))
+        session.key(11)
+        pages.append(capture(session, 'ACARS', 'TELEX', 'reply to company'))
+        link.busy = True
+        pages.append(capture(session, 'ACARS', 'TELEX', 'transmission pending'))
+        link.busy = False
+        session.key(6)
+        c.open_message(link.history[-3])
+        pages.append(capture(session, 'ACARS', 'DETAIL', 'loadsheet without reply'))
+        session.key(6)
+        c.screen, c.stack = 'TELEX', []
+        c.recipients['TELEX'] = 'OTHER'
+        pages.append(capture(session, 'ACARS', 'TELEX', 'manual address outside recents'))
+        session.key(7)
+        pages.append(capture(session, 'ACARS', 'TELEX', 'most recent selected'))
+        c.screen, c.page = 'OFP REVIEW', 0
+        c.flight_pages.review = normalize_ofp({
+            'atc': {'callsign': 'PAC77'}, 'aircraft': {'icaocode': 'B763'},
+            'origin': {'icao_code': 'KJFK'}, 'destination': {'icao_code': 'KORD'},
+            'general': {'route': 'DCT SIMFIX'}, 'times': {'est_time_enroute': 20599},
+        })
+        pages.append(capture(session, 'ACARS', 'OFP REVIEW', 'different source flight ID'))
+        session.key(11)
+        pages.append(capture(session, 'ACARS', 'OFP REVIEW', 'confirm retaining ACARS callsign'))
+        session.key(29)
+        pages.append(capture(session, 'ACARS', 'OFP REVIEW', 'elapsed ETE'))
+        c.screen, c.page = 'FLIGHT LOG', 0
+        leg = session.lifecycle
+        leg.start('PAC42', 'KJFK', 'KORD')
+        for name, utc, kg in (('OUT', 42719, 19000), ('OFF', 43215, 18500),
+                              ('ON', 48633, 8700), ('IN', 49052, 8450)):
+            landing = {'descent_fpm': -290, 'observed_peak_g': 1.2} if name == 'ON' else None
+            leg.capture(name, Event(utc, utc + 5, 'AUTO', 'OFFLINE FIXTURE', kg, landing=landing))
+            if name in ('OFF', 'ON'):
+                pages.append(capture(session, 'ACARS', 'FLIGHT LOG',
+                                     'airborne' if name == 'OFF' else 'taxi in'))
+        leg.finish()
+        policy = Policy('SIMDISP', ('OFF', 'IN'), 'lines')
+        c.flight_log.progress = Progress(link, leg, None, policy, policy.recipient)
+        leg.record.reports.update(OFF='RELAYED', IN='UNCERTAIN')
+        for page, state in enumerate(('completed leg', 'event review', 'flight totals', 'progress outcomes')):
+            c.page = page
+            pages.append(capture(session, 'ACARS', 'FLIGHT LOG', state, controls=('PREV / NEXT PAGE',)))
+        leg.record.reports['IN'] = 'PENDING'
+        leg.record.report_recipient = 'SIMDISP'
+        pages.append(capture(session, 'ACARS', 'FLIGHT LOG', 'pending report disposition'))
+        c.page = 0
+        c.flight_log.store = SimpleNamespace(status='SAVE FAILED')
+        pages.append(capture(session, 'ACARS', 'FLIGHT LOG', 'storage failed with pending report'))
+        c.flight_log.store = None
+        leg.record.ofp_flight = 'PAC77'
+        leg.record.reports['IN'] = 'INHIBITED'
+        c.page = 3
+        pages.append(capture(session, 'ACARS', 'FLIGHT LOG', 'report inhibited for OFP mismatch'))
+        c.flight_log.progress = None
         c.go('ATIS')
         c.fields['atis'] = 'EGLL'
         session.key(2)
@@ -402,6 +483,8 @@ def build_pages():
         pages.append(capture(session, 'ACARS', c.screen, 'stale OFP'))
         c.screen = 'TELEX'
         c.notice = 'ENTER RECIPIENT'
+        link.recent_recipients.entries = ()
+        c.recipients['TELEX'] = ''
         pages.append(capture(session, 'ACARS', c.screen, 'missing address'))
         c.notice = ''
 

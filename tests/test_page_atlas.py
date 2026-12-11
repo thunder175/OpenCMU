@@ -1,10 +1,11 @@
+import json
 import tempfile
 import unittest
 
 from tools.build_page_atlas import ACARS_SCREENS, ATC_SCREENS, build_pages, html_atlas, no_exchange, text_rows
 from opencmu.pages.config import SCREENS
 from opencmu.core.session import Session
-from opencmu.pages.catalog import MENUS
+from opencmu.pages.catalog import MENUS, UNAVAILABLE
 
 
 class PageAtlasTests(unittest.TestCase):
@@ -77,6 +78,22 @@ class PageAtlasTests(unittest.TestCase):
         self.assertTrue(rows[2].endswith('>'))
         self.assertEqual(page.cells[24][2], 1)
 
+    def test_telex_reply_and_recent_prompts_stay_with_their_lsks(self):
+        expected = {
+            'unsent draft protected': (10, 'REPLACE>'),
+            'reply to company': (2, 'NEXT>'),
+            'manual address outside recents': (1, 'RECENT -/5'),
+            'most recent selected': (1, 'RECENT 1/5'),
+        }
+        states = {p.state: text_rows(p.cells) for p in self.pages if p.state in expected}
+        for state, (row, suffix) in expected.items():
+            self.assertTrue(states[state][row].endswith(suffix))
+        original = next(p for p in self.pages if (p.system, p.screen, p.state) == ('ACARS', 'DETAIL', 'populated'))
+        self.assertTrue(text_rows(original.cells)[12].startswith('<RETURN'))
+        self.assertTrue(text_rows(original.cells)[12].endswith('REPLY>'))
+        excluded = next(p for p in self.pages if p.state == 'loadsheet without reply')
+        self.assertNotIn('REPLY>', text_rows(excluded.cells)[12])
+
     def test_acars_menu_select_and_return(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -89,10 +106,25 @@ class PageAtlasTests(unittest.TestCase):
                 with self.subTest(parent=parent, label=label):
                     session.cdu.screen = parent
                     session.cdu.stack = []
+                    rows = text_rows(json.loads(session.render())['Data'])
+                    row = 2 * (key if key <= 6 else key - 6)
                     session.key(key)
+                    if target in UNAVAILABLE:
+                        self.assertEqual(session.cdu.screen, parent)
+                        self.assertEqual(session.cdu.notice, 'FUNCTION NOT AVAILABLE')
+                        self.assertIn('INOP', rows[row - 1])
+                        self.assertNotIn('<' + label if key <= 6 else label + '>', rows[row])
+                        continue
                     self.assertEqual(session.cdu.screen, target)
                     session.key(6)
                     self.assertEqual(session.cdu.screen, parent)
+        session.cdu.screen = 'ATS'
+        session.key(7)
+        self.assertEqual(session.cdu.screen, 'ATS')
+        self.assertIn('CPDLC VIA MENU ATC', '\n'.join(text_rows(json.loads(session.render())['Data'])))
+        session.menu()
+        session.key(3)
+        self.assertEqual(session.cdu.atc.screen, 'LOGON')
 
     def test_reference_priority_and_aoc_field_alignment(self):
         def frame(system, screen):

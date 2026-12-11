@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from opencmu.core.session import Session
 from opencmu.services.cpdlc_codec import Packet, decode
-from opencmu.services.hoppie import Link, parse_response
+from opencmu.services.hoppie import Link, ProtocolError, parse_response
 from opencmu.services.live_atc import LiveATC
 from opencmu.services.structured_atc import live_request_body
 
@@ -400,6 +400,83 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.session.key(11)
         await self.drain()
         self.assertEqual(self.link.history[-1]['body'], 'TEST MESSAGE')
+        self.assertEqual(self.cdu.drafts['TELEX'], [''] * 5)
+        self.assertEqual(self.cdu.recipients['TELEX'], 'DISPATCH')
+        self.assertIn('TELEX RELAYED', self.display_text())
+        self.session.key(11)
+        self.session.key(11)
+        self.assertFalse(self.link.busy)
+        self.assertEqual(len(self.link.history), 1)
+
+    async def test_telex_failure_keeps_draft_and_requires_new_confirmation(self):
+        async def failed_request(kind, *args, **kwargs):
+            raise failure
+
+        self.link.request = failed_request
+        self.session.select(2)
+        self.cdu.go('TELEX')
+        self.cdu.recipients['TELEX'] = 'DISPATCH'
+        self.cdu.drafts['TELEX'][0] = 'KEEP THIS DRAFT'
+        for failure in (ProtocolError('SERVER REJECTED'), TimeoutError()):
+            with self.subTest(failure=failure):
+                self.session.key(11)
+                self.assertFalse(self.link.busy)
+                self.session.key(11)
+                await self.drain()
+                self.assertEqual(self.link.error, 'SEND NOT CONFIRMED')
+                self.assertEqual(self.cdu.drafts['TELEX'][0], 'KEEP THIS DRAFT')
+                self.assertEqual(self.cdu.recipients['TELEX'], 'DISPATCH')
+                self.assertFalse(self.link.history)
+
+    async def test_telex_completion_leaves_new_edit_and_incoming_message_intact(self):
+        waiting, accept = asyncio.Event(), asyncio.Event()
+        sends = []
+
+        async def request(kind, peer, body):
+            sends.append((kind, peer, body))
+            waiting.set()
+            await accept.wait()
+
+        self.link.request = request
+        self.session.select(2)
+        self.cdu.go('TELEX')
+        self.cdu.recipients['TELEX'] = 'DISPATCH'
+        self.cdu.drafts['TELEX'][0] = 'FIRST'
+        self.session.key(11)
+        self.session.key(11)
+        self.session.key(11)
+        await asyncio.wait_for(waiting.wait(), 1)
+        self.session.key(8)
+        self.cdu.scratch = 'SECOND'
+        self.session.key(1)
+        self.link.receive([('DISPATCH', 'telex', 'INBOUND')])
+        self.assertEqual(self.cdu.edit_lines[0], 'SECOND')
+        accept.set()
+        await self.drain()
+        self.assertEqual(sends, [('telex', 'DISPATCH', 'FIRST')])
+        self.assertEqual(self.cdu.edit_lines[0], 'SECOND')
+        self.session.key(11)
+        self.assertEqual(self.cdu.drafts['TELEX'][0], 'SECOND')
+        self.assertEqual([msg['body'] for msg in self.link.history], ['INBOUND', 'FIRST'])
+
+    async def test_telex_worker_cancel_keeps_unconfirmed_draft(self):
+        waiting = asyncio.Event()
+
+        async def request(*args):
+            waiting.set()
+            await asyncio.Future()
+
+        self.link.request = request
+        self.session.select(2)
+        self.cdu.go('TELEX')
+        self.cdu.recipients['TELEX'] = 'DISPATCH'
+        self.cdu.drafts['TELEX'][0] = 'WAITING'
+        self.session.key(11)
+        self.session.key(11)
+        await asyncio.wait_for(waiting.wait(), 1)
+        await self.stop()
+        self.assertEqual(self.cdu.drafts['TELEX'][0], 'WAITING')
+        self.assertFalse(self.link.history)
 
     async def test_healthy_status_hides_reset_but_config_can_recover(self):
         await self.logon()

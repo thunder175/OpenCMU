@@ -29,7 +29,7 @@ class State(StrEnum):
 
 # Normalized field names define the provider contract. See TELEMETRY_ICD.md.
 TEXT = ('aircraft_id', 'icao_type')
-FLAGS = ('on_ground', 'paused', 'replay')
+FLAGS = ('on_ground', 'paused', 'replay', 'beacon_on')
 BOUNDS = {
     'latitude_deg': (-90, 90),
     'longitude_deg': (-180, 180),

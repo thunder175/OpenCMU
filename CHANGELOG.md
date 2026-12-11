@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.1c alpha — TELEX usability
+
+- Reply directly from eligible ACARS message reviews. The reply copies the sender's address, confirms before replacing unsent text and returns to the original review page.
+- Cycle through up to five recent outbound TELEX recipients with 1R. Successful Hoppie relay updates the private history. Cycling preserves the text and scratchpad and clears any armed send confirmation.
+
+## 0.9.1b alpha — event readiness
+
+- Clear acknowledged TELEX text while retaining the recipient. Preserve failed and uncertain drafts and any new edits made during transmission.
+- Mark unsupported ACARS controls INOP. Reach live CPDLC through MENU → ATC.
+- Create a private offline configuration on first launch. Report access and file-format errors without overwriting user settings.
+- Configure a SimBrief username or Pilot ID from the CDU. SoftCDU opens the active configuration folder from the Session menu and asks for an unsaved, masked Hoppie code when needed.
+- Package the event guide, assessment, updated atlas and SHA-256 checksum. Aircraft, CPDLC, OOOI and hardware acceptance remain tracked in the existing operator procedures.
+
+## 0.9.1 alpha — OOOI and flight lifecycle
+
+- Automatic OUT, OFF, ON and IN from existing read-only native telemetry. Beacon status and native engine-running priority support shutdown confirmation.
+- Shared CDU flight log with event times, fuel, durations, manual correction and current-leg recovery.
+- Recipient-authorized cumulative Hoppie progress through the existing paced worker. Relay state and uncertain delivery are retained locally.
+- Standalone Offline records real local simulator flights without Hoppie. Development Lab keeps synthetic state in memory.
+- Offline regression and performance documented. FlightFactor, PFP-4 and live dispatch acceptance remain pending.
+
 ## 0.9.0 alpha — read-only native aircraft telemetry
 
 - Add opt-in X-Plane 12 discovery and batched native subscriptions with one recent normalized snapshot per terminal runtime.

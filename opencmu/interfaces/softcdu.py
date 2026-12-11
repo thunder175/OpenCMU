@@ -2,13 +2,16 @@
 import asyncio
 import argparse
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import tkinter as tk
 from tkinter import font, simpledialog, messagebox
 import webbrowser
 from pathlib import Path
 from ..core.keys import CHARS
-from ..core.configuration import ROOT, resolve_credential
+from ..core.configuration import ROOT, initialize_settings, resolve_credential
 from ..core.session import Session
 from ..services.hoppie import Link
 from .. import __version__
@@ -20,7 +23,7 @@ from ..display.renderer import Frame
 from ..pages.system import SYSTEM_MENU
 from .development import ACTIONS, DevelopmentLab, disabled_flight, fixture_airline, fixture_flight
 from ..services.weather.fixtures import SCENARIOS as WEATHER_SCENARIOS
-from .startup import CONFIG, LAB, LIVE, PREVIEW, Launch, choose_startup
+from .startup import CONFIG, LAB, LIVE, PREVIEW, STANDALONE, Launch, choose_startup
 from ..services.live_atc import LiveATC
 
 
@@ -35,6 +38,17 @@ def blocked_exchange(*args, **kwargs):
     raise RuntimeError('Network disabled in desktop emulator')
 
 
+def open_config_directory(root):
+    folder = Path(root).resolve()
+    if not folder.is_dir():
+        raise FileNotFoundError(folder)
+    if os.name == 'nt':
+        os.startfile(str(folder))
+    else:
+        command = 'open' if sys.platform == 'darwin' else 'xdg-open'
+        subprocess.Popen([command, str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 class DemoLink(Link):
     async def request(self, kind, peer='SERVER', packet='', *, guard=None):
         if self.mode != 'demo':
@@ -44,11 +58,15 @@ class DemoLink(Link):
 
 class Emulator:
     def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, profile_root=None,
-                 development=None, dev_airline=None, configuration_only=False, restart=None, journal=True, telemetry=None):
+                 development=None, dev_airline=None, configuration_only=False, restart=None, journal=True, telemetry=None, standalone_offline=False):
         if (mock_atc or protocol_lab) and (live or atc_history) or (mock_atc and protocol_lab): raise ValueError('Mock ATC is offline and temporary only')
         if live and (development or configuration_only):
             raise ValueError('Offline modes cannot use a live exchange')
+        if standalone_offline and (live or development or configuration_only or integrated_preview
+                                   or mock_atc or protocol_lab):
+            raise ValueError('Standalone Offline uses only local simulator telemetry')
         self.root, self.loop = root, loop
+        self.settings_root = profile_root or path
         self.lab = DevelopmentLab(development, path, self.wake) if development else None
         self.restart = restart
         self.reset_allowed = not atc_history
@@ -68,6 +86,7 @@ class Emulator:
         elif live:
             options = {'exchange': exchange} if exchange is not None else {}
             self.link = Link(self.wake, root=path, credential=credential,
+                             recipient_root=self.settings_root,
                              journal_root=(profile_root or path) if journal else None, **options)
             self.link.mode = 'live'
         else:
@@ -87,7 +106,7 @@ class Emulator:
         options = {}
         if self.lab:
             telemetry = self.lab.telemetry
-        native_factory = (configure_telemetry if (live or configuration_only)
+        native_factory = (configure_telemetry if (live or configuration_only or standalone_offline)
                           and not (self.lab or integrated_preview or mock_atc or protocol_lab) else None)
         if not live:
             options['flight_factory'] = fixture_flight(path) if self.lab else disabled_flight(path)
@@ -97,6 +116,7 @@ class Emulator:
                                atc_service=service, structured_requests=not live, telemetry=telemetry,
                                telemetry_factory=native_factory,
                                profile_root=profile_root or path, external_weather=live,
+                               record_root=(profile_root or path) if live or standalone_offline else None,
                                weather_fixture=self.lab.weather_fixture if self.lab else None, **options)
         if self.lab:
             self.lab.bind(self.session)
@@ -108,7 +128,8 @@ class Emulator:
         provider = self.session.telemetry
         self.telemetry_task = loop.create_task(provider.run()) if isinstance(provider, XPlaneTelemetry) else None
         profile = ('LIVE SIMULATION' if live else self.lab.transport if self.lab else
-                   'CPDLC LAB' if protocol_lab else 'MOCK ATC' if mock_atc else 'OFFLINE')
+                   'CPDLC LAB' if protocol_lab else 'MOCK ATC' if mock_atc else
+                   'LOCAL SIMULATOR' if standalone_offline else 'OFFLINE')
         self.profile = profile
         mode = 'LIVE' if live else 'OFFLINE CONFIG' if configuration_only else 'OFFLINE'
         preview = ' | SYNTHETIC FF PREVIEW' if integrated_preview else ''
@@ -163,6 +184,7 @@ class Emulator:
         session = tk.Menu(menu, tearoff=False)
         if self.restart:
             session.add_command(label='Back to startup selector', command=lambda: self.restart('selector'))
+        session.add_command(label='Open configuration folder', command=self.open_settings)
         session.add_command(label='Close', command=self.close)
         menu.add_cascade(label='Session', menu=session)
         if self.lab:
@@ -198,9 +220,17 @@ class Emulator:
         menu.add_cascade(label='Documentation', menu=docs)
         self.root.configure(menu=menu)
 
+    def open_settings(self):
+        try:
+            open_config_directory(self.settings_root)
+        except OSError:
+            messagebox.showerror('Configuration folder', 'Could not open the active configuration folder.',
+                                 parent=self.root)
+
     def telemetry_scenario(self, scenario):
         if self.lab and not self.live:
             self.lab.telemetry.choose(scenario)
+            self.session.observe_telemetry()
             self.session.config()
             self.session.key(5)
             self.cdu.go(TELEMETRY)
@@ -316,12 +346,14 @@ class Emulator:
         for task in tasks:
             task.cancel()
         self.loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+        self.loop.run_until_complete(self.session.close())
         self.root.destroy()
 
 
 def parse_startup(argv=None):
     parser = argparse.ArgumentParser(description='OpenCMU SoftCDU (flight simulation only)')
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--standalone-offline', action='store_true', help='Record flights from local simulator telemetry')
     modes.add_argument('--live', action='store_true', help='Request live simulation for this launch')
     modes.add_argument('--preview-integrated', action='store_true', help='Offline synthetic native MENU')
     modes.add_argument('--configuration', action='store_true', help='Open shared CDU CONFIG offline')
@@ -333,13 +365,15 @@ def parse_startup(argv=None):
     parser.add_argument('--persist-atc', action='store_true', help='Keep local test ATC history')
     parser.add_argument('--settings-dir', type=Path, default=ROOT, help='OpenCMU private settings directory')
     args = parser.parse_args(argv)
-    if ((args.mock_atc or args.protocol_lab) and (args.live or args.configuration or args.persist_atc)
-            or args.persist_atc and (args.live or args.configuration or args.development_lab)):
+    if ((args.mock_atc or args.protocol_lab) and (args.live or args.configuration or args.standalone_offline or args.persist_atc)
+            or args.persist_atc and (args.live or args.configuration or args.development_lab or args.standalone_offline)):
         parser.error('Test transports and persistent local history require compatible offline modes')
     transport = ('Mock ATC' if args.mock_atc else 'Protocol Lab' if args.protocol_lab or args.development_lab
                  else 'Local ATC')
     if args.live:
         return args.settings_dir, Launch(LIVE)
+    if args.standalone_offline:
+        return args.settings_dir, Launch(STANDALONE)
     if args.configuration:
         return args.settings_dir, Launch(CONFIG)
     if args.preview_integrated:
@@ -356,17 +390,23 @@ def live_options(root, settings_root):
         return None
     credential = resolve_credential(None, settings_root)
     if not credential:
-        credential = simpledialog.askstring('Hoppie login', 'Enter your private Hoppie logon code (not saved):',
+        credential = simpledialog.askstring('Hoppie logon', 'Enter your private Hoppie logon code for this session:',
                                             show='*', parent=root)
     if not credential or not credential.strip():
         return None
-    return {'live': True, 'credential': credential}
+    return {'live': True, 'credential': credential.strip()}
 
 
 def run_desktop(settings_root, selection):
     while True:
         root = tk.Tk()
         root.withdraw()
+        config_error = initialize_settings(settings_root)
+        if config_error:
+            messagebox.showwarning(
+                'OpenCMU configuration',
+                f'{config_error}. Check config.json and folder permissions in {settings_root}. '
+                'Offline modes are available. Repair the file to use Live Simulation.', parent=root)
         interactive = selection is None
         if interactive:
             selection = choose_startup(root, settings_root)
@@ -375,13 +415,15 @@ def run_desktop(settings_root, selection):
             return
         options = {}
         if selection.mode == LIVE:
-            options = live_options(root, settings_root)
+            options = None if config_error else live_options(root, settings_root)
             if options is None:
                 root.destroy()
                 if not interactive:
                     return
                 selection = None
                 continue
+        elif selection.mode == STANDALONE:
+            options['standalone_offline'] = True
         elif selection.mode in (LAB, PREVIEW):
             options = {'integrated_preview': selection.mode == PREVIEW,
                        'development': selection.transport, 'dev_airline': selection.airline}

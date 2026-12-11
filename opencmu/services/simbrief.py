@@ -66,16 +66,24 @@ def fetch_ofp(params, *, root=ROOT):
     return json.loads(raw)
 
 
+def valid_pilot_id(value):
+    return bool(re.fullmatch(r'[0-9]{1,12}', value))
+
+
+def account_params(config):
+    if isinstance(config, dict):
+        pilot = str(config.get('pilot_id') or '').strip()
+        user = config.get('username')
+        if valid_pilot_id(pilot):
+            return {'userid': pilot}
+        if isinstance(user, str) and user.strip():
+            return {'username': user.strip()}
+    return {}
+
+
 class SimBrief:
     def __init__(self, root, config, wake, *, fetch=None):
-        self.params = {}
-        if isinstance(config, dict):
-            pilot = str(config.get('pilot_id') or '').strip()
-            user = config.get('username')
-            if re.fullmatch(r'[0-9]{1,12}', pilot):
-                self.params = {'userid': pilot}
-            elif isinstance(user, str) and user.strip():
-                self.params = {'username': user.strip()}
+        self.params = account_params(config)
         self.path = root / 'simbrief_ofp.json'
         self.fetch = fetch if fetch is not None else partial(fetch_ofp, root=root)
         self.wake = wake

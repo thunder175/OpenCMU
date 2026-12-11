@@ -1,6 +1,6 @@
 # Aircraft telemetry interface
 
-OpenCMU v0.9.0 acquires read-only simulation telemetry. X-Plane 12.1.1 or later is the initial native target. FlightFactor 757/767 with the MobiFlight captain PFP-4 remains the reference installation. Mapping verification against an actual aircraft is a separate acceptance step.
+OpenCMU v0.9.1 acquires read-only simulation telemetry. X-Plane 12.1.1 or later is the initial native target. FlightFactor 757/767 with the MobiFlight captain PFP-4 remains the reference installation. Mapping verification against an actual aircraft is a separate acceptance step.
 
 ## Architecture and transport assessment
 
@@ -32,7 +32,8 @@ The following mappings are documented native candidates and exercised with synth
 | `mach`, ratio | `sim/flightmodel/misc/machno` | Float, dimensionless Mach | AIRSPEED MACH |
 | `on_ground`, boolean | `sim/flightmodel/failures/onground_any` | Int, 0/1 native ground contact. Only this ground-contact field is used from that namespace | SIM ON GROUND |
 | `parking_brake`, 0–1 | `sim/cockpit2/controls/parking_brake_ratio` or `sim/flightmodel/controls/parkbrake` | Float, ratio. Primary represents requested parking brake | BRAKE PARKING POSITION |
-| `engine_running`, per-engine booleans | `sim/flightmodel2/engines/engine_is_burning_fuel` or `sim/flightmodel/engine/ENGN_running` | Int array, 0/1. Native indices start at zero. Use the first engine-count elements | GENERAL ENG COMBUSTION, indexed |
+| `engine_running`, per-engine booleans | `sim/flightmodel/engine/ENGN_running` or `sim/flightmodel2/engines/engine_is_burning_fuel` | Int array, 0/1. Installed engine count selects active indices. PAC-ACARS uses the primary mapping. Runtime-invalid primary values remain invalid | GENERAL ENG COMBUSTION, indexed |
+| `beacon_on`, boolean | `sim/cockpit2/switches/beacon_on` or `sim/cockpit/electrical/beacon_lights_on` | Int, 0/1. Primary is the beacon switch. Legacy beacon light signal is a discovery fallback | LIGHT BEACON |
 | `engine_count`, count | `sim/aircraft/engine/acf_num_engines` | Int, 0–16 | NUMBER OF ENGINES |
 | `fuel_kg`, kilograms | `sim/flightmodel/weight/m_fuel_total` | Float, kg total | FUEL TOTAL QUANTITY WEIGHT |
 | `gross_weight_kg`, kilograms | `sim/flightmodel/weight/m_total` | Float, kg total | TOTAL WEIGHT |
@@ -55,7 +56,7 @@ The Microsoft column lists documented candidates, with native differences in uni
 
 A provider exposes a single immutable snapshot per read. Each field reports **VALID**, **UNSUPPORTED** (no matching native discovery entry), **MISSING** (no sample or required engine count), **INVALID** (bad type, range or array) or **STALE** (expired previously valid sample). **UNAVAILABLE** accompanies a disabled provider or a context with no current baseline. Unavailable values carry no operational number. Engine arrays require a verified count and at least that many elements. Unused padding is ignored. For actual zero fuel, speed, or coordinates, the value is explicitly valid.
 
-The timestamp is monotonic and publication is approximately 1 Hz. With a healthy sparse stream, a native uptime update is sufficient to retain unchanged subscribed values. Four seconds without usable native updates triggers a refresh. Connection recovery uses a new discovery and full baseline. Connection state and pause and replay indications describe the current snapshot. Replay values are recorded simulation values presented as **REPLAY** diagnostics. A later operational consumer must consider the mode and field validity before interpreting any flight event.
+The timestamp is monotonic and publication is approximately 1 Hz. With a healthy sparse stream, a native uptime update is sufficient to retain unchanged subscribed values. Four seconds without usable native updates triggers a refresh. Connection recovery uses a new discovery and full baseline. Connection state and pause and replay indications describe the current snapshot. Replay values are recorded simulation values presented as **REPLAY** diagnostics. OOOI accepts connected operational samples with explicit pause/replay flags and the required valid fields. It clears transient detection across telemetry gaps.
 
 Reference changes, a backward native reset clock, replay transitions and large time or position discontinuities invalidate the sparse cache. The next baseline starts a fresh context. A same-ACF reload with no observable flight-clock reset, time or position jump cannot be distinguished from regular native updates by this API. A simulator or plug-in that supplies plausible but incorrect native values requires operator comparison. The adapter also cannot infer an unfilled parameter solely from a valid numeric zero, so compare native/aircraft behavior especially for brake, ground contact and the engine array. Pause and replay update behavior and true-north wind semantics require confirmation in the reference installation.
 
@@ -63,7 +64,7 @@ Availability and aircraft-context events enter the existing communications journ
 
 ### Deferred acquisition and reporting
 
-The provider covers the required and recommended fields. Optional tail identifiers and wheel-level corroboration remain deferred. Doors, failure flags, EICAS and detailed systems are outside this release. Future OOOI can use parking brake, contact, movement and validated transitions. Airline profiles will define which eligible reports and fields to use within explicit user authorization. The telemetry enable setting controls acquisition only. It carries no reporting authorization.
+The provider covers the required and recommended fields. Optional tail identifiers and wheel-level corroboration remain deferred. Doors, failure flags, EICAS and detailed systems are outside this release. OOOI uses brake, movement, beacon, ground contact and verified propulsion engine state. A single normalized beacon field adds one native subscription when supported. The lifecycle opens no simulator connection. Airline profiles can describe eligible reports within explicit user authorization. [OOOI specification](OOOI.md) The telemetry enable setting controls acquisition only. It carries no reporting authorization.
 
 ## Discovery with partial native support
 

@@ -30,13 +30,16 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.8.8b | Automated Hoppie CPDLC facility handoff with independent authorities, dialogue ownership and manual recovery. Independent live acceptance pending |
 | v0.8.9 | Shared runtime boundaries, legacy CPDLC retirement, Pegasus CDU refinements and measured Tk and message-log efficiency |
 | v0.9.0 | Read-only native-first aircraft telemetry and shared diagnostics |
-| v0.9.1 | Automated OOOI from validated flight transitions. Validate touchdown classification and bounce handling before producing any landing event |
+| v0.9.1 | Shared gate-to-gate OOOI, current-leg recovery, CDU review and authorized airline progress. FlightFactor, physical CDU and live dispatch acceptance pending |
+| v0.9.1b | TELEX completion, ACARS menu availability, first-run settings and event packaging |
 | v0.9.2 | Flight log and fuel reporting. Evaluate bounded landing summaries and observed peaks |
 | v0.9.3 | Automated airline reporting |
 | v0.9.4 | Expanded hardware integration |
 | v0.9.5 | Comprehensive efficiency and endurance testing after telemetry and automated airline workflows. Reassess communications journal retention and long-duration replay capacity |
 | v0.9.6 | Installer and deployment |
 | v1.0 | Stable public release following licensing, documentation and interoperability review |
+
+Later hardware work includes MOZA and additional aircraft adapters. A broader hardware abstraction, automated cockpit-project setup and a Windows installer or startup wizard belong to later integration and deployment work. Evaluate automatic updates, additional CPDLC messages and ADS-C separately. Airline integrations and additional PIREP filing remain follow-ons. D-ATIS review remains in the general ACARS inbox pending its own presentation review.
 
 FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. Live Simulation request controls are covered by offline fixtures. Independent external and physical verification are pending. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
 

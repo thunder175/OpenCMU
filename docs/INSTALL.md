@@ -1,13 +1,16 @@
-# Installation — v0.9.0 alpha
+# Installation — v0.9.1c alpha
 
 ## Desktop quick start
 
 1. Install Python 3.11 or newer with Tkinter. On Windows, open `Start_OpenCMU.bat` beside `softcdu.py`. On other systems run `python softcdu.py` in the source checkout or extracted ZIP. SoftCDU needs no pip packages. For hardware or the complete regression suite, install the dependencies listed in `requirements.txt` manually.
 2. Choose **Development Lab** for an offline session. **Advanced options** selects Protocol Lab, Local ATC, Mock ATC, or Response Validation Mock. Select **Pagani fixture** or **Raw loadsheet fixture** to override the test airline for that launch. Configured airline uses your saved profile.
 3. Choose **Integrated Preview** for the synthetic native MENU or **Configuration** to open the shared CONFIG pages offline. Use **Session → Back to startup selector** when finished. The selector remembers the offline transport and test-airline preference.
-4. Choose **Live Simulation** for an authorized simulation session and confirm permission for that launch. Use the connected flight callsign and close any other runtime using it before connecting. Use an authorized station and keep voice available.
+4. Choose **Standalone Offline** (`--standalone-offline`) to record flights using enabled local X-Plane telemetry and the private flight record without a Hoppie credential.
+5. Choose **Live Simulation** for an authorized simulation session and confirm permission for that launch. Use the connected flight callsign and close any other runtime using it before connecting. Use an authorized station and keep voice available.
 
 The desktop reads its usual private settings directory. Use `--settings-dir PATH` to inspect or configure a separate local directory. Live launches use the standard private credential lookup, with a masked prompt when no credential is available. TLS verification stays enabled. Install a trusted local CA for your environment if needed. SoftCDU history is temporary by default. `--persist-atc` enables local legacy history explicitly.
+
+On first launch, SoftCDU and the MobiFlight captain runtime create a private `config.json` with `"mode": "demo"` if the file is absent. Existing files are preserved. For `CHECK CONFIG FILE`, fix the JSON object or its mode value (`demo` or `live`). For `CONFIG FILE ACCESS ERROR`, check permission to read and create files in the settings folder. In SoftCDU use **Session → Open configuration folder** to locate the active folder, including a custom `--settings-dir`. The Hoppie prompt keeps the entered code only for the current launch. See the [event quick start](EVENT_QUICK_START.md) for the complete first flight workflow.
 
 ### Historical desktop launcher equivalents
 
@@ -29,6 +32,8 @@ Use `--configuration` for direct offline setup. The old CPDLC trial launchers an
 - Use **Development → Reset synthetic session** to reopen the same lab selection with fresh temporary state. Use **Documentation → Open offline page atlas** if the generated file is present. The atlas also opens directly from `docs/opencmu-page-atlas.html` in the ZIP.
 
 ## Existing physical installation (Windows, captain FF767 PFP-4)
+
+For an upgrade from 0.9.1 or 0.9.1b, replace only the `runtime/opencmu` package using the procedure below. The launcher, Lua bridge and mapping reference match 0.9.1. Keep the working MobiFlight project and private settings.
 
 1. Close MobiFlight and XP12. Back up the working runtime, launcher, Lua script and private `.mfproj` outside the entire MobiFlight Scripts tree and outside the repository.
 2. Copy the **opencmu** directory into `%LOCALAPPDATA%\OpenCMU\runtime`, replacing the old package. Do not merge stale files. Keep private credentials, CA bundle, configuration and history at the user data root.
@@ -86,11 +91,33 @@ Telemetry defaults to off. In the same private `config.json` as your airline or 
 
 Use a literal JSON boolean. Set `enabled` to false or remove the section to disable acquisition. A malformed telemetry setting is reported as unavailable. X-Plane 12.1.1 or later must allow local Web API access on default loopback port 8086. SoftCDU telemetry uses the same `websockets` dependency as the captain runtime. Install `requirements.txt` if the library is missing.
 
-The captain runtime, SoftCDU **Configuration**, and SoftCDU **Live Simulation** can acquire enabled local telemetry. In configuration mode Hoppie stays offline. Development Lab and Integrated Preview can use synthetic telemetry without connecting to X-Plane. The secondary MobiFlight display does not open a telemetry connection. The setting governs acquisition alone.
+The captain runtime and SoftCDU **Configuration**, **Standalone Offline** and **Live Simulation** can acquire enabled local telemetry. In configuration mode Hoppie stays offline. Development Lab and Integrated Preview can use synthetic telemetry without connecting to X-Plane. The secondary MobiFlight display does not open a telemetry connection. The setting governs acquisition alone.
 
 On either CDU, open **CONFIG → DIAGNOSTICS**, enable **DIAGNOSTIC MODE** and select **TELEMETRY** at 2R. Page through aircraft status, position and environment, aircraft state and flight parameters. **UNSUP**, **MISSING**, **INVALID** and **STALE** distinguish unavailable readings. On the desktop, Development Lab offers **Flight telemetry** and **Telemetry edge cases** in the Development menu. [Telemetry interface](TELEMETRY_ICD.md) · [Physical acceptance checklist](TELEMETRY_ACCEPTANCE.md)
 
 Optional `"landing_capture": true` inside the telemetry section enables a short native-frame observation window for testing. It defaults to false. Use **FLIGHT PARAMETERS** to inspect status, occupancy, raw vertical velocity and normal G. Aircraft-specific mappings, when backed by verified evidence, may be configured per relative ACF path. [Landing capture and private aircraft definition format](TELEMETRY_ICD.md#optional-native-landing-capture)
+
+## Flight log and progress reporting
+
+Enter or adopt flight initialization, then open **FLT LOG** and confirm **NEW LEG**
+at 5R before pushback. Review all four pages with PREV and NEXT. On **OOOI EVENT
+TIMES**, enter a UTC time in the scratchpad and press the applicable left line
+key twice to capture or correct the event. Confirm **COMPLETE** after IN. An
+interrupted flight needs **RESUME** with its matching aircraft context. Use
+**CLOSE LEG** to preserve an incomplete record and allow a different flight.
+
+Configure the brake and beacon predicates under **CONFIG → FLT PLANNING → OOOI**.
+Each defaults to ON. Propulsion engine shutdown always gates automatic IN. The
+same page explicitly authorizes automatic progress reports for the configured
+recipient. To disable authorization, select **REVOKE**. Use only simulation
+services and recipients for which you have the required software and network
+permissions. [Reporting setup and payload](AIRLINE_PROFILE.md#automatic-flight-progress) ·
+[Network usage](HOPPIE_ICD.md#operational-requirements)
+
+The private `current_flight.json` stores the current or last completed flight.
+Keep it with the private configuration during updates. It can include flight
+identity, aircraft identity, fuel and position. Share only manually sanitized
+excerpts. Development Lab never writes this operational file.
 
 ## Diagnostics
 
@@ -117,7 +144,9 @@ For a zero readback on a positive token, capture the FlyWithLua line beginning `
 
 ### SimBrief flight initialization
 
-Add `"simbrief": {"username": "YOUR_SIMBRIEF_NAME"}` or `"simbrief": {"pilot_id": "123456"}` to the private OpenCMU `config.json`. This is an account identifier, not a password. The same settings root applies to desktop and captain hardware. Restart the application. Open ACARS OPERATIONS → PREFLIGHT → INIT FLT, then SIMBRIEF → FETCH OFP. The fetch uses the SimBrief service even if ACARS is in DEMO. Review the route and estimates, then select ADOPT OFP to update OpenCMU flight fields. Manual entry on FLT INIT remains available. FUEL DATA shows the adopted plan's estimates in source units. FLT WEATHER opens the existing METAR page for each entered airport. The local account-scoped cache can contain flight details.
+To configure an account in the app, open **CONFIG → FLT PLANNING → SIMBRIEF (1L)**. Transfer a username at 1L or numeric Pilot ID at 2L. Choose **VERIFY**, review the value, and choose **CONFIRM SAVE** at 5R. In SoftCDU return to the startup selector and start a new session. On the physical captain CDU restart the MobiFlight script. A numeric Pilot ID works for usernames that exceed the CDU scratchpad or require characters it cannot enter.
+
+Add `"simbrief": {"username": "YOUR_SIMBRIEF_NAME"}` or `"simbrief": {"pilot_id": "123456"}` to the private OpenCMU `config.json`. This is an account identifier, not a password. The same settings root applies to desktop and captain hardware. Restart the application. Open ACARS OPERATIONS → PREFLIGHT → INIT FLT, then SIMBRIEF → FETCH OFP. The fetch uses the SimBrief service even if ACARS is in DEMO. Review the route and estimates, then select ADOPT OFP to update OpenCMU flight fields. If the source OFP ID differs from the active ACARS callsign, review both IDs and select ADOPT KEEP ACARS, then confirm. The plan retains its source ID, route and estimates. Active or locked ATC sessions block adoption. FUEL DATA shows the adopted plan's estimates in source units. Native aircraft state and FLT LOG show live and recorded fuel quantities in pounds. FLT WEATHER opens the existing METAR page for each entered airport. The local account-scoped cache can contain flight details.
 
 ### Airline profile and loadsheets
 
@@ -205,7 +234,7 @@ Verify Live Simulation during an ordinary authorized simulated flight on SoftCDU
 
 #### Partial KUSA acceptance
 
-The operator reported a successful live KUSA logon on SoftCDU v0.8.8a. The Hoppie message log and CDU showed REQUEST LOGON, LOGON ACCEPTED, and CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION. The CDU showed an accepted logon with unavailable controller service. Staffed bidirectional CPDLC and physical CDU acceptance remain pending.
+The operator reported a successful live KUSA logon on SoftCDU v0.8.8a. The Hoppie message log and CDU showed REQUEST LOGON, LOGON ACCEPTED, and CPDLC NOT IN USE UNTIL FURTHER NOTIFICATION. The CDU showed an accepted logon with unavailable controller service. The operator later observed the FF767/PFP-4 integrated menu, ACARS LINK READY, fresh native telemetry and live KUSA LOGON ACCEPTED with controller service unavailable. Staffed two-way CPDLC, full hardware OOOI and authorized live dispatch receipt and timestamp interpretation remain pending. [Operator acceptance](TELEMETRY_ACCEPTANCE.md#v091-gate-to-gate-flight-and-reporting)
 
 
 ### v0.8.8b simulated handoff acceptance

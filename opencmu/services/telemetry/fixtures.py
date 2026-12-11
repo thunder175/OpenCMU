@@ -46,7 +46,7 @@ class FixtureTelemetry:
             vertical_speed_fpm=2100 if scenario == 'Climb' else -1600 if scenario == 'Descent' else 0,
             indicated_airspeed_kt=round(tas * (.62 if altitude > 10000 else 1)),
             pressure_altitude_ft=altitude + 35, simulation_rate=1, on_ground=ground, paused=False,
-            replay=False, engine_count=2, engine_running=tuple(i < running for i in range(2)),
+            replay=False, beacon_on=scenario not in ('Cold and dark', 'Parked'), engine_count=2, engine_running=tuple(i < running for i in range(2)),
             engine_fuel_flow_kgph=tuple(2300 if i < running else 0 for i in range(2)),
         )
         self.supported = set(FIELDS) - {'engine_n1_pct', 'engine_n2_pct', 'raw_vertical_speed_fpm',

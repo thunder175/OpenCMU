@@ -11,14 +11,15 @@ import urllib.parse
 from pathlib import Path
 from datetime import datetime, timezone
 
-from ..core.configuration import ROOT, resolve_credential, trusted_https_context
+from .. import __version__
+from ..core.configuration import ROOT, initialize_settings, resolve_credential, settings_snapshot, trusted_https_context
 from .dispatcher import MessageDispatcher
 from .comms_journal import CommsJournal
+from .telex import CALL, RecentRecipients
 
 ALLOWED_REQUESTS = frozenset({'ping', 'poll', 'inforeq', 'telex'})
 
 URL = 'https://www.hoppie.nl/acars/system/connect.html'
-CALL = re.compile(r'[A-Z0-9]{1,8}\Z')
 POLL_DELAYS = ((45, 75), (90, 150), (180, 300), (360, 600))
 AUTH_REJECTION = re.compile(
     r'\b(?:invalid logon(?: code)?|illegal logon code|unknown logon code|logon code (?:is )?(?:invalid|unknown)|'
@@ -75,6 +76,8 @@ def parse_response(raw, kind, *, packet='', weather_secret=''):
     if not success:
         if AUTH_REJECTION.search(raw):
             raise ProtocolError('WEATHER AUTH FAILED' if kind == 'inforeq' else 'HOPPIE AUTH FAILED')
+        if kind == 'progress' and not re.match(r'^error(?:\s|$|\{)', raw, re.I):
+            raise ProtocolError('UNEXPECTED RESPONSE')
         raise ProtocolError('SERVER REJECTED')
     body = raw[2:].strip()
     if kind == 'poll':
@@ -96,7 +99,7 @@ def http_exchange(code, callsign, kind, recipient='SERVER', packet=''):
 
     weather = kind == 'inforeq' and WEATHER_PACKET.fullmatch(packet)
     data = urllib.parse.urlencode({'logon':code,'from':callsign,'to':recipient,'type':kind,'packet':packet}).encode('ascii')
-    req = urllib.request.Request(URL,data=data,headers={'User-Agent':'OpenCMU/0.6 Flight Simulation','Content-Type':'application/x-www-form-urlencoded'})
+    req = urllib.request.Request(URL,data=data,headers={'User-Agent':f'OpenCMU/{__version__} Flight Simulation','Content-Type':'application/x-www-form-urlencoded'})
     context = trusted_https_context(ROOT)
     opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
     with opener.open(req,timeout=15) as res:
@@ -132,7 +135,8 @@ def restore_weather_record(record):
 
 
 class Link:
-    def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None, *, journal_root=None):
+    def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None, *, journal_root=None,
+                 initialize_config=False, recipient_root=None):
         self.root=Path(root); self.exchange=exchange; self.wake=wake
         self._credential=credential
         self.journal = CommsJournal(journal_root, wake=wake) if journal_root is not None else None
@@ -144,23 +148,26 @@ class Link:
         self._action_number = 0
         self.cpdlc_handler=None
         self.loadsheet = None
+        self.progress = None
         self.weather = None
         self.connection_epoch = object()
         self.config = {}
-        self.config_error=False
-        try:
-            cfg=json.loads((self.root/'config.json').read_text(encoding='utf-8-sig'))
-            self.mode=cfg.get('mode','demo')
-            if self.mode not in ('demo','live'): raise ValueError()
-            self.config = cfg
-        except FileNotFoundError: pass
-        except (OSError, ValueError, AttributeError): self.config_error=True; self.mode='demo'
+        self.config_error = initialize_settings(self.root) if initialize_config else ''
+        if not self.config_error:
+            try:
+                _, self.config = settings_snapshot(self.root)
+                self.mode = self.config.get('mode', 'demo')
+            except ValueError as error:
+                self.config_error = str(error)
+            except OSError:
+                self.config_error = 'CONFIG FILE ACCESS ERROR'
         try:
             old=json.loads((self.root/'history.json').read_text(encoding='utf-8'))
             if isinstance(old,list):
                 self.history=[restore_weather_record(m) for m in old[-200:] if isinstance(m,dict) and all(isinstance(m.get(k),str) for k in ('owner','direction','peer','kind','body','utc','mode'))]
         except (OSError,ValueError): pass
         self.dispatcher = MessageDispatcher(self.root, lambda *args: self.record(*args, save=False))
+        self.recent_recipients = RecentRecipients(recipient_root)
 
     def visible(self, callsign):
         return [m for m in self.history if m['owner']==callsign and m['mode']==self.mode]
@@ -176,7 +183,10 @@ class Link:
                       mode=self.mode, unread=direction=='RX', reviewed=False)
         if weather is not None:
             record['weather'] = weather
-        if self.loadsheet and self.loadsheet.matches(record):
+        is_loadsheet = bool(self.loadsheet and self.loadsheet.matches(record))
+        if record['direction'] == 'RX' and record['kind'] == 'TELEX':
+            record['loadsheet'] = is_loadsheet
+        if is_loadsheet:
             subsystem = 'aoc'
             self.loadsheet.observe(record, received_at=received_at)
         else:
@@ -248,8 +258,14 @@ class Link:
             return 'CPDLC NOT AVAILABLE'
         return self.submit('cpdlc',peer,packet,done,guard)
 
+    def submit_telex(self, peer, body, category, accepted):
+        return self.submit('telex', peer, body, category, accepted)
+
     async def request(self,kind,peer='SERVER',packet='', *, guard=None):
-        if kind not in ALLOWED_REQUESTS and not (kind=='cpdlc' and self.mode=='live' and self.cpdlc_handler and peer==self.cpdlc_handler.peer):
+        cpdlc = kind == 'cpdlc' and self.mode == 'live' and self.cpdlc_handler and peer == self.cpdlc_handler.peer
+        progress = (kind == 'progress' and self.mode == 'live' and self.progress and self.progress.authorized
+                    and peer == self.progress.policy.recipient and guard is not None)
+        if kind not in ALLOWED_REQUESTS and not cpdlc and not progress:
             raise ProtocolError('REQUEST NOT SUPPORTED')
         if self.mode=='demo':
             await asyncio.sleep(.12)
@@ -290,7 +306,7 @@ class Link:
         if action=='connect':
             callsign=args[0]
             if not CALL.fullmatch(callsign): raise ProtocolError('INVALID CALLSIGN')
-            if self.config_error: raise ProtocolError('CHECK CONFIG FILE')
+            if self.config_error: raise ProtocolError(self.config_error)
             if self.loadsheet:
                 self.loadsheet.reset()
             self.connection_epoch = object()
@@ -347,11 +363,18 @@ class Link:
             if service.epoch is epoch:
                 service.status = 'REQUESTED'
         elif action=='telex':
-            peer,body,*category=args
+            peer, body, *options = args
+            category = options[0] if options else 'acars'
             if not CALL.fullmatch(peer) or not body.strip(): raise ProtocolError('CHECK TO / MESSAGE')
             await self.request('telex',peer,body)
-            self.record('TX',peer,'TELEX',body,subsystem='aoc' if category == ['aoc'] else 'acars')
+            if self.mode == 'live':
+                self.recent_recipients.accepted(peer)
+            if len(options) == 2:
+                options[1]()
+            self.record('TX',peer,'TELEX',body,subsystem=category)
             if self.mode=='demo': self.record('RX','DEMO','TELEX','LOCAL ECHO: '+body)
+        elif action == 'progress' and self.progress:
+            await self.progress.send(*args)
         elif action=='cpdlc':
             peer,packet,done,guard=args
             try:
@@ -397,6 +420,8 @@ class Link:
             handler = self.cpdlc_handler
             if handler:
                 handler.advance()
+            if self.progress and self.actions.empty():
+                self.progress.offer()
             atc_deadline = handler.worker_deadline if handler else None
             deadlines = [value for value in (self.next_poll, atc_deadline) if value is not None]
             timeout = max(0, min(deadlines) - time.monotonic()) if deadlines else None

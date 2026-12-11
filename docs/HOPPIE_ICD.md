@@ -49,7 +49,7 @@ KUSA is a selectable ATS unit on both terminals. Sim-CPDLC identifies it as the 
 
 The vUSAlink manual separates hub logon from staffed service. OpenCMU recognizes the documented ATC COMMS ESTABLISHED, CPDLC NOT IN USE and ATC COMMS TERMINATED notices. Once service is available, KUSA has the same implemented reply and request controls as other authorized facilities. Service withdrawal stops those actions while retaining logon unless the hub ends service. Correlated coverage denials, request timeouts with UNABLE and REVERT TO VOICE, and the documented voice-only denial are handled without another send. Keep voice available, especially in unstaffed airspace. [vUSAlink logon and traffic flows](https://github.com/djbrombizzle/vUSALink-App/blob/3bb9984d51c7d81ebeec944090ee63e5f597fe3a/MANUAL.md#22-logon)
 
-KUSA-specific service notices and ordinary Hoppie dialogue forms have offline regression coverage. The operator confirmed initial live KUSA logon and separation of unavailable service on SoftCDU. Staffed live interoperability, physical CDU acceptance, and any required network authorization remain pending. The vUSAlink manual does not specify every packet's RA or MRN. OpenCMU still requires matching references for logon and pilot-request outcomes.
+KUSA-specific service notices and ordinary Hoppie dialogue forms have offline regression coverage. The operator confirmed initial live KUSA logon and unavailable controller service on SoftCDU and the FF767/PFP-4. Staffed two-way CPDLC and other physical interoperability checks remain pending. [Operator acceptance](TELEMETRY_ACCEPTANCE.md#v091-gate-to-gate-flight-and-reporting) The vUSAlink manual does not specify every packet's RA or MRN. OpenCMU still requires matching references for logon and pilot-request outcomes.
 
 
 ## Automated facility handoff
@@ -88,3 +88,21 @@ An otherwise unrecognized N or NE response matching the pending station, flight 
 Hoppie documents that polls retrieve queued traffic and how the callsign lock is renewed. The reviewed proxy and peer implementations establish relay framing and correlation rules. They provide no corroborated mechanism to recover an OpenCMU dialogue after a failed poll, establish what a failed HTTP exchange delivered, or restore the peer’s live authority after local reconciliation. OpenCMU resumes normal transport polling following a successful retry. It keeps previously retired CPDLC actions unavailable and requires manual reconciliation. It does not automatically replay a pilot request, response or logon. A Lua heartbeat failure affects physical routing independently. [Hoppie technical reference](https://www.hoppie.nl/acars/system/tech.html)
 
 The in-memory live log retains unread entries, pending dialogues and recent reviewed history. Reviewed resolved records are pruned in batches to the newest 512. Separate SHA-256 fingerprints retain duplicate evidence for accepted packets in the current session and exact unreferenced replays across sessions, scoped to flight and station. Pending requests and their answer correlation remain separate from the display history. At 16,384 current uplinks or 65,536 unreferenced fingerprints per launch, a new packet that would exceed the applicable limit goes to the held inbox and the CPDLC session requires reconciliation. The limits are local protection policies. They do not change outbound MIN ranges, Hoppie cadence, or ACARS connectivity. The launch ledger has no automatic age-based eviction.
+
+## Airline flight progress
+
+The shared lifecycle can send cumulative `type=progress` messages to the
+authorized dispatch station. Hoppie describes this payload as plain text
+carrying OOOI times and ETA when known. OpenCMU sends flight identity, route
+and the available times through the trigger. PAC-ACARS sends separate
+dispatch acknowledgement messages as TELEX. Recipient interpretation of
+OpenCMU's layout and live dispatch receipt remain operator acceptance items.
+[Hoppie progress messages](https://www.hoppie.nl/acars/system/tech.html) ·
+[PAC-ACARS Hoppie client](https://github.com/thunder175/pac-acars/blob/9016ff2ac20bf89d2fa0a90f59479259509346ae/hoppie.py)
+
+Progress uses the existing serialized worker, credential processing, pacing
+and request timeout. The connection must hold the recorded flight callsign.
+Hoppie acceptance marks the packet relayed. Rejection, uncertain delivery,
+manual corrections and restarted pending records produce no automatic
+retransmission. The airline recipient and the operator's permission are checked
+separately. [Flight lifecycle and eligibility](OOOI.md#airline-progress-reporting)

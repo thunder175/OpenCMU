@@ -48,6 +48,8 @@ def exercise(live):
             app.key(8); typechars('HELLO TEST'); app.key(1); app.key(11)
             app.link.last_request=0; app.key(11); app.key(11); wait()
             assert any(m['direction']=='TX' and m['body']=='HELLO TEST' for m in app.link.history)
+            assert not any(app.cdu.drafts['TELEX'])
+            assert app.cdu.recipients['TELEX']=='TESTPAL'
             if live:
                 app.link.last_request=0; assert not app.link.submit('poll'); wait()
                 assert [c[1] for c in calls]==['ping','inforeq','telex','poll']
@@ -55,6 +57,17 @@ def exercise(live):
                 assert [m['kind'] for m in app.link.dispatcher.held]==['CPDLC']
                 assert not app.cdu.atc.service.messages and not app.cdu.atc.service.active
                 count=len(app.link.history); app.inject(); assert len(app.link.history)==count
+                app.cdu.open_message(app.link.history[-1])
+                app.key(12)
+                assert app.cdu.screen=='TELEX'
+                assert app.cdu.recipients['TELEX']=='TESTPAL'
+                assert app.link.recent_recipients.entries==('TESTPAL',)
+                app.key(8); typechars('TEST REPLY'); app.key(1); app.key(11)
+                app.link.last_request=0; app.key(11); app.key(11); wait()
+                assert calls[-1]==('CMUTST1','telex','TESTPAL','TEST REPLY')
+                assert not any(app.cdu.drafts['TELEX'])
+                app.key(7); assert app.cdu.recipients['TELEX']=='TESTPAL'
+                app.key(6); assert app.cdu.screen=='DETAIL' and app.cdu.selected['body']=='MOCK REPLY'
             else:
                 assert not calls; assert app.link.history[-1]['body']=='LOCAL ECHO: HELLO TEST'
             app.menu(); app.key(3); assert app.cdu.screen=='ATC HOME'
@@ -280,6 +293,8 @@ def exercise_response_validation():
 
 
 def exercise_offline_config():
+    from unittest.mock import patch
+
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     with tempfile.TemporaryDirectory() as path:
@@ -300,6 +315,19 @@ def exercise_offline_config():
             app.key(6)
             app.key(6)
             assert app.cdu.screen == 'SYSTEM MENU'
+            app.key(10)
+            app.key(2)
+            app.key(1)
+            for key in (30, 31, 32, 33, 34, 35):
+                app.key(key)
+            app.key(2)
+            app.key(11)
+            assert app.cdu.screen == 'CONFIG SIMBRIEF'
+            app.key(11)
+            assert app.cdu.notice == 'SIMBRIEF ACCOUNT SAVED'
+            with patch('opencmu.interfaces.softcdu.open_config_directory') as launch:
+                app.open_settings()
+                launch.assert_called_once_with(Path(path))
         finally:
             app.close()
             loop.run_until_complete(loop.shutdown_default_executor())
@@ -309,6 +337,7 @@ def exercise_offline_config():
         try:
             assert reopened.link.loadsheet.structured
             assert reopened.link.loadsheet.profile.load_control == 'PACLD'
+            assert reopened.cdu.config.simbrief.configured
         finally:
             reopened.close()
             reopened.loop.run_until_complete(reopened.loop.shutdown_default_executor())
@@ -572,5 +601,42 @@ def exercise_telemetry_fixtures():
     print('OFFLINE TELEMETRY LAB GUI PASS')
 
 
+def exercise_standalone_offline_flight_record():
+    import json
+    from unittest.mock import patch
+
+    from opencmu.aircraft.xplane import XPlaneTelemetry
+    from opencmu.interfaces.softcdu import parse_startup
+    from opencmu.interfaces.startup import STANDALONE
+
+    with tempfile.TemporaryDirectory() as folder:
+        settings = Path(folder)
+        (settings / 'config.json').write_text(json.dumps({'mode': 'live', 'telemetry': {'enabled': True}}))
+        assert parse_startup(['--standalone-offline'])[1].mode == STANDALONE
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        with patch.object(XPlaneTelemetry, 'run', autospec=True):
+            app = Emulator(tk.Tk(), loop, settings, standalone_offline=True)
+            try:
+                assert app.telemetry_task is not None and not app.live
+                app.session.select(2)
+                app.cdu.fields.update(flight='SIM123', origin='KSEA', destination='KPDX')
+                app.cdu.go('FLIGHT LOG')
+                app.key(11)
+                app.key(11)
+                app.key(29)
+                app.cdu.scratch = '123000Z'
+                app.key(1)
+                app.key(1)
+                assert app.session.lifecycle.record.events['OUT'].method == 'MAN'
+                assert app.link.mode == 'demo' and app.link.progress is None
+            finally:
+                app.close()
+        loop.close()
+        record = json.loads((settings / 'current_flight.json').read_text())
+        assert record['flight'] == 'SIM123' and record['events']['OUT']['at'] == 45000
+    print('STANDALONE OFFLINE FLIGHT RECORD GUI PASS')
+
+
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates(); exercise_telemetry_fixtures()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates(); exercise_telemetry_fixtures(); exercise_standalone_offline_flight_record()

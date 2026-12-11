@@ -1,6 +1,5 @@
-"""OpenCMU 0.6.2: original simulator-only ACARS interface.
+"""OpenCMU simulator-only ACARS interface.
 Design reference: BlueBird Simulations 757 ACARS User and Training Guide v1.01.
-Compatible with the OpenCMU 0.6 Link and display wrapper; no network changes.
 """
 import re
 import textwrap
@@ -9,24 +8,30 @@ from datetime import datetime, timezone
 from ..display.renderer import Frame, ROWS, COLS
 from ..core.keys import CHARS
 ICAO = lambda s: bool(re.fullmatch(r'[A-Z]{4}',s))
-CALL = lambda s: bool(re.fullmatch(r'[A-Z0-9]{1,8}',s))
 
-from ..pages.catalog import MENUS, TITLES
+from ..pages.catalog import MENUS, TITLES, UNAVAILABLE
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
 from ..pages.diagnostics import link_notice, offline_link
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
 from ..pages.flight import IDENTITY_FIELDS, SCREENS as FLIGHT_SCREENS
+from ..pages.oooi import FLIGHT_LOG, FlightLog
 from ..pages.weather import ATIS_STATIONS, AtisPage
+from ..services.telex import CALL, reply_recipient
 from ..services.weather.models import bulletin_product
 from ..services.telemetry.model import NullTelemetry
 
 class CDU:
-    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None):
+    def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None,
+                 lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None):
         self.flight_pages = flight_pages
         self.airline = airline
         self.telemetry = telemetry if telemetry is not None else NullTelemetry()
+        self.lifecycle = lifecycle
+        self.progress = progress
+        self.flight_log = FlightLog(lifecycle, recovery_telemetry or self.telemetry,
+                                    flight_store, progress) if lifecycle is not None else None
         self.config = ConfigPages(config_root, hardware_status)
         self.atis = AtisPage()
         self.loadsheet_review = None
@@ -69,11 +74,15 @@ class CDU:
             self.atis.reset()
         self.pac_pages.clear_rendered()
         self.loadsheet_confirm = False
-        self.stack.append((self.screen,self.page)); self.screen=target; self.page=0; self.confirm=None
+        review = (self.selected, self.detail) if self.screen == 'DETAIL' else None
+        self.stack.append((self.screen,self.page,review)); self.screen=target; self.page=0; self.confirm=None
 
     def back(self):
         self.pac_pages.clear_rendered()
-        self.screen,self.page=self.stack.pop() if self.stack else ('ATC HOME' if self.mode==1 else 'HOME',0)
+        self.screen, self.page, review = self.stack.pop() if self.stack else (
+            'ATC HOME' if self.mode == 1 else 'HOME', 0, None)
+        if review is not None:
+            self.selected, self.detail = review
         self.confirm=None
         self.loadsheet_confirm = False
 
@@ -88,8 +97,8 @@ class CDU:
         return [m for m in self.messages() if m.get('direction')==direction]
 
     def open_message(self,m):
-        self.selected=m; self.detail=0
         self.go('DETAIL')
+        self.selected=m; self.detail=0
         self.update_message_review(len(self.message_pages()) == 1, opening=True)
 
     def update_message_review(self, final_page, *, opening=False):
@@ -181,6 +190,10 @@ class CDU:
             self.notice = ''
             self.config.key(self, code)
             return
+        if self.screen == FLIGHT_LOG and self.flight_log and (1 <= code <= 12 or code in (28, 29)):
+            self.notice = ''
+            if self.flight_log.key(self, code):
+                return
         if code == 71 and (self.mode == 1 or self.screen == 'ATIS') and self.notice:
             self.notice = ''
             return
@@ -190,7 +203,8 @@ class CDU:
         self.notice=''
         if self.mode==1 and (1<=code<=12 or code in (28,29)):
             self.atc.key(self,code); return
-        if not (self.screen in self.drafts and code==11): self.confirm=None
+        if code != 11 or (self.screen not in self.drafts and self.screen != 'OFP REVIEW'):
+            self.confirm = None
         if code in CHARS:
             if self.scratch=='DELETE': self.scratch=''
             if len(self.scratch)<COLS: self.scratch+=CHARS[code]
@@ -216,7 +230,7 @@ class CDU:
             elif self.screen == 'LOADSHEET REVIEW':
                 self.page = max(0, min(self.page + d, len(self.loadsheet_pages()) - 1))
             elif self.screen=='OFP REVIEW' and self.flight_pages:
-                self.page=max(0,min(self.page+d,len(self.flight_pages.review_pages())-1))
+                self.page=max(0,min(self.page+d,len(self.flight_pages.review_pages(self.link.active))-1))
             elif self.screen in ('INIT','EDITOR'): self.page=max(0,min(self.page+d,1))
         elif code==25: self.notice='USE LINE SELECT KEY'
         elif 1<=code<=12: self.lsk(code)
@@ -228,18 +242,52 @@ class CDU:
             if getattr(self.atc.service, 'locked', False):
                 return '', 'END ATC SESSION FIRST'
             return 'disconnect', ''
-        if CALL(self.fields['flight']):
+        if CALL.fullmatch(self.fields['flight']):
             return 'connect', ''
         return '', 'ENTER CALLSIGN'
 
     def can_request_loadsheet(self):
         return bool(self.link.active) and not self.link.busy and self.link.loadsheet.status not in ('SENDING', 'REQUESTED')
 
+    def reply_address(self):
+        return reply_recipient(self.selected, self.airline.load_control if self.airline else '')
+
+    def start_reply(self, *, replace=False):
+        if self.link.busy:
+            self.notice = 'LINK BUSY'
+            return
+        sender = self.reply_address()
+        if not sender:
+            return
+        if not replace and any(self.drafts['TELEX']):
+            self.go('TELEX REPLACE')
+            return
+        if replace:
+            self.back()
+        self.drafts['TELEX'] = [''] * 5
+        self.recipients['TELEX'] = sender
+        self.go('TELEX')
+
+    def recent_addresses(self):
+        history = getattr(self.link, 'recent_recipients', None)
+        return history.entries if history and not self.link.busy else ()
+
+    def recent_index(self, entries):
+        address = self.recipients['TELEX']
+        return entries.index(address) if address in entries else -1
+
     def lsk(self,code):
         s=self.screen
         if code==6 and s not in ('HOME','ATC HOME'):
             if s=='EDITOR': self.edit_lines=['']*5; self.scratch=''
             self.back(); return
+        if s == 'DETAIL' and code == 12:
+            self.start_reply()
+            return
+        if s == 'TELEX REPLACE':
+            if code == 11:
+                self.start_reply(replace=True)
+            return
         if code==12 and s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS'):
             items=self.unread()
             if items: self.open_message(items[-1])
@@ -260,15 +308,20 @@ class CDU:
             self.loadsheet_key(code)
             return
         if s in MENUS:
-            if code in MENUS[s]: self.go(MENUS[s][code][1])
+            if code in MENUS[s]:
+                target = MENUS[s][code][1]
+                if target in UNAVAILABLE:
+                    self.notice = 'FUNCTION NOT AVAILABLE'
+                else:
+                    self.go(target)
             return
         if s=='INIT':
             if self.page==0:
-                if code==1: self.field('flight',CALL,8)
+                if code==1: self.field('flight',CALL.fullmatch,8)
                 elif code==2: self.field('origin',ICAO,4)
                 elif code==8: self.field('destination',ICAO,4)
         elif s=='STATUS':
-            if code==1: self.field('flight',CALL,8)
+            if code==1: self.field('flight',CALL.fullmatch,8)
             elif code == 11:
                 action, reason = self.link_action()
                 if action:
@@ -287,7 +340,11 @@ class CDU:
                 if not ICAO(airport): self.notice='ENTER AIRPORT'
                 elif self.act('weather',name,airport): self.back()
         elif s in self.drafts:
-            if code==1: self.recipients[s]=self.transfer(self.recipients[s],CALL,8)
+            if code==1: self.recipients[s]=self.transfer(self.recipients[s],CALL.fullmatch,8)
+            elif code == 7 and s == 'TELEX':
+                entries = self.recent_addresses()
+                if entries:
+                    self.recipients[s] = entries[(self.recent_index(entries) + 1) % len(entries)]
             elif code == 2 and self.message_template(s):
                 if any(self.drafts[s]):
                     self.notice = 'CLEAR DRAFT FIRST'
@@ -303,13 +360,10 @@ class CDU:
                 elif not all(data): self.notice='CHECK TO / MESSAGE'
                 elif self.confirm != (data, self.link.transmission_context):
                     self.confirm = data, self.link.transmission_context
-                    self.notice = 'PRESS SEND AGAIN'
+                    self.notice = 'PRESS CONFIRM'
                 else:
                     self.confirm = None
-                    if s == 'TELEX':
-                        self.act('telex', *data)
-                    else:
-                        self.act('telex', *data, 'aoc')
+                    self.send_draft(s, data)
         elif s=='EDITOR':
             if code==11:
                 self.drafts[self.editor_parent]=self.edit_lines.copy(); self.back(); return
@@ -321,8 +375,8 @@ class CDU:
             idx=code-7
             if idx<len(self.list_snapshot): self.open_message(self.list_snapshot[idx])
         elif s=='LOGON':
-            if code==1: self.field('flight',CALL,8)
-            elif code==2: self.field('station',CALL,8)
+            if code==1: self.field('flight',CALL.fullmatch,8)
+            elif code==2: self.field('station',CALL.fullmatch,8)
             elif code==11: self.notice='CPDLC NOT AVAILABLE'
         elif s in ('REQUEST','REPORT'): self.notice='CPDLC NOT AVAILABLE'
         else: self.notice='FUNCTION NOT AVAILABLE'
@@ -371,6 +425,21 @@ class CDU:
     def draft_data(self, screen):
         return self.recipients[screen], '\n'.join(line for line in self.drafts[screen] if line.strip())
 
+    def send_draft(self, screen, data):
+        draft = self.drafts[screen]
+        sent_lines = draft.copy()
+
+        def accepted():
+            if self.drafts[screen] is draft and draft == sent_lines:
+                self.drafts[screen] = [''] * 5
+                if self.screen == 'EDITOR' and self.editor_parent == screen and self.edit_lines == sent_lines:
+                    self.edit_lines = [''] * 5
+            if self.screen == screen and not self.scratch:
+                self.notice = 'TELEX RELAYED' if self.link.mode == 'live' else 'OFFLINE TELEX SENT'
+
+        category = 'acars' if screen == 'TELEX' else 'aoc'
+        self.notice = self.link.submit_telex(*data, category, accepted)
+
     def message_template(self, screen):
         key = {'TELEX': 'telex', 'OPS COMMS': 'operations', 'MX COMMS': 'maintenance',
                'DISPATCH': 'dispatch'}.get(screen)
@@ -390,14 +459,22 @@ class CDU:
             # UTC shown on render only; no invented VHF frequency.
             utc = datetime.now(timezone.utc).strftime('%H:%MZ')
             if offline_link(self.link):
-                pair(11, 'OFFLINE FIXTURE', utc, 1)
+                local_native = (self.screen == FLIGHT_LOG and self.flight_log
+                                and self.flight_log.telemetry.snapshot().simulator == 'X-PLANE 12')
+                pair(11, 'ACARS OFFLINE' if local_native else 'OFFLINE FIXTURE', utc, 1)
             else:
                 center(11, utc, 1)
             pair(12,left,right)
         s=self.screen
         heading(TITLES.get(s,'ACARS '+s))
         pending='MSG*' if self.unread() else ''
-        footer('' if s in ('HOME','ATC HOME') else '<RETURN',pending if s not in ('DETAIL','EDITOR','INBOX','OUTBOX','STATUS') else '')
+        if s == 'DETAIL':
+            footer(right='REPLY>' if not self.link.busy and self.reply_address() else '')
+        elif s == 'TELEX REPLACE':
+            footer('<CANCEL')
+        else:
+            footer('' if s in ('HOME','ATC HOME') else '<RETURN',
+                   pending if s not in ('EDITOR','INBOX','OUTBOX','STATUS') else '')
         if s in PAC_SCREENS:
             self.pac_pages.render(self, frame)
         elif s == 'LOADSHEET':
@@ -446,11 +523,18 @@ class CDU:
         elif s in MENUS:
             for i in range(1,6):
                 l=MENUS[s].get(i); r=MENUS[s].get(i+6)
-                pair(2*i,'<'+l[0] if l else '',r[0]+'>' if r else '')
+                left_inop = l and l[1] in UNAVAILABLE
+                right_inop = r and r[1] in UNAVAILABLE
+                if left_inop or right_inop:
+                    label(2*i-1, 'INOP' if left_inop else '', 'INOP' if right_inop else '')
+                pair(2*i, ('' if left_inop else '<')+l[0] if l else '',
+                     r[0]+('' if right_inop else '>') if r else '')
             if s == 'PREFLIGHT' and getattr(self.link, 'loadsheet', None):
                 put(8, '<LOADSHEET')
             if s == 'COMMS' and 'DISPATCH' in self.drafts:
-                pair(2, '<IN RANGE', 'DISPATCH>')
+                pair(2, 'IN RANGE', 'DISPATCH>')
+            if s == 'ATS':
+                center(8, 'CPDLC VIA MENU ATC', 1)
         elif s=='INIT':
             heading('ACARS INIT FLIGHT',f'{self.page+1}/2')
             if self.page==0:
@@ -467,7 +551,7 @@ class CDU:
                 center(9,'CREW DATA UNAVAILABLE',1)
         elif s=='STATUS':
             label(1,' CALLSIGN'); pair(2,val('flight',8))
-            label(3,' LINK STATE'); pair(4,self.link.status)
+            label(3,' LINK STATE'); pair(4,getattr(self.link, 'config_error', '') or self.link.status)
             label(5,' ROUTE'); pair(6,val('origin',4)+'-'+val('destination',4))
             action, _ = self.link_action()
             if action:
@@ -485,13 +569,25 @@ class CDU:
             elif not self.link.active:
                 center(9, 'CONNECT LINK FIRST', 1)
         elif s in self.drafts:
-            label(1,' RECVR CLSGN'); pair(2,self.recipients[s] or '[        ]')
+            entries = self.recent_addresses() if s == 'TELEX' else ()
+            index = self.recent_index(entries) if entries else -1
+            position = f'RECENT {index + 1 if index >= 0 else "-"}/{len(entries)}' if entries else ''
+            label(1, ' RECVR CLSGN', position)
+            pair(2, self.recipients[s] or '[        ]', 'NEXT>' if entries else '')
             pair(4,'<TEMPLATE' if self.message_template(s) and not any(self.drafts[s]) else '', 'ENTR TXT>')
             for i,line in enumerate(self.drafts[s]): put(5+i,line)
             data = self.draft_data(s)
             if self.link.transmission_context and all(data):
                 prompt = 'CONFIRM*' if self.confirm == (data, self.link.transmission_context) else 'SEND*'
                 pair(10, '', prompt)
+        elif s == 'TELEX REPLACE':
+            label(3, 'DRAFT TO')
+            put(4, self.recipients['TELEX'] or '[        ]')
+            label(5, 'REPLY TO')
+            put(6, self.reply_address())
+            center(8, 'REPLACE UNSENT TEXT?', 1)
+            if not self.link.busy and self.reply_address():
+                pair(10, '', 'REPLACE>')
         elif s=='EDITOR':
             heading('ACARS MSG ENTRY',f'{self.page+1}/2')
             for i,idx in enumerate(range(4) if self.page==0 else (4,)):
@@ -528,7 +624,11 @@ class CDU:
             for i,line in enumerate(pages[self.detail],body_row): put(i,line)
         elif s=='LOGON':
             label(1,' FLT'); pair(2,val('flight',8)); label(3,' ATS UNIT'); pair(4,val('station',4)); center(8,'CPDLC NOT AVAILABLE',1)
-        elif s=='FLIGHT LOG':
+        elif s == FLIGHT_LOG and self.flight_log:
+            self.flight_log.render(self, frame)
+            put(13, self.notice or self.scratch, color='a' if self.notice else 'g')
+            return frame.encode()
+        elif s == FLIGHT_LOG:
             label(1,' FLT NO'); pair(2,val('flight',8))
             for i,k in enumerate(('OUT','OFF','ON','IN'),2): label(2*i-1,k+' TIME',k+' FUEL'); pair(2*i,'--:--Z','--.-')
         else:

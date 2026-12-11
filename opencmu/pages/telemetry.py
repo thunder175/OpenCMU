@@ -1,6 +1,7 @@
 """Shared 24-column read-only aircraft telemetry diagnostics."""
 from pathlib import PurePosixPath
 
+from ..display.units import pounds
 from ..services.telemetry.model import Quality
 
 TELEMETRY = 'CONFIG TELEMETRY'
@@ -8,14 +9,14 @@ TITLES = ('AIRCRAFT STATUS', 'POS / ENVIRONMENT', 'AIRCRAFT STATE', 'FLIGHT PARA
 QUALITY_LABELS = {Quality.UNSUPPORTED: 'UNSUP', Quality.UNAVAILABLE: '----'}
 
 
-def display(snapshot, field, spec=''):
+def display(snapshot, field, spec='', *, unit=None):
     reading = snapshot.readings[field]
     if reading.quality != Quality.VALID:
         return QUALITY_LABELS.get(reading.quality, reading.quality.value)
     value = reading.value
     if type(value) is bool:
         return 'YES' if value else 'NO'
-    return format(value, spec)
+    return unit(value) if unit else format(value, spec)
 
 
 def utc(snapshot):
@@ -69,9 +70,11 @@ def render_telemetry(frame, snapshot, page, capture=('OFF', 0)):
         lines = (
             ('ON GROUND', 'PARK BRAKE', display(snapshot, 'on_ground'), display(snapshot, 'parking_brake', '.2f')),
             ('ENGINES', 'RUNNING Y/-', display(snapshot, 'engine_count'), engine_state(snapshot)),
-            ('FUEL KG', 'WEIGHT KG', display(snapshot, 'fuel_kg', '.0f'), display(snapshot, 'gross_weight_kg', '.0f')),
-            ('TOTAL FLOW KG/H', 'SIM RATE', f'{sum(flow):.0f}' if flow is not None else display(snapshot, 'engine_fuel_flow_kgph'),
+            ('FOB LB', 'GROSS WT LB', display(snapshot, 'fuel_kg', unit=pounds),
+             display(snapshot, 'gross_weight_kg', unit=pounds)),
+            ('TOTAL FLOW LB/H', 'SIM RATE', pounds(sum(flow)) if flow is not None else display(snapshot, 'engine_fuel_flow_kgph'),
              display(snapshot, 'simulation_rate', '.0f')),
+            ('BEACON', '', display(snapshot, 'beacon_on'), ''),
         )
     else:
         phase, count = capture

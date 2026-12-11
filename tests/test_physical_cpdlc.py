@@ -28,6 +28,20 @@ def frame_text(frame):
 
 
 class PhysicalCompositionTests(unittest.TestCase):
+    def test_captain_creates_offline_config_and_preserves_malformed_upgrade(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root/'config.json'
+            state = mobiflight.DisplayState(root=root, captain=True, journal=False)
+            self.assertEqual(json.loads(path.read_text()), {'mode': 'demo'})
+            self.assertEqual(state.link.mode, 'demo')
+            self.assertIsNone(state.link.cpdlc_handler)
+            path.write_bytes(b'{invalid')
+            with self.assertLogs(mobiflight.LOG, level='WARNING'):
+                state = mobiflight.DisplayState(root=root, captain=True, journal=False)
+            self.assertEqual(path.read_bytes(), b'{invalid')
+            self.assertEqual(state.link.config_error, 'CHECK CONFIG FILE')
+
     def test_live_simulation_uses_shared_captain_service(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -250,6 +264,25 @@ class PhysicalTrafficTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(hardware_status.status_value(state, 8), 17)  # ACARS unread
             self.link.history[-1]['unread'] = False
             self.assertEqual(hardware_status.status_value(state, 8), 16)
+            state.session.select(2)
+            self.app.open_message(self.link.history[-1])
+            self.assertIn('REPLY>', frame_text(state.current()))
+            state.session.key(12)
+            self.assertEqual(self.app.screen, 'TELEX')
+            self.assertEqual(self.app.recipients['TELEX'], 'DISPATCH')
+            self.app.drafts['TELEX'][0] = 'MOCK REPLY'
+            state.session.key(11)
+            state.session.key(11)
+            await self.drain()
+            self.assertEqual(self.calls[-1], ('telex', 'TEST1', 'DISPATCH', 'MOCK REPLY'))
+            self.assertEqual(self.app.drafts['TELEX'], [''] * 5)
+            self.assertEqual(self.app.recipients['TELEX'], 'DISPATCH')
+            self.assertIn('RECENT 1/1', frame_text(state.current()))
+            state.session.key(7)
+            self.assertEqual(self.app.recipients['TELEX'], 'DISPATCH')
+            state.session.key(6)
+            self.assertEqual(self.app.screen, 'DETAIL')
+            self.assertEqual(self.service.state, 'LOGON ACCEPTED')
 
     async def test_bridge_loss_keeps_network_session_then_reset_retires_uplink(self):
         self.compose()

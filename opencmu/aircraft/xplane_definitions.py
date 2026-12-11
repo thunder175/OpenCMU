@@ -10,7 +10,7 @@ ENGINE_FIELDS = frozenset(('engine_n1_pct', 'engine_n2_pct'))
 FIELD_UNITS = {
     'latitude_deg': 'deg', 'longitude_deg': 'deg', 'altitude_msl_ft': 'ft',
     'ground_speed_kt': 'kt', 'true_airspeed_kt': 'kt', 'mach': 'ratio',
-    'on_ground': 'bool', 'parking_brake': 'ratio', 'engine_running': 'bool',
+    'on_ground': 'bool', 'beacon_on': 'bool', 'parking_brake': 'ratio', 'engine_running': 'bool',
     'engine_count': 'count', 'fuel_kg': 'kg', 'gross_weight_kg': 'kg', 'oat_c': 'C',
     'wind_from_true_deg': 'deg', 'wind_speed_kt': 'kt', 'utc_seconds': 's',
     'vertical_speed_fpm': 'fpm', 'indicated_airspeed_kt': 'kt', 'pressure_altitude_ft': 'ft',

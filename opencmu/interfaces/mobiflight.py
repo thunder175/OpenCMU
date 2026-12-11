@@ -43,7 +43,8 @@ def waiting_page():
 WAITING = waiting_page()
 
 class DisplayState:
-    def __init__(self, *, captain=False, root=ROOT, journal=True, telemetry=None, **link_options):
+    def __init__(self, *, captain=False, root=ROOT, journal=True, telemetry=None, lifecycle_owner=None,
+                 record_flights=False, **link_options):
         self.native = None
         self._bridge_ready = False
         self._display_ready = False
@@ -55,7 +56,11 @@ class DisplayState:
         self.menu_changed = asyncio.Event()
         self.menu_ack = (0, 0.0)
         self.link = Link(self.changed.set, root=root,
-                         journal_root=root if captain and journal else None, **link_options)
+                         recipient_root=root if captain else None,
+                         journal_root=root if captain and journal else None,
+                         initialize_config=captain, **link_options)
+        if captain and self.link.config_error:
+            LOG.warning('OpenCMU config.json: %s', self.link.config_error)
         atc_service = None
         if captain:
             try:
@@ -66,6 +71,8 @@ class DisplayState:
             self.changed.set, link=self.link, atc_service=atc_service,
             structured_requests=captain, atc_history=self.link.root / 'atc_history.json', telemetry=telemetry,
             telemetry_factory=configure_telemetry if captain else None,
+            record_root=root if captain and record_flights else None,
+            lifecycle_owner=lifecycle_owner,
             hardware_status=lambda: (self.bridge_ready, self.display_ready, self.native is not None),
         )
         self.app = self.session.cdu
@@ -273,11 +280,13 @@ async def main():
     devices = await available_devices()
     if not devices:
         LOG.error("No CDU endpoint found. Check MobiFlight and PFP-4.")
-        return
-    tasks = []
+    owner = DisplayState(captain=True, record_flights=True)
+    tasks = [asyncio.create_task(owner.link.run())]
+    if isinstance(owner.session.telemetry, XPlaneTelemetry):
+        tasks.append(asyncio.create_task(owner.session.telemetry.run()))
     for device in devices:
         captain = device == ff.CduDevice.Captain
-        state = DisplayState(captain=captain)
+        state = owner if captain else DisplayState(lifecycle_owner=owner.session)
         queue = asyncio.Queue()
         tasks.extend([asyncio.create_task(subscribe_native(queue, device, state)),
                       asyncio.create_task(collect_native(queue, device, state)),
@@ -287,15 +296,13 @@ async def main():
             tasks.append(asyncio.create_task(watch_capture_request(state)))
             tasks.append(asyncio.create_task(watch_menu_lease(state)))
             tasks.append(asyncio.create_task(watch_hardware_status(state)))
-            tasks.append(asyncio.create_task(state.link.run()))
-            if isinstance(state.session.telemetry, XPlaneTelemetry):
-                tasks.append(asyncio.create_task(state.session.telemetry.run()))
     try:
         await asyncio.gather(*tasks)
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await owner.session.close()
 
 
 if __name__ == "__main__":

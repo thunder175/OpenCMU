@@ -6,14 +6,17 @@ import tempfile
 import tkinter as tk
 from tkinter import ttk
 
+from .. import __version__
 from .development import AIRLINES, TRANSPORTS
 
 LAB = 'Development Lab'
 LIVE = 'Live Simulation'
 PREVIEW = 'Integrated Preview'
 CONFIG = 'Configuration'
+STANDALONE = 'Standalone Offline'
 MODES = {
     LAB: 'Offline flight, airline and ATC fixtures with desktop scenario controls.',
+    STANDALONE: 'Record local simulator flights without a Hoppie connection.',
     LIVE: 'Use Hoppie and configured flight services after explicit confirmation.',
     PREVIEW: 'Offline synthetic native MENU with shared ACARS, ATC and CONFIG.',
     CONFIG: 'Edit the shared CDU settings offline and return here when finished.',
@@ -63,7 +66,7 @@ class StartupSelector:
         self.settings_root = settings_root
         saved = load_preferences(settings_root)
         self.window = tk.Toplevel(root)
-        self.window.title('Start OpenCMU')
+        self.window.title(f'Start OpenCMU {__version__} Alpha')
         self.window.protocol('WM_DELETE_WINDOW', self.window.destroy)
         self.mode = tk.StringVar(self.window, value=LAB)
         self.transport = tk.StringVar(self.window, value=saved.transport)
