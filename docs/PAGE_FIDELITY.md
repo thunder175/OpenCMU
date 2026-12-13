@@ -73,3 +73,5 @@ existing pages.
 
 The [combined atlas](opencmu-page-atlas.html) filters by profile. See the
 [747 comparison](747_PROFILE_COMPARISON.md) and [proposed Collins requirements](737_COLLINS_REQUIREMENTS.md).
+
+The [747 rendered-page review](747_PROFILE_COMPARISON.md) places clearance and voice at 4R and 5R, with live index 3R and 6R empty. Both FMC COMM pages show the current link at 6R. These changes apply only to the 747 layout.

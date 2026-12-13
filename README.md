@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**Alpha version v0.9.3.** Source is MIT-licensed.
+**Alpha version v0.9.3 (merged baseline).** Source is MIT-licensed. See [PR #31](https://github.com/thunder175/OpenCMU/pull/31) for automated verification and outstanding acceptance items; this is not a declaration of a stable release.
 
 ## Capabilities and status
 
@@ -26,10 +26,12 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | Automatic OOOI and flight log | Offline-verified OUT, OFF, ON and IN, local record recovery and explicit manual corrections. Physical validation pending |
 | Hoppie airline progress | Cumulative updates to an explicitly authorized simulation dispatch recipient. Relay and duplicate handling verified offline. Live dispatch compatibility pending |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
+| Modular avionics presentation | Pegasus default and selectable 747-400 profile in the v0.9.3 baseline. Shared services; offline profile parity verified. Physical acceptance pending |
+| Oceanic position reports and ADS-C | Native position-report and ADS controls are not implemented for live use in v0.9.3. Expanded CPDLC reports and ADS-C feasibility are planned separately; network surveillance does not imply an OpenCMU ADS-C contract |
 
 ## Quick start
 
-For the December 12 group flight, see the [event quick-start guide](docs/EVENT_QUICK_START.md).
+For general setup, use the [installation guide](docs/INSTALL.md). The [December 12, 2026 event quick-start guide](docs/EVENT_QUICK_START.md) is retained as a historical v0.9.1c walkthrough; page paths may differ in later profiles.
 
 For the FlightFactor/PFP-4 cockpit, install the captain runtime and validate the MobiFlight and Lua integration in DEMO. [Physical installation](docs/INSTALL.md#existing-physical-installation-windows-captain-ff767-pfp-4)
 
@@ -52,6 +54,8 @@ Set a flight number, origin and destination under **ACARS → FLT INIT**. Open *
 SoftCDU **Standalone Offline** uses real local simulator telemetry and the private flight record without a Hoppie credential. **Development Lab** uses synthetic data. Airline reporting is separately authorized in **CONFIG → FLT PLANNING → OOOI**. [Flight lifecycle](docs/OOOI.md) · [Refinement assessment](docs/V091_ASSESSMENT.md)
 
 ## CDU pages and airline profiles
+
+Select the avionics presentation from SoftCDU Session → Avionics presentation or CONFIG → AIRCRAFT; the saved selection applies on restart. Pegasus is the compatibility default. The 747-400 profile is a presentation option, not a native aircraft adapter. See [profile architecture](docs/AVIONICS_PROFILE_ARCHITECTURE.md) and [747 comparison](docs/747_PROFILE_COMPARISON.md).
 
 Open CONFIG to choose Generic, Pagani Air Cargo or Custom. Airline changes apply after restart. Generic TELEX works with a manually entered recipient, and the Pagani parser is optional. See the [portable airline profile schema](docs/AIRLINE_PROFILE.md) and [page fidelity matrix](docs/PAGE_FIDELITY.md). Generate a local offline atlas with `python tools/build_page_atlas.py`, or open `docs/opencmu-page-atlas.html` from the deployment ZIP.
 
@@ -92,4 +96,4 @@ GUI tests need a display (on headless Linux, use `xvfb-run -a python -m tests.te
 
 [Hoppie ACARS](https://www.hoppie.nl/acars/system/tech.html), [VATFLOW vUSAlink](https://vatflow.io/vusalink/index.html), [EasyCPDLC Modernized](https://github.com/fresH229a/EasyCPDLC-Modernized). These are interoperability and design references, not bundled dependencies or endorsements. The stock MobiFlight script must be provided by the user's own installation. Proprietary manuals and personal project files are not included.
 
-**For flight simulation only. Not certified avionics; never use in real-world aviation.** Independent live interoperability and physical acceptance are pending.
+**For flight simulation only. Not certified avionics; never use in real-world aviation.** Independent live interoperability and physical acceptance are pending. Planned work is tracked in the [roadmap](ROADMAP.md); unsupported functions are not implied by their presence in a reference layout.

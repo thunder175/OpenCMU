@@ -1,4 +1,4 @@
-# OpenCMU design history through v0.9.1
+# OpenCMU design history through v0.9.3
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
@@ -444,4 +444,18 @@ Pegasus §17, especially figures 17-8 through 17-11, distinguishes ACT CTR from 
 
 The terminal presentation registry controls shared menu rendering and
 navigation. Simulator adapter, CDU hardware, airline configuration and
-communications transport remain independent. [Presentation architecture](docs/AVIONICS_PROFILE_ARCHITECTURE.md)
+communications transport remain independent. Pegasus remains the compatibility
+default; 747-400 is a selectable presentation in the v0.9.3 baseline.
+[Presentation architecture](docs/AVIONICS_PROFILE_ARCHITECTURE.md)
+
+### Planned oceanic services (not implemented)
+
+Keep manual CPDLC reports in the common request/dialogue service. An ADS-C
+contract service, if supported by a verified simulation endpoint, should have
+its own lifecycle and status independent of CPDLC logon. It should reuse the
+existing read-only telemetry snapshot and serialized transport rather than
+adding duplicate subscriptions or a second poller. Presentation profiles
+should render only verified capabilities and actual contract state. Offline
+fixtures must not claim live contracts. Native FMC fields remain optional
+until supported by a verified aircraft adapter. No unsupported automatic
+transmissions should occur. See [roadmap](ROADMAP.md#oceanic-datalink-follow-on).

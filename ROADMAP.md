@@ -1,6 +1,6 @@
 # Roadmap
 
-Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
+Initial baseline: v0.7.4b alpha. Updated for the v0.9.3 baseline and the December 13, 2026 planning discussion. Milestones are priorities, not delivery commitments. Historical entries describe their original scope, not current acceptance status.
 
 | Milestone | Objective |
 |---|---|
@@ -32,23 +32,38 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.9.0 | Read-only native-first aircraft telemetry and shared diagnostics |
 | v0.9.1 | Shared gate-to-gate OOOI, current-leg recovery, CDU review and authorized airline progress. FlightFactor, physical CDU and live dispatch acceptance pending |
 | v0.9.1b | TELEX completion, ACARS menu availability, first-run settings and event packaging |
-| v0.9.2 | Stabilize accepted live workflows, preserve flight and CPDLC history, improve maintenance and CDU presentation |
-| v0.9.3 | Automated airline reporting |
-| v0.9.4 | Expanded hardware integration |
-| v0.9.5 | Comprehensive efficiency and endurance testing after telemetry and automated airline workflows. Reassess communications journal retention and long-duration replay capacity |
-| v0.9.6 | Installer and deployment |
-| v1.0 | Stable public release following licensing, documentation and interoperability review |
+| v0.9.1c | Direct TELEX reply and recent recipient selection |
+| v0.9.2 | Alphanumeric ATS facilities, OOOI continuity, shared request catalog, flight and CPDLC history, settings and Windows integration checks |
+| v0.9.2a | FCOM-informed ATC pages, maintenance presentation, flight history and persistence/performance refinements. PR #30 merged; physical acceptance pending |
+| v0.9.3 | Modular avionics presentation registry: Pegasus default and 747-400 profile, common communications services. PR #31 merged; offline verification recorded, physical and independent live acceptance pending |
+| v0.9.4 (planned) | Expand the shared CPDLC message catalog, with priority on oceanic pilot requests, manual reports and controller-requested reports; verify protocol and field sources before enabling |
+| v0.9.5 (planned) | Collins 737NG ACARS presentation profile, subject to suitable reference documentation |
+| v0.9.6 (planned) | ADS-C feasibility and oceanic interoperability; implement contract reporting only where the simulation protocol and ground endpoint are independently verified |
+| v1.0 | Stable public release following licensing, documentation, installation, performance and interoperability review |
 
-Later hardware work includes MOZA and additional aircraft adapters. A broader hardware abstraction, automated cockpit-project setup and a Windows installer or startup wizard belong to later integration and deployment work. Evaluate automatic updates, additional CPDLC messages and ADS-C separately. Airline integrations and additional PIREP filing remain follow-ons. D-ATIS review remains in the general ACARS inbox pending its own presentation review.
+## Cross-cutting backlog and release gates
 
-FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. Live Simulation request controls are covered by offline fixtures. Independent external and physical verification are pending. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
+The earlier automated airline reporting, expanded hardware integration, endurance testing and installer milestones remain in the backlog; their former version numbers are superseded, not their requirements. OOOI and authorized cumulative airline progress are already implemented in the v0.9.1 baseline, but live dispatch acceptance and further airline/PIREP integrations remain outstanding.
+
+Later hardware work includes MOZA and additional aircraft adapters. Broader hardware abstraction, automated cockpit-project setup, a Windows installer or startup wizard, and automatic updates remain separate follow-ons. Reassess journal retention and long-duration replay capacity during endurance testing. D-ATIS review remains in the general ACARS inbox pending its own presentation review.
+
+FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. The [December 12 flight](docs/TELEMETRY_ACCEPTANCE.md) also established specific FF757 and staffed CPDLC exchanges. Repeat physical and independent peer checks on this baseline. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
 
 Keep the offline regression profiles. Aircraft actions and additional hardware sit outside the current release scope. OpenCMU is for flight simulation only.
 
 
+## Oceanic datalink follow-on
+
+- v0.9.4: prioritize manual and requested position reports, revised estimates, Mach and level requests, weather deviations, route amendments and level reports. Existing supported requests should be regression-tested rather than reimplemented. RCL/oceanic entry tooling requires a separate protocol and regional-procedure review.
+- v0.9.6: distinguish network-provided surveillance from an actual ADS-C contract. A CPDLC logon does not establish ADS-C reporting. Determine whether the relay and ground software support periodic, demand, event and cancellation contracts before committing to live implementation. Keep unsupported functions inert; no unsolicited reports or simulated ACTIVE indication in live mode.
+- Use the shared read-only telemetry and communications engine; keep aircraft-specific presentation separate. Validate fresh position/time and any required navigation fields, omit unavailable data only where the protocol permits, and prevent duplicate or stale reports. Preserve pacing, bounded history, authority isolation and manual recovery.
+- Independently validate staffed CPDLC exchanges, report handling, facility handoffs and termination with cooperating simulation peers. Validate ADS-C with a compatible test endpoint if available. Keep voice available and never represent offline fixtures as live acceptance.
+
+See [Hoppie interface](docs/HOPPIE_ICD.md), [747 comparison](docs/747_PROFILE_COMPARISON.md) and [v0.9.3 assessment](docs/V093_ASSESSMENT.md).
+
 ## Boeing 767 presentation review
 
-The v0.8.9 review used the available Pegasus material for ATC LOG summaries and authority positions. The Boeing 767 FCOM Revision 9 sections 5.40, 5.45, 5.50 and 11.34 remain open for a follow-up when the referenced revision is available. [Presentation evidence and deviations](docs/PAGE_FIDELITY.md)
+The v0.8.9 review used the available Pegasus material for ATC LOG summaries and authority positions. The Boeing 767 FCOM Revision 9 section 5.45 was subsequently reviewed for 0.9.2a. Sections 5.40, 5.50 and 11.34 remain open for a follow-up when the referenced revision is available. [Presentation evidence and deviations](docs/PAGE_FIDELITY.md)
 
 - Review ATC dialogue status terminology, acceptance and rejection prompts, and the FCOM perspective on ATC LOG message summaries.
 - Review distinct ACARS, ATC and FMC COMM interfaces, configuration-specific datalink availability, and dedicated communications terminals.
@@ -70,3 +85,22 @@ Support concurrent current and next data authority sessions for make-before-brea
 - Keep break-before-make available for facilities that require it.
 
 Implementation depends on operational interoperability findings and corroborated protocol support.
+
+## Displaced requirements register
+
+[0.9.4 Alpha plan](docs/V094_DEVELOPMENT_PLAN.md) and [burndown](docs/V094_BURNDOWN.md)
+prioritize shared composition and evidence. Oceanic priorities above remain
+research targets. No new live capability is committed.
+
+| ID | Retained scope | Dependency |
+|---|---|---|
+| D1 | Collins 737NG ACARS | Installation-specific manuals and frame review |
+| D2 | Native Sparky 747 and Zibo 737 adapters | Separate aircraft contracts and simulator tests |
+| D3 | Additional physical CDUs including MOZA | Device bridges and hardware acceptance |
+| D4 | Simultaneous and networked terminals | Shared ownership, isolation and remote access policy |
+| D5 | Native FMC route loading and annunciators | Verified adapter data and crew controls |
+| D6 | Conventional installer, maintenance utility and updates | Backup, repair and rollback tests |
+| D7 | Additional airline dispatch, progress and PIREP integrations | Airline authorization and independent receipt |
+| D8 | ADS-C contracts and interoperability | Verified endpoint, lifecycle and cancellation. Manual CPDLC reports and network surveillance remain independent |
+| D9 | Oceanic entry and departure clearance | Regional workflows and protocol evidence |
+| D10 | Endurance and retention | Long replay, bounded journal and measured performance |

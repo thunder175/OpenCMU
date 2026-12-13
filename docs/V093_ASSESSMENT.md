@@ -1,8 +1,8 @@
 # OpenCMU v0.9.3 Alpha assessment
 
-The accepted baseline is `570a662`. PR #30 merged as `16d3231` with
-an identical tree and all checks successful. v0.9.3 uses its own branch
-and draft PR #31. The baseline is independently recoverable at
+The preceding code baseline is `570a662`. PR #30 merged as `16d3231` with
+an identical tree and all checks successful. v0.9.3 candidate `ed210b8`
+merged in PR #31 as `23d3dfc` with identical contents. The preceding 0.9.2a tree is independently recoverable at
 `checkpoint/v0.9.2a-alpha`.
 
 ## Frame and behavior comparison
@@ -64,4 +64,47 @@ p95 was 0.021 ms and 0.027 ms. Peak tracked heap was 812,475 and
 
 The baseline passed 347 Python tests and 15 Tk scenarios. The
 candidate passed its full Python, Tk, Lua, atlas and packaging checks
-offline. Draft PR #31 records the tested revision, checksum and CI.
+offline. PR #31 records the tested revision, checksum and CI.
+
+## Baseline reconciliation on 2026-12-13
+
+The sections above preserve pre-cleanup evidence. Remote main ended at
+23d3dfc. PR #32 merged into the old feature at d679047 after PR #31.
+Neither remote tip had further commits at fetch. The five documentation
+diffs were applied selectively. Local 7f04276 was separate from both tips.
+Its operator sheet and packaging checks were adapted without moving that
+branch. The [December 12 flight](TELEMETRY_ACCEPTANCE.md) remains evidence
+for 0baaef3 only.
+
+| Local check | Result |
+|---|---|
+| Baseline discovery, ed210b8 (same tree as main) | 353 passed |
+| Targeted profile and protocol tests after LSK fixes | 7 passed, including parity and isolation |
+| Reconciliation regression on Linux, CPython 3.13.5 | 354 passed, 16 mocked SoftCDU scenarios passed under Xvfb, Lua 5.4 router, rollover and heartbeat/MSG checks passed |
+| Atlas comparison against ed210b8 | All 222 Pegasus states identical by system, screen, state and cells. Of 225 747 states only live INDEX and four HOME states changed. Both 24×14 audits clean |
+| Deployment and settings subset after adding planning documents (2ff024d) | 21 passed locally including legacy flight migration. Clean ZIP CRC and SHA-256 verified |
+| Hosted checks | Consult the cleanup PR for Windows and Linux status at the reviewed commit |
+
+Sandboxed Python discovery and profile runs stalled. The successful runs
+used the same virtual environment with local sockets available. Follow
+[reproduction steps](DEVELOPMENT.md). No benchmark rerun for static LSK
+and footer placement. Worker scheduling, network and persistence are unchanged.
+
+### Housekeeping and disposition
+
+The source build is tools/build_release.py. Retain the historical event
+guide, release assessments, fixtures and benchmark programs. Generated
+dist files and caches are ignored. No tracked manuals, ZIPs or temporary
+benchmark results were found. The operator checklist now has one home.
+The archive at 2ff024d had 140 members. Name and content checks found no
+private reference PDFs, personal settings, credentials files, journals,
+developer home paths or test output. JSON was limited to three approved
+examples and the mapping reference. Build only from reviewed clean sources
+because the application Python tree is packaged recursively.
+
+Propose checkpoint/v0.9.3-alpha at the reviewed main merge commit after
+operator authorization. Keep [physical acceptance](V093_ACCEPTANCE.md)
+open. Obtain separate approval of [scope](V094_DEVELOPMENT_PLAN.md) before
+branching feature/v0.9.4-cpdlc-expansion from reconciled main. Developer
+contact, coordinated peer trials, dispatch and publication require separate
+authorization. No new live formats or application version change.

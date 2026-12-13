@@ -50,3 +50,9 @@ current_flight.json
 current_flight.lock
 
 flight_history/
+
+# Private engineering material
+/references/
+/evidence/
+/scratch/
+*.PDF

@@ -471,13 +471,15 @@ class CDU:
         def footer(left='<RETURN',right=''):
             # UTC shown on render only; no invented VHF frequency.
             utc = datetime.now(timezone.utc).strftime('%H:%MZ')
+            # Reserve 6R for FMC COMM status without losing UTC or MSG*.
+            row = 9 if s == 'HOME' and aoc.home_link_status else 11
             if offline_link(self.link):
                 local_native = (self.screen == FLIGHT_LOG and self.flight_log
                                 and self.flight_log.telemetry.snapshot().simulator == 'X-PLANE 12')
-                pair(11, 'ACARS OFFLINE' if local_native else 'OFFLINE FIXTURE', utc, 1)
+                pair(row, 'ACARS OFFLINE' if local_native else 'OFFLINE FIXTURE', utc, 1)
             else:
-                center(11, utc, 1)
-            pair(12,left,right)
+                center(row, utc, 1)
+            pair(row+1,left,right)
         s=self.screen
         aoc = self.presentation.aoc
         menu = aoc.menus.get(self.aoc_menu_page())
@@ -547,8 +549,8 @@ class CDU:
                 pair(2*i, ('' if left_inop else '<')+l[0] if l else '',
                      r[0]+('' if right_inop else '>') if r else '')
             if s == 'HOME' and aoc.home_link_status:
-                label(9, '', 'DATA LINK')
-                pair(10, '', self.link.status[:COLS])
+                label(11, '', 'DATA LINK')
+                pair(12, '', self.link.status[:COLS])
             if s == 'PREFLIGHT' and getattr(self.link, 'loadsheet', None):
                 put(8, '<LOADSHEET')
             if s == 'COMMS' and 'DISPATCH' in self.drafts:

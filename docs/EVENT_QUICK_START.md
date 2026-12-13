@@ -1,5 +1,7 @@
 # OpenCMU 0.9.1c Alpha — December 12 group flight
 
+Historical walkthrough for 0.9.1c. Use [installation](INSTALL.md) for current setup.
+
 London Heathrow (EGLL) is the example departure. **OpenCMU is for simulation only.** Keep voice communications available on VATSIM and follow the controller's instructions.
 
 1. **Launch.** Extract the ZIP. On Windows, run `Start_OpenCMU.bat` with Python 3.11 or later and Tk installed. SoftCDU is the desktop CDU. Existing MobiFlight captain-CDU users can follow the [hardware upgrade instructions](INSTALL.md#existing-physical-installation-windows-captain-ff767-pfp-4).

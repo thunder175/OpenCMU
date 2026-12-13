@@ -2,6 +2,12 @@
 
 OpenCMU uses Hoppie for flight simulation datalink. The relay carries messages independently of the aircraft simulation, through a single serialized worker shared by ACARS, Hoppie weather and CPDLC.
 
+## Capability boundary: ADS-C (planned)
+
+The current implementation supports the documented ACARS and CPDLC workflows; it does not establish ADS-C contracts or generate automatic ADS-C reports. A successful CPDLC logon, controller instruction to monitor CPDLC, or network surveillance coverage is not evidence of an ADS-C contract. Manual CPDLC position reports are a separate message-catalog enhancement.
+
+Before enabling live ADS-C, corroborate the relay message format, compatible ground endpoints, contract lifecycle, report fields, timing, cancellation and authorization with independent simulation evidence. Reuse the single paced worker and fresh telemetry snapshots; do not send unsolicited reports, infer contract acceptance, or display fictitious active contract status. If interoperability cannot be demonstrated, retain offline-only fixtures and document the limitation. See [roadmap](../ROADMAP.md#oceanic-datalink-follow-on).
+
 ## Documented relay behavior
 
 - The Hoppie technical reference describes the `connect.html` interface and the `logon`, `from`, `to`, `type` and `packet` fields. The logon code is private. `ping` checks the link without registering the station online. `poll` retrieves waiting messages. The queue can retain messages for up to 24 hours, depending on traffic volume. [Hoppie technical reference](https://www.hoppie.nl/acars/system/tech.html)
@@ -106,3 +112,27 @@ Hoppie acceptance marks the packet relayed. Rejection, uncertain delivery,
 manual corrections and restarted pending records produce no automatic
 retransmission. The airline recipient and the operator's permission are checked
 separately. [Flight lifecycle and eligibility](OOOI.md#airline-progress-reporting)
+
+## Composition limits for v0.9.4 research
+
+One CPDLC packet carries one MIN, optional MRN, one RA and a text body.
+DM numbers identify catalog elements internally. The current requests
+DM6, DM18 and DM22 send text with Y and a blank MRN. Responses use a new
+MIN, original uplink MIN in MRN and N. Preserve dialogue and authority
+checks even if text matches. The OpenCMU codec accepts up to 16,000
+characters for the entire raw packet and 1–9 decimal digits per ID.
+Relay, encoded byte and peer display limits remain unknown.
+
+The [vatSys source review](CPDLC_INTEROPERABILITY.md) supports an offline
+experiment with DM9 followed by DM65 separated by a space. The parser
+tries whole text then space splits up to five elements. Ambiguity or
+timeout can collapse the text to DM67. Five is a parser bound for this
+revision only. Fixture newlines, slash delimiters and repeated packets
+are not established composition conventions. Test one request MIN with
+Y as a hypothesis. Require evidence that a matching MRN resolves the
+whole reviewed combination and how conflicting attributes are handled.
+Deny mixed obligations, unsupported members and every unapproved pair.
+On partial or unclear response retain the original, show unresolved status
+and require manual reconciliation. Never split, silently drop or resend.
+Retain single-element live gating until an exact peer, order, size,
+attribute and complete response path pass independent tests.

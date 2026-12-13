@@ -23,7 +23,7 @@ supplied PDF.
 
 | Family | 747 reference | OpenCMU implementation and differences |
 | --- | --- | --- |
-| ATC INDEX | Emergency, request, report, log, logon/status and print at 1L–6L. Position report, when-can-we-expect, clearance and voice at 1R–4R. | Live 747 menu follows those positions. Request, log and logon/status use the same keys as Pegasus. Other entries are inert and marked INOP, with abbreviated text where needed at 24 columns. The Pegasus free-text slot is absent from the live 747 index. Offline test tools remain in the fixture index. |
+| ATC INDEX | Emergency, request, report, log, logon/status and print at 1L–6L. Position report, when-can-we-expect, clearance and voice at 1R, 2R, 4R and 5R respectively. 3R and 6R are blank. | Live 747 menu follows those positions. Request, log and logon/status use the same keys as Pegasus. Other entries are inert and marked INOP, with abbreviated text where needed at 24 columns. The Pegasus free-text slot is absent from the live 747 index. Offline test tools remain in the fixture index. |
 | Logon/status | Flight number, active and next center, logon at 1R, datalink status, ATC connection, tail number and ADS controls. | Both presets retain shared pilot confirmation, separately displayed authorities and simulator-specific session, link, service, transfer and recovery states. OpenCMU retains its soft return and logon/logoff handling. Tail editing and ADS controls are absent. |
 | Request menu and dedicated request pages | Altitude, speed, offset and route at 1L–4L, erase at 5L and verify at 1R. The four entry pages form a sequential set and support conditional or composite entries. | Both presets use the established shared request controller and the same 1L–4L selection. The 747 presents voice at its index position as INOP. OpenCMU retains return through the common request menu and single-element entry. Offset, block altitude, timing and location qualifiers, weather/performance modifiers, and full native routes remain unavailable for live simulation. |
 | Request verification and sent review | Multipage VERIFY REQUEST leads to a time-stamped transmitted request. | The 747 uses the documented verification title. Key placement, complete-review gating and transmission confirmation stay shared with Pegasus. Current-log review keeps the simulator sender and message status. |
@@ -42,3 +42,13 @@ The excerpt verifies the organization used for the index and FMC COMM.
 Shared ATC entry, dialogue and review pages retain the simulator controls
 documented above. The profile requires no Sparky adapter and has no native
 FMC data path. Physical CDU acceptance remains pending.
+
+## Reconciliation against rendered pages (2026-12-13)
+
+On 5.33.2 (PDF 5), clearance aligns with LOG and voice with LOGON/STATUS.
+The explanatory numbers skip the empty keys. On both 5.34.1 and 5.34.3
+(PDF 50 and 52), the status value aligns with 6R, below the small label.
+OpenCMU reserves logical rows 11 and 12 (zero based) for that pair and
+moves the simulator clock, fixture marker and pending message cue up to
+rows 9 and 10 on these two pages. The value follows the actual link.
+Status is read-only here. The second page retains its separate 4R shortcut.
