@@ -11,6 +11,20 @@ EXPECT = {
 SCREENS = {'EXPECT', 'REPORT', 'REPORT ENTRY'}
 
 
+def available(atc):
+    svc = atc.service
+    if not svc.request_ready or atc.request_session != svc.session_id:
+        return False
+    if atc.screen == 'EXPECT':
+        return svc.capabilities.expectations
+    return svc.capabilities.requested_reports and svc.report_available
+
+
+def can_verify(atc, c):
+    return bool(atc.element_id and not c.scratch
+                and (atc.request_entry or CATALOG[atc.element_id].field is Field.NONE))
+
+
 def key(atc, c, code):
     svc = atc.service
     if code == 6:
@@ -19,7 +33,7 @@ def key(atc, c, code):
         atc.request_session = svc.session_id
         atc.go('REPORT' if atc.screen == 'REPORT ENTRY' else 'INDEX')
         return
-    if not svc.request_ready or atc.request_session != svc.session_id:
+    if not available(atc):
         atc.clear_request()
         atc.go('INDEX')
         c.notice = 'REQUEST SESSION CHANGED'
@@ -34,7 +48,7 @@ def key(atc, c, code):
                 svc.mark_read(message)
                 atc.go('REPORT ENTRY')
         return
-    if code == 12 and atc.element_id:
+    if code == 12 and can_verify(atc, c):
         atc.verify_request(c)
         return
     if atc.screen == 'REPORT ENTRY':
@@ -68,10 +82,14 @@ def key(atc, c, code):
 
 def render(atc, c, f):
     svc = atc.service
-    ready = svc.request_ready and atc.request_session == svc.session_id
+    if not available(atc):
+        f.heading('ATC ' + atc.screen)
+        f.center(4, 'REQUEST UNAVAILABLE')
+        f.pair(12, '<REPORT' if atc.screen == 'REPORT ENTRY' else '<ATC INDEX')
+        return
     if atc.screen == 'REPORT':
         f.heading('ATC REPORT')
-        atc.snapshot = svc.reports if ready else []
+        atc.snapshot = svc.reports
         for index, message in enumerate(atc.snapshot, 1):
             f.put(index*2-1, f' SIM MSG {message.ident}', size=1)
             f.put(index*2, '<' + message.body.replace('PRESENT ', ''))
@@ -79,14 +97,14 @@ def render(atc, c, f):
             f.center(6, 'NO REPORTS DUE')
         f.pair(12, '<ATC INDEX')
         return
-    verify = ready and atc.element_id and not c.scratch
+    verify = can_verify(atc, c)
     if atc.screen == 'REPORT ENTRY':
         f.heading('ATC REPORT')
         f.put(1, ' PRESENT ALTITUDE' if atc.element_id == 'DM32' else ' PRESENT SPEED', size=1)
         f.put(2, atc.request_entry or '-----')
         f.pair(4, 'SIM MSG', str(atc.report_ref))
         f.center(7, 'MANUAL ENTRY', 1)
-        f.pair(12, '<REPORT', 'VERIFY>' if verify and atc.request_entry else '')
+        f.pair(12, '<REPORT', 'VERIFY>' if verify else '')
         return
     f.heading('WHEN CAN WE EXPECT')
     for code, (identifier, label) in EXPECT.items():

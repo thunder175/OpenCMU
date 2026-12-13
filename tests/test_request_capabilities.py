@@ -112,3 +112,31 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(live.capabilities, RequestCapabilities(live_transmission=True))
         self.assertIsNone(live.prepare_request('DM9', '380'))
         self.assertTrue(link.actions.empty())
+
+    def test_link_loss_disables_entry_and_review(self):
+        for factory in (MockNetworkATC, ProtocolLabATC):
+            service = factory(structured_requests=True)
+            app = self.start(service, next(iter(PROFILES.values())))
+
+            def toggle():
+                if service.capabilities.simulated_remote:
+                    service.toggle_link()
+                else:
+                    service.online = not service.online
+
+            app.key(2)
+            app.key(1)
+            app.cdu.scratch = 'FL310'
+            app.key(1)
+            toggle()
+            self.assertNotIn('VERIFY>', ''.join(self.rows(app)))
+            app.key(11)
+            self.assertIsNone(app.cdu.atc.request_draft)
+            toggle()
+            app.key(11)
+            self.assertIn('SEND>', self.rows(app)[10])
+            toggle()
+            self.assertNotIn('SEND>', self.rows(app)[10])
+            with patch.object(service, 'submit_request') as submit:
+                app.key(11)
+                submit.assert_not_called()

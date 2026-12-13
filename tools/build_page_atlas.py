@@ -37,6 +37,7 @@ from opencmu.services.cpdlc_lab import ProtocolLabATC
 from opencmu.services.hoppie import Link
 from opencmu.services.live_atc import LiveATC
 from opencmu.services.simbrief import normalize_ofp
+from opencmu.services.mock_atc import MockNetworkATC
 from opencmu.services.virtual_atc import VirtualATC
 from opencmu.services.weather.fixtures import FixtureWeather
 from opencmu.services.weather.manager import Outcome
@@ -622,6 +623,26 @@ def build_pages(presentation=PEGASUS):
             pages.append(capture(session, 'ATC', atc.screen, 'manual report ' + entry))
             session.key(6)
         atc.clear_request()
+        atc.go('INDEX')
+        for message in local.unread:
+            local.mark_read(message)
+        pages.append(capture(session, 'ATC', 'INDEX', 'read with two reports due'))
+        mock = MockNetworkATC(structured_requests=True)
+        mock.connect('DEMO', 'PAC42')
+        for name, service in (('mock', mock), ('protocol lab', lab)):
+            atc.service = service
+            atc.go('INDEX')
+            pages.append(capture(session, 'ATC', 'INDEX', name))
+            session.key(2)
+            pages.append(capture(session, 'ATC', 'REQUEST', name))
+            session.key(1)
+            c.scratch = 'FL310'
+            session.key(1)
+            pages.append(capture(session, 'ATC', atc.screen, name))
+            session.key(11)
+            pages.append(capture(session, 'ATC', atc.screen, name + ' local record'))
+            session.key(6)
+        atc.service = local
         atc.log_scope = 'ARCHIVE'
         atc.go('LOG')
         pages.append(capture(session, 'ATC', 'LOG', 'empty archive'))

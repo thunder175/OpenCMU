@@ -186,3 +186,112 @@ class FansPages(unittest.TestCase):
                     self.app.key(1)
                     self.assertEqual(self.atc.request_entry, value + 'NM')
                     self.assertIn('VERIFY>', self.rows()[12])
+
+    def test_only_displayed_entry_and_confirmation_keys_act(self):
+        for profile in PROFILES.values():
+            for key, value in ((1, 'FL350'), (2, '250'), (3, 'R5'), (4, 'ARTIP')):
+                with self.subTest(profile=profile.identifier, key=key):
+                    self.fixture(profile)
+                    self.app.key(2)
+                    self.app.key(key)
+                    screen = self.atc.screen
+                    self.app.key(12)
+                    self.assertEqual(self.atc.screen, screen)
+                    self.app.cdu.scratch = value
+                    self.app.key(1)
+                    rows = self.rows()
+                    self.assertNotIn('VERIFY', rows[10])
+                    self.assertIn('VERIFY>', rows[12])
+                    for blank in (5, 8, 9, 11):
+                        self.app.key(blank)
+                        self.assertEqual(self.atc.screen, screen)
+                        self.assertIsNone(self.atc.request_draft)
+                    self.app.key(12)
+                    self.assertEqual(self.atc.screen, 'VERIFY REQUEST')
+                    self.app.key(11)
+                    self.assertEqual(len(self.service.messages), 1)
+                    self.assertIn('SEND>', self.rows()[10])
+                    self.app.key(12)
+                    self.assertEqual(len(self.service.messages), 1)
+                    self.app.key(6)
+                    self.assertIsNone(self.atc.request_draft)
+                    self.assertEqual(self.atc.screen, 'REQUEST')
+
+    def test_voice_retains_5r_only(self):
+        from opencmu.profiles.boeing import PEGASUS
+        self.fixture(PEGASUS)
+        self.app.key(2)
+        self.app.key(7)
+        self.assertIn('VERIFY>', self.rows()[10])
+        self.app.key(12)
+        self.assertEqual(self.atc.screen, 'VOICE REQUEST')
+        self.app.key(11)
+        self.assertEqual(self.atc.screen, 'VERIFY REQUEST')
+
+    def test_read_report_stays_visible_without_unread_indication(self):
+        for profile in PROFILES.values():
+            self.fixture(profile)
+            self.app.key(3)
+            self.app.key(4)
+            self.assertIn('1 REPORT DUE', self.rows()[7])
+            self.app.key(10)
+            self.rows()
+            self.app.key(2)
+            self.assertEqual(self.atc.screen, 'REPORT')
+            self.app.key(1)
+            self.assertFalse(self.service.unread)
+            self.app.key(12)
+            self.assertEqual(self.atc.screen, 'REPORT ENTRY')
+            self.app.key(6)
+            self.app.key(6)
+            rows = self.rows()
+            self.assertIn('1 REPORT DUE', rows[7])
+            self.assertNotIn('NEW MSG', ''.join(rows))
+            self.app.key(10)
+            self.assertIn('CONFIRM ALTITUDE', self.rows()[2])
+            self.app.key(1)
+            self.app.cdu.scratch = '310'
+            self.app.key(1)
+            self.app.key(11)
+            self.assertEqual(self.atc.screen, 'REPORT ENTRY')
+            self.app.key(12)
+            self.rows()
+            self.app.key(11)
+            self.app.key(6)
+            self.assertEqual(self.atc.screen, 'INDEX')
+            self.assertNotIn('REPORT DUE', self.rows()[7])
+
+    def test_expect_blank_keys_erase_and_cancel(self):
+        for profile in PROFILES.values():
+            self.fixture(profile)
+            self.app.key(8)
+            for key in (2, 3, 7, 11, 12, 28, 29):
+                self.app.key(key)
+                self.assertEqual(self.atc.screen, 'EXPECT')
+                self.assertFalse(self.atc.element_id)
+            self.app.key(8)
+            self.app.key(5)
+            self.assertNotIn('VERIFY>', self.rows()[12])
+            self.app.key(10)
+            self.app.key(11)
+            self.assertEqual(self.atc.screen, 'EXPECT')
+            self.app.key(12)
+            self.app.key(6)
+            self.assertEqual(self.atc.screen, 'EXPECT')
+            self.assertFalse(self.atc.element_id)
+            self.assertEqual(len(self.service.messages), 1)
+
+    def test_changed_session_during_entry_discards_selection(self):
+        for profile in PROFILES.values():
+            self.fixture(profile)
+            for key in (2, 1, 2, 10):
+                self.app.key(key)
+            self.app.cdu.scratch = '350'
+            self.app.key(1)
+            self.service.disconnect()
+            self.service.connect('DEMO', 'OTHER')
+            self.assertNotIn('VERIFY>', self.rows()[12])
+            self.app.key(12)
+            self.assertFalse(self.atc.request_entry)
+            self.assertFalse(self.atc.reason)
+            self.assertIsNone(self.atc.request_draft)

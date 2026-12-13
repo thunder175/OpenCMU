@@ -120,6 +120,16 @@ class ATCPages:
     def fixture_requests(self):
         return self.service.capabilities.expanded_requests and self.service.structured_requests
 
+    def entry_verify_key(self, c):
+        if (not self.request_available or self.request_session != self.service.session_id
+                or c.scratch or not (self.request_kind == 'VOICE' or self.request_entry)):
+            return None
+        return 12 if self.fixture_requests and self.request_kind != 'VOICE' else 11
+
+    def menu_verify_available(self, c):
+        return (self.service.capabilities.live_transmission or self.fixture_requests) and bool(
+            self.request_entry and self.entry_verify_key(c))
+
     def request_menu(self):
         if not self.fixture_requests or not self.request_available:
             return self.layout.requests
@@ -168,6 +178,11 @@ class ATCPages:
         lab=getattr(svc,'protocol_lab',False)
         external=getattr(svc,'network_atc',False)
         live_sim = getattr(svc, 'live_sim', False)
+        if s in ENTRY_SCREENS and self.request_session is not None and self.request_session != svc.session_id:
+            self.clear_request()
+            self.go('REQUEST')
+            c.notice = 'REQUEST SESSION CHANGED'
+            return
         if code in (28,29):
             if (self.fixture_requests and self.request_available and s in ENTRY_SCREENS
                     and self.request_kind in REQUEST_SEQUENCE):
@@ -181,6 +196,7 @@ class ATCPages:
             if s == 'VERIFY REQUEST':
                 count = len(self.request_pages())
                 self.transmission_seen = None
+                self.confirmation_rendered = False
             self.page=max(0,min(count-1,self.page+(1 if code==29 else -1)))
             if s == 'LOG':
                 self.snapshot = []
@@ -256,7 +272,7 @@ class ATCPages:
                     self.request_kind = action
                     self.request_session = svc.session_id
                 self.go(action)
-        elif s in fixture_dialogues.SCREENS and self.fixture_requests:
+        elif s in fixture_dialogues.SCREENS:
             fixture_dialogues.key(self, c, code)
         elif s == 'REQUEST':
             if code == 6:
@@ -264,7 +280,7 @@ class ATCPages:
             elif code == 5 and self.request_entry:
                 self.clear_request()
                 c.scratch = ''
-            elif code == 7 and (live_sim or self.fixture_requests) and self.request_entry:
+            elif code == 7 and self.menu_verify_available(c):
                 self.verify_request(c)
             else:
                 kind = menu_action(self.request_menu(), code, self.request_capabilities())
@@ -280,6 +296,8 @@ class ATCPages:
             if code == 6:
                 c.scratch = ''
                 self.go('REQUEST')
+            elif not self.request_available:
+                return
             elif code == 1 and self.request_kind != 'VOICE':
                 if self.element_id == 'DM70':
                     if not c.scratch:
@@ -292,7 +310,7 @@ class ATCPages:
                 else:
                     self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
                     self.normalize_entry()
-            elif code == 11 or (code == 12 and self.fixture_requests and self.request_kind != 'VOICE'):
+            elif code == self.entry_verify_key(c):
                 self.verify_request(c)
             elif self.fixture_requests and svc.request_ready:
                 self.fixture_option(c, code)
@@ -307,9 +325,6 @@ class ATCPages:
                     self.go('REQUEST')
             elif code == 11 and not c.scratch:
                 pages = len(self.request_pages())
-                if self.element_id and not self.request_seen:
-                    c.notice = 'REVIEW REQUEST'
-                    return
                 if pages > 1 and (self.page != pages - 1 or len(self.request_seen) != pages):
                     c.notice = 'REVIEW ALL PAGES'
                     return
@@ -317,7 +332,11 @@ class ATCPages:
                                  or c.fields['flight'] != svc.flight):
                     c.notice = 'REVIEW REQUEST / FLIGHT ID'
                     return
-                if svc.can_submit_request(self.request_draft) and svc.submit_request(self.request_draft):
+                allowed = svc.can_submit_request(self.request_draft)
+                if allowed and not self.confirmation_rendered:
+                    c.notice = 'REVIEW REQUEST'
+                    return
+                if allowed and svc.submit_request(self.request_draft):
                     self.clear_request()
                     self.log_scope = 'CURRENT'
                     self.go('LOG')
@@ -360,7 +379,7 @@ class ATCPages:
             if code==6: self.go('LOGON')
             elif code==11: svc.reset(); self.go('LOGON'); c.notice='LOCAL LAB RESET'
         elif s=='TEST SCENARIOS':
-            if self.fixture_requests and svc.report_available and code in (4, 5):
+            if svc.capabilities.requested_reports and svc.report_available and code in (4, 5):
                 if svc.inject_report('DM32' if code == 4 else 'DM34'):
                     self.go('INDEX')
                     c.notice = 'REPORT REQUEST RECEIVED'
@@ -662,13 +681,17 @@ class ATCPages:
             f.heading(self.layout.headings.get('INDEX', 'ATC INDEX'))
             items, capabilities = self.index_menu()
             render_menu_items(f, items, capabilities)
+            if 'LOCAL REPORT' in capabilities:
+                count = len(svc.reports)
+                if count:
+                    f.pair(7, '', '1 REPORT DUE' if count == 1 else f'{count} REPORTS DUE', 1)
             if getattr(svc, 'storage_error', False):
                 f.put(11, 'LOG STORAGE ERROR', size=1)
             if svc.unread:
                 f.put(3, 'NEW MSG IN LOG', size=1)
             if validation:
                 f.pair(5, svc.station or '----', f'{len(svc.pending)} PENDING', 1)
-        elif s in fixture_dialogues.SCREENS and self.fixture_requests:
+        elif s in fixture_dialogues.SCREENS:
             fixture_dialogues.render(self, c, f)
         elif s == 'REQUEST':
             f.heading('ATC REQUEST')
@@ -677,7 +700,7 @@ class ATCPages:
                 f.put(7, 'REQUESTS UNAVAILABLE', size=1)
             if self.request_entry:
                 f.pair(10, '<ERASE REQUEST', self.request_entry[:10])
-                if (live_sim or self.fixture_requests) and self.request_available and not c.scratch:
+                if self.menu_verify_available(c):
                     f.pair(2, '', 'VERIFY>')
             f.pair(12, '<ATC INDEX')
         elif s == REQUEST_PAGES['OFFSET'] and self.element_id not in ('DM15', 'DM27'):
@@ -689,7 +712,9 @@ class ATCPages:
             fixture = self.fixture_requests and not voice
             title = 'ATC VOICE CONTACT' if voice else f'ATC {self.request_kind} REQUEST'
             f.heading(title)
-            if voice:
+            if self.request_session != svc.session_id or not self.request_available:
+                f.center(4, 'REQUEST UNAVAILABLE')
+            elif voice:
                 f.pair(2, 'SIM STATION', svc.station)
             elif fixture:
                 self.render_fixture_entry(f)
@@ -699,15 +724,19 @@ class ATCPages:
                     field = {'ALTITUDE': 'FLIGHT LEVEL', 'ROUTE': 'DIRECT TO FIX'}.get(self.request_kind, field)
                 f.put(1, field, size=1)
                 f.put(2, self.request_entry or '[                      ]')
-            ready = (self.request_available and self.request_session == svc.session_id
-                     and (voice or self.request_entry) and not c.scratch)
-            if ready and not fixture:
+            verify_key = self.entry_verify_key(c)
+            if verify_key == 11:
                 f.pair(10, '', 'VERIFY>')
-            f.pair(12, '<ATC REQUEST', 'VERIFY>' if fixture and ready else '')
+            f.pair(12, '<ATC REQUEST', 'VERIFY>' if verify_key == 12 else '')
         elif s == 'VERIFY REQUEST':
+            self.confirmation_rendered = False
             pages = self.request_pages()
             self.page = min(self.page, len(pages)-1)
-            self.request_seen.add(self.page)
+            allowed = svc.can_submit_request(self.request_draft) and self.request_session == svc.session_id
+            if allowed:
+                self.request_seen.add(self.page)
+            else:
+                self.request_seen.clear()
             multi = len(pages) > 1
             title = 'VERIFY REPORT' if self.report_ref else self.layout.headings.get(s, 'VERIFY ATC REQUEST')
             f.heading(title, f'{self.page+1}/{len(pages)}' if multi else '')
@@ -725,8 +754,9 @@ class ATCPages:
                 f.put(10, 'MORE - NEXT PAGE', size=1)
             elif multi and len(self.request_seen) != len(pages):
                 f.put(10, 'REVIEW ALL PAGES', size=1)
-            elif (svc.can_submit_request(self.request_draft) and self.request_session == svc.session_id and not c.scratch
+            elif (allowed and not c.scratch
                     and (not live_sim or c.fields['flight'] == svc.flight)):
+                self.confirmation_rendered = True
                 self.transmission_seen = c.link.transmission_context
                 f.pair(10, '', 'SEND>')
             f.pair(12, '<CANCEL')
@@ -734,7 +764,7 @@ class ATCPages:
             f.heading('ATC TEST SCENARIOS'); f.pair(2,'<RESPONSE TEST'); f.pair(4,'<INFO ONLY'); f.pair(6,'<MULTIPAGE TEST'); f.pair(12,'<ATC INDEX')
             if lab:
                 f.pair(2,'<RESPONSE TEST','ROGER>'); f.pair(4,'<INFO ONLY','AFFIRM>'); f.pair(6,'<MULTIPAGE TEST','UNKNOWN>'); f.pair(8,'<REPLAY','LINK DOWN>' if svc.online else 'LINK UP>'); f.pair(10,f'DUP {svc.duplicates}','LOSE ACK>')
-            elif self.fixture_requests and svc.report_available:
+            elif svc.capabilities.requested_reports and svc.report_available:
                 f.put(8, '<CONFIRM ALTITUDE')
                 f.put(10, '<CONFIRM SPEED')
             elif mock:
