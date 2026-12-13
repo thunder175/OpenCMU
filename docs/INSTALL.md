@@ -1,4 +1,4 @@
-# Installation — v0.9.2a alpha
+# Installation — v0.9.3 alpha
 
 ## Desktop quick start
 
@@ -297,3 +297,18 @@ legs are preserved when a new leg starts, including completed flights with
 missing OOOI events. The reader labels these records INCOMPLETE and displays
 known observations alongside missing events. Existing archives and private
 settings stay in place on upgrade.
+
+## Avionics presentation and rollback
+
+In SoftCDU Configuration, open **Session → Avionics presentation**, or open
+**CONFIG → AIRCRAFT** on the CDU. Choose the next-launch preset and save.
+The running terminal retains its active preset and session until normal
+restart. Existing profile-free settings default to Pegasus, with no
+manual migration. To roll back the presentation, select **757/767
+PEGASUS**, save and restart. Older OpenCMU versions ignore the new
+`cdu` section.
+
+The 747-400 preset can be exercised independently in SoftCDU. Native 747
+FMC integration is outside this candidate. The selected simulator adapter,
+telemetry, aircraft mappings, credentials and airline settings are separate.
+[Avionics architecture](AVIONICS_PROFILE_ARCHITECTURE.md)

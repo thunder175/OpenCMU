@@ -2,7 +2,6 @@
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
-import sys
 
 if __package__:
     from .build_page_atlas import build_pages, html_atlas
@@ -10,7 +9,6 @@ else:
     from build_page_atlas import build_pages, html_atlas
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
 from opencmu.profiles.registry import PROFILES
 
@@ -42,7 +40,9 @@ def main(output_dir=None):
         for name in ('PAGE_FIDELITY.md', 'AIRLINE_PROFILE.md', 'WEATHER_PROVIDERS.md', 'HOPPIE_ICD.md', 'V089_ASSESSMENT.md', 'COMMS_JOURNAL.md',
                      'TELEMETRY_ICD.md', 'TELEMETRY_ACCEPTANCE.md', 'V090_ASSESSMENT.md',
                      'OOOI.md', 'V091_ASSESSMENT.md', 'V091B_ASSESSMENT.md', 'V091C_ASSESSMENT.md',
-                     'EVENT_QUICK_START.md', 'CPDLC_INTEROPERABILITY.md', 'V092_ASSESSMENT.md', 'V092_BURNDOWN.md'):
+                     'EVENT_QUICK_START.md', 'CPDLC_INTEROPERABILITY.md', 'V092_ASSESSMENT.md', 'V092_BURNDOWN.md',
+                     'AVIONICS_PROFILE_ARCHITECTURE.md', '747_PROFILE_COMPARISON.md',
+                     '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md'):
             include(ROOT / 'docs' / name)
         for path in sorted((ROOT / 'docs' / 'profiles').glob('*.json')):
             include(path)

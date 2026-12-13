@@ -53,7 +53,8 @@ class ConfigTests(unittest.TestCase):
                 self.keys(6)
                 self.assertEqual(self.c.screen, 'SYSTEM CONFIG')
         self.keys(3, 1)
-        self.assertIn('AIRCRAFT EDIT UNAVAIL', self.text())
+        self.assertIn('SELECTED PROFILE', self.text())
+        self.assertIn('757/767 PEGASUS', self.text())
         self.assertFalse(self.config.exists())
 
     def test_diagnostics_defaults_off_and_persists_without_exposing_settings(self):
