@@ -38,3 +38,21 @@ All layouts use original OpenCMU text and rendering. Green values and prompts, s
 | AIRCRAFT STATUS, POS / ENVIRONMENT, AIRCRAFT STATE and FLIGHT PARAMETERS | OpenCMU engineering diagnostics | CONFIG → DIAGNOSTICS → TELEMETRY. 2R enters, PREV and NEXT page, 6L returns. Shows read-only values with explicit quality. Aircraft State displays live fuel and gross weight in LB and total fuel flow in LB/H. FLIGHT PARAMETERS shows optional capture state and occupancy alongside raw vertical speed and normal G. These pages use the shared logical display and do not model Pegasus operational functions. |
 
 Generate the atlas with `python tools/build_page_atlas.py`. It includes original synthetic populated, empty, pending, accepted, error and recovery examples. Automated tests assert coverage, frame size, clipping, overlapping text, heading content and important navigation paths. The atlas is also included in the deployment archive under `docs/`.
+
+## Boeing 767 FCOM Revision 9 comparison
+
+Section 5.45, pages 1–40, was reviewed locally for the 0.9.2a refinement.
+The Boeing material describes avionics workflow. The OpenCMU data link
+still depends on simulator interoperability evidence.
+
+| FCOM pages | OpenCMU behavior and deviations |
+| --- | --- |
+| 5.45.1–5.45.5 | ATC INDEX follows the left and right functional groupings. REQUEST, LOG and LOGON/STATUS use 2L, 4L and 5L. The archive occupies 6L in place of printing. OpenCMU separates Hoppie link, remote service and session states. Embedded ADS, tailored tail controls and uplink timing controls remain unavailable. |
+| 5.45.6–5.45.10 | Uplink reading and verified replies preserve original message identity and distinguish relay and session outcomes. The shared renderer uses text statuses and explicit review. Native FMC loading and adjustable uplink aging are unavailable. |
+| 5.45.11–5.45.19 | Common Request page opens dedicated altitude, speed, offset and route pages at 1L–4L. A valid scratchpad value can seed a supported field. The common page exposes erase at 5L and verify at 1R for a prepared live entry. Individual entry pages retain the OpenCMU verify key at 5R. Live requests are limited to one flight level, IAS/Mach or one direct fix. Offset inspection shows INOP. Block/conditional entries, heading, weather/performance qualifiers and full route loading are unavailable. |
+| 5.45.20–5.45.27 | Shared draft review and supported response confirmation are explicit. Multipage review can handle offline draft elements. The simulator live transport accepts one catalog element. Free-form reports and DUE TO rejection composition are unavailable. |
+| 5.45.28–5.45.32 | Expectation, position, report, clearance and voice categories are marked INOP on Live Simulation. Existing offline test operations remain separated. |
+| 5.45.33–5.45.34 | Recent log and read-only archive preserve status, peer and time. Internal MIN/MRN references provide related-message navigation. OpenCMU uses separate log and archive views, with no printer. |
+| 5.45.35–5.45.40 | Emergency controls indicate INOP. No simulator distress transmission or equivalent native-aircraft function is available. |
+
+The generated atlas uses OpenCMU's own frames.

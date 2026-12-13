@@ -1,4 +1,4 @@
-# Installation — v0.9.2 alpha
+# Installation — v0.9.2a alpha
 
 ## Desktop quick start
 
@@ -281,3 +281,19 @@ short native telemetry outage and two legs with a reused callsign. Verify
 ENO6 syntax offline first and attempt a real logon only during authorized
 operation with that facility. Confirm dispatch receipt and time interpretation
 separately. [Detailed operator evidence](TELEMETRY_ACCEPTANCE.md)
+
+### 0.9.2a graphical maintenance and flight history
+
+Open SoftCDU **Configuration**, then **Session → Installation maintenance**.
+Verify the detected folders or select the installed MobiFlight and X-Plane
+directories. Review the associations and installed component status.
+**Repair** requests confirmation before backing up and changing the 757/767
+association rows. **Rollback** asks for a backup and confirmation, and
+refuses mappings changed since the repair. Both operations require Windows
+and check that X-Plane and MobiFlight have stopped.
+
+Select **Session → Flight history** to review archived legs. Closed partial
+legs are preserved when a new leg starts, including completed flights with
+missing OOOI events. The reader labels these records INCOMPLETE and displays
+known observations alongside missing events. Existing archives and private
+settings stay in place on upgrade.

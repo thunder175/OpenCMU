@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2a Alpha
+
+- FCOM-informed ATC index and dedicated request-family pages.
+- Graphical maintenance and read-only retrieval of completed and incomplete flight records.
+- Coalesced CPDLC history persistence and focused runtime profiling.
+
 ## 0.9.2 Alpha
 
 - Alphanumeric ATS facilities, stronger OOOI continuity and completed-flight history.

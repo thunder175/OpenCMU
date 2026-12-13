@@ -37,3 +37,21 @@ request navigation. Boeing 767 FCOM Revision 9 5.45 was unavailable for direct
 comparison. The v0.9.2 index groups operational entries and marks unavailable
 categories INOP. The layout remains an OpenCMU implementation pending full
 757/767 comparison. [Page fidelity](PAGE_FIDELITY.md)
+
+## 0.9.2a heading and reason-modifier review
+
+The locally supplied Boeing 767 FCOM Revision 9, 5.45.13–5.45.19, establishes
+where altitude, speed, offset and route entries belong and where modifiers
+appear. It supplies aircraft-side workflow evidence. FlyByWire's source at
+`975ef0a` names DM70 for heading, DM65 for weather and DM66 for aircraft
+performance. That is independent aircraft-client serialization evidence.
+The reviewed Italy proxy guide establishes familiar request and handover
+formats. It does not establish equivalence for those new forms across
+deployed controllers or the correlation of a combined request and reason.
+The catalog and standalone validated live formats stay unchanged.
+[FlyByWire elements](https://github.com/flybywiresim/aircraft/blob/975ef0a19f3eb54988ebe982bc2ec1b5183c63e3/fbw-common/src/systems/datalink/common/src/messages/CpdlcMessageElements.ts#L1055-L1095) ·
+[Italy proxy wire guide](https://github.com/vatsim-italy/cpdlc-proxy/blob/64cf4c3c2bd2c3432011770e2552410e990c5b4b/docs/developer-guide.md)
+
+The receipt, rejection and correlation behavior of those elements still
+requires controller-side evidence. Unsolicited advisories remain in the
+bounded quarantine.

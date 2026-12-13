@@ -70,3 +70,21 @@ Full automatic dispatch reporting and completed records across subsequent legs
 still need equivalent live acceptance. The cause of earlier missing OOOI events
 is unconfirmed. ENO6 was rejected at entry on v0.9.1c. A successful network logon
 to ENO6 still needs operator verification.
+
+## v0.9.2a physical acceptance
+
+- On Windows, open graphical maintenance in SoftCDU Configuration. Verify
+  both 757/767 rows and package component results. Check that an active
+  simulator or MobiFlight process blocks writing. Close both, exercise a
+  confirmed repair and backup, restart to check native FMC and OpenCMU
+  routing, then close both before testing rollback.
+- On the PFP-4, verify the ATC INDEX and the four request page positions.
+  Check scratchpad transfer, erase, request review, archive navigation and
+  the INOP indications. Verify heading, offset and modifiers offer no send
+  action. Use an authorized supported station for any live exchange.
+- Complete one leg and manually close a second with events missing. Start a
+  third leg and verify both prior records in SoftCDU Flight History. Check
+  observed times, source attribution and fuel against the original logs.
+- Repeat ground interruption and airborne reconnect tests. Verify existing
+  Hoppie pacing, KUSA separation of logon and service, CPDLC isolation and
+  native FMC coexistence. Confirm dispatch receipt independently.
