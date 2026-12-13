@@ -44,6 +44,8 @@ BOUNDS = {
     'wind_from_true_deg': (0, 360),
     'wind_speed_kt': (0, 400),
     'utc_seconds': (0, 86400),
+    'flight_clock': (0, 1e9),
+    'uptime': (0, 1e9),
     'vertical_speed_fpm': (-50000, 50000),
     'indicated_airspeed_kt': (0, 1500),
     'pressure_altitude_ft': (-4000, 150000),
