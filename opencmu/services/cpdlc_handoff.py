@@ -13,6 +13,8 @@ def valid_facility(value):
 
 def handoff_destination(body):
     """Read a bare or Hoppie-tagged facility from the complete command."""
+    if not isinstance(body, str) or not body.isascii():
+        return None
     match = HANDOVER.fullmatch(body.strip().upper())
     target = (match[1] or match[2]) if match else None
     return target if valid_facility(target) else None

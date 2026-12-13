@@ -314,7 +314,9 @@ class Detector(Lifecycle):
     def detected(self, name, utc):
         event = replace(self.candidate.event, confirmed=utc)
         self.candidate = self.air_again = self.confirming_in = None
-        self.arrival_sample = self.arrival_for_review = None
+        self.arrival_sample = None
+        if self.arrival_for_review and self.arrival_for_review[0] == name:
+            self.arrival_for_review = None
         self.capture(name, event, observed=True)
         self.journal('oooi', 'captured', flight=self.record.flight, component=name, outcome='AUTO')
         self._status('IN CAPTURED' if name == 'IN' else 'AUTO ARMED')
@@ -622,7 +624,8 @@ class Detector(Lifecycle):
             self._status('WAITING FOR ON BLOCK')
             return
         if self.candidate is None:
-            self.arrival_for_review = None
+            if self.arrival_for_review and self.arrival_for_review[0] == 'IN':
+                self.arrival_for_review = None
             self.candidate = Candidate(self.last, self.event(snapshot, self.utc))
         beacon = snapshot.value('beacon_on')
         count, engines = snapshot.value('engine_count'), snapshot.value('engine_running')

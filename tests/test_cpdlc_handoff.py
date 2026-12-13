@@ -87,7 +87,7 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
 
         for station in ('ENO6', 'EDGN', 'EDYB', 'LONC', 'KUSA'):
             self.assertTrue(self.atc.valid_station(station))
-        for station in ('DEMO', 'ENO', 'ENO66', 'EN-6', 'ENＯ6'):
+        for station in ('DEMO', 'ENO', 'ENO66', 'EN-6', 'ENＯ6', 'ENı6'):
             self.assertFalse(self.atc.valid_station(station))
             self.assertIsNone(handoff_destination('HANDOVER ' + station))
         for command in ('HANDOVER ENO6', 'HANDOVER @ENO6', 'HANDOVER @ENO6@'):
