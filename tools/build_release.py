@@ -42,7 +42,7 @@ def main(output_dir=None):
                      'OOOI.md', 'V091_ASSESSMENT.md', 'V091B_ASSESSMENT.md', 'V091C_ASSESSMENT.md',
                      'EVENT_QUICK_START.md', 'CPDLC_INTEROPERABILITY.md', 'V092_ASSESSMENT.md', 'V092_BURNDOWN.md',
                      'AVIONICS_PROFILE_ARCHITECTURE.md', '747_PROFILE_COMPARISON.md',
-                     'V094_DEVELOPMENT_PLAN.md', 'V094_BURNDOWN.md', 'V094_PAGES.md',
+                     'V094_ASSESSMENT.md', 'V094_DEVELOPMENT_PLAN.md', 'V094_BURNDOWN.md', 'V094_PAGES.md',
                      'CPDLC_FUNCTIONAL_GAPS.md', 'REFERENCE_MANIFEST.md', 'DEVELOPMENT.md',
                      '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md', 'V093_ACCEPTANCE.md'):
             include(ROOT / 'docs' / name)
@@ -57,7 +57,7 @@ def main(output_dir=None):
         include(ROOT / 'hardware/mobiflight/README.md')
         include(ROOT / 'hardware/mobiflight/captain_mapping_reference.json')
         include(ROOT / 'README.txt', content=(
-            f'OpenCMU {version} Alpha. See docs/INSTALL.md and docs/V093_ACCEPTANCE.md. '
+            f'OpenCMU {version} Alpha. See docs/INSTALL.md and docs/V094_ASSESSMENT.md. '
             'Start_OpenCMU.bat opens the desktop launcher. Preserve your existing hardware project. '
             'See LICENSE for MIT terms. Flight simulation only.\n'))
     out.with_suffix('.zip.sha256').write_text(f'{sha256(out.read_bytes()).hexdigest()}  {out.name}\n',
