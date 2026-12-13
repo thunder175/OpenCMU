@@ -47,7 +47,7 @@ The earlier automated airline reporting, expanded hardware integration, enduranc
 
 Later hardware work includes MOZA and additional aircraft adapters. Broader hardware abstraction, automated cockpit-project setup, a Windows installer or startup wizard, and automatic updates remain separate follow-ons. Reassess journal retention and long-duration replay capacity during endurance testing. D-ATIS review remains in the general ACARS inbox pending its own presentation review.
 
-FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. Hardware-in-the-loop verification and validation, including the live captain CPDLC trial, remain deferred. Live Simulation request controls are covered by offline fixtures. Independent external and physical verification are pending. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
+FF767/PFP-4 MENU stability, selector routing, native FMC and fallback were accepted at `171446d`. The [December 12 flight](docs/TELEMETRY_ACCEPTANCE.md) also established specific FF757 and staffed CPDLC exchanges. Repeat physical and independent peer checks on this baseline. [Acceptance procedures](docs/INSTALL.md#v088a-independent-cpdlc-acceptance)
 
 Keep the offline regression profiles. Aircraft actions and additional hardware sit outside the current release scope. OpenCMU is for flight simulation only.
 

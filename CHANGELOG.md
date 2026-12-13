@@ -2,6 +2,7 @@
 
 ## 0.9.3 Alpha
 
+- Align 747 live ATC INDEX clearance and voice with 4R and 5R. Show actual FMC COMM status at 6R on both pages. See the [operator checks](docs/V093_ACCEPTANCE.md).
 - Immutable terminal presentation profiles with staged CDU and SoftCDU selection.
 - Backward-compatible Pegasus default and a 747-400 presentation with reference-based ATC index and two-page FMC COMM in SoftCDU.
 - Profile-filtered CDU atlas and future Collins ACARS service mapping.

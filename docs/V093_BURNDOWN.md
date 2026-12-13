@@ -10,3 +10,5 @@
 | Protocol and independent runtime | Same live catalog, guards and transports. Mocked parity and terminal isolation coverage. |
 | Verification and candidate package | Automated checks and pre-merge results listed in the assessment and PR. |
 | Physical acceptance | Pending hardware and simulator checks. Native 747/737 FMC, new hardware, live switching and networked multi-CDU deferred. |
+
+[Reconciliation evidence](V093_ASSESSMENT.md#baseline-reconciliation-on-2026-12-13) and [pending operator acceptance](V093_ACCEPTANCE.md) supersede the pre-merge checklist status.
