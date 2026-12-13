@@ -9,6 +9,8 @@ from .atc_interface import Message
 from .atc_log import ATCLog
 from .structured_atc import CATALOG, DraftElement, RequestDraft, RequestReply, normalize_request
 
+REPORTS = {'DM32': 'CONFIRM PRESENT ALTITUDE', 'DM34': 'CONFIRM PRESENT SPEED'}
+
 SCENARIOS = {
     'basic': ('SIMULATOR TEST MESSAGE. CONFIRM RECEIPT OF THIS LOCAL TEST. THIS MESSAGE IS NOT A CLEARANCE.', True),
     'info': ('LOCAL TEST INFORMATION. NO RESPONSE REQUIRED. NO EXTERNAL ATC CONNECTION.', False),
@@ -24,6 +26,8 @@ class VirtualATC(ATCLog):
         self.history_path = Path(history_path) if history_path else None
         self.storage_error = False; self._blocked = False
         self.structured_requests = structured_requests
+        self._reports = {}
+        self._queries = set()
         self._load()
 
     def _load(self):
@@ -100,10 +104,44 @@ class VirtualATC(ATCLog):
                 and not getattr(self, 'uncertain', False) and self.station == 'DEMO'
                 and getattr(self, 'state', 'ACTIVE') == 'ACTIVE')
 
-    def prepare_fixture(self, identifier, entry, reason=None):
+    def close_log(self, *, clear_unread=True):
+        self._reports.clear()
+        self._queries.clear()
+        super().close_log(clear_unread=clear_unread)
+
+    @property
+    def report_available(self):
+        # Mock servers and protocol labs have their own inbound message paths.
+        return (self.request_ready and not getattr(self, 'mock_network', False)
+                and not getattr(self, 'protocol_lab', False))
+
+    @property
+    def reports(self):
+        return [m for m in self.messages if m.session == self.session_id
+                and m.ident in self._reports and m.status == 'OPEN']
+
+    def inject_report(self, identifier):
+        if not self.report_available or identifier not in REPORTS or identifier in self._reports.values():
+            return False
+        message = self.record('RX', REPORTS[identifier], response_required=False)
+        self._reports[message.ident] = identifier
+        return True
+
+    def report_kind(self, message):
+        if self.report_available and any(m is message for m in self.reports):
+            return self._reports[message.ident]
+        return None
+
+    def prepare_fixture(self, identifier, entry, reason=None, report_ref=None):
         self._request_draft = None
         spec = CATALOG.get(identifier)
         if not self.request_ready or spec is None or spec.live:
+            return None
+        if spec.correlation == 'UPLINK':
+            if (not self.report_available or type(report_ref) is not int
+                    or self._reports.get(report_ref) != identifier):
+                return None
+        elif report_ref is not None:
             return None
         value = spec.field.normalize(entry)
         if value is None:
@@ -111,7 +149,7 @@ class VirtualATC(ATCLog):
         elements = (DraftElement(identifier, value),)
         if reason is not None:
             elements += (DraftElement(reason, ''),)
-        draft = RequestDraft(self.session_id, elements)
+        draft = RequestDraft(self.session_id, elements, context=(self.station, self.flight), report_ref=report_ref)
         if draft.body:
             self._request_draft = draft
         return self._request_draft
@@ -127,13 +165,31 @@ class VirtualATC(ATCLog):
         if (not self.request_ready or draft is None or draft is not self._request_draft
                 or draft.session != self.session_id or draft.live or not draft.body):
             return False
+        primary = CATALOG.get(draft.elements[0].kind)
+        if primary and draft.context != (self.station, self.flight):
+            return False
+        if primary and primary.correlation == 'UPLINK':
+            source = next((m for m in self.reports if m.ident == draft.report_ref), None)
+            if source is None or self.report_kind(source) != primary.identifier:
+                return False
+            self._request_draft = None
+            del self._reports[source.ident]
+            source.unread, source.status = False, 'CLOSED'
+            self.record('TX', draft.body, status='SENT', unread=False, response_required=False,
+                        request_ref=source.ident)
+            return True
         if any(m.request_ref == m.ident and m.status == 'PENDING' and m.body == draft.body
                for m in self.messages):
             return False
         self._request_draft = None
+        if primary and primary.family == 'EXPECT':
+            self._queries.add(self.next_id)
         self.record('TX', draft.body, status='PENDING', unread=False, response_required=False,
                     request_ref=self.next_id)
         return True
+
+    def is_query(self, message):
+        return message.session == self.session_id and message.ident in self._queries
 
     def receive_request_reply(self, reply):
         if (not self.request_ready or not isinstance(reply, RequestReply)
@@ -144,8 +200,14 @@ class VirtualATC(ATCLog):
                          and m.session == reply.session and m.direction == 'TX' and m.status == 'PENDING'), None)
         if outgoing is None:
             return False
-        outgoing.status = 'ACCEPTED' if reply.accepted else 'REJECTED'
-        self.record('RX', f'SIM REQUEST {outgoing.status}', status='INFO', response_required=False,
+        if outgoing.ident in self._queries:
+            self._queries.remove(outgoing.ident)
+            outgoing.status = 'CLOSED'
+            body = 'SIM EXPECT IN 10 MIN. INFORMATION ONLY.' if reply.accepted else 'SIM UNABLE TO ESTIMATE'
+        else:
+            outgoing.status = 'ACCEPTED' if reply.accepted else 'REJECTED'
+            body = f'SIM REQUEST {outgoing.status}'
+        self.record('RX', body, status='INFO', response_required=False,
                     request_ref=outgoing.ident)
         return True
 

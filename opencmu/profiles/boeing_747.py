@@ -3,7 +3,7 @@ from dataclasses import replace
 from types import MappingProxyType
 
 from .base import MenuItem, Presentation
-from .boeing import BOEING_REQUESTS, OPENCMU_AOC, PEGASUS, PEGASUS_ATC
+from .boeing import BOEING_REQUESTS, FIXTURE_DIALOGUES, OPENCMU_AOC, PEGASUS, PEGASUS_ATC
 
 FANS_747 = replace(
     PEGASUS_ATC, identifier='boeing-fans-747', label='747 FANS',
@@ -20,6 +20,7 @@ FANS_747 = replace(
         MenuItem(6, '', None, unavailable='PRINT LOG INOP', size=1),
     ),
     fixture_index=(
+        *FIXTURE_DIALOGUES,
         MenuItem(2, 'REQUEST', 'REQUEST', 'REQUEST'),
         MenuItem(4, 'LOG', 'CURRENT'),
         MenuItem(5, 'LOGON/STATUS', 'LOGON'),

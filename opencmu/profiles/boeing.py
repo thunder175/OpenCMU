@@ -22,7 +22,12 @@ LIVE_INDEX = (
     MenuItem(11, '', None, unavailable='VOICE INOP'),
     MenuItem(6, 'ARCHIVE', 'ARCHIVE'),
 )
+FIXTURE_DIALOGUES = (
+    MenuItem(8, 'EXPECT', 'EXPECT', 'FIXTURE REQUEST'),
+    MenuItem(10, 'REPORT', 'REPORT', 'LOCAL REPORT'),
+)
 FIXTURE_INDEX = (
+    *FIXTURE_DIALOGUES,
     MenuItem(1, 'ARCHIVE', 'ARCHIVE'),
     MenuItem(2, 'REQUEST', 'REQUEST', 'REQUEST'),
     MenuItem(4, 'LOG', 'CURRENT'),

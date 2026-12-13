@@ -111,6 +111,15 @@ _ELEMENTS = (
                    'vatSys template'),
     MessageElement('DM65', 'REASON', Field.NONE, 'DUE TO WEATHER', 'vatSys DM9 combination test',
                    response_attribute='N', correlation='PARENT'),
+    MessageElement('DM49', 'EXPECT', Field.SPEED, 'WHEN CAN WE EXPECT {value}', 'vatSys template'),
+    MessageElement('DM51', 'EXPECT', Field.NONE, 'WHEN CAN WE EXPECT BACK ON ROUTE', 'vatSys template'),
+    MessageElement('DM52', 'EXPECT', Field.NONE, 'WHEN CAN WE EXPECT LOWER ALTITUDE', 'vatSys template'),
+    MessageElement('DM53', 'EXPECT', Field.NONE, 'WHEN CAN WE EXPECT HIGHER ALTITUDE', 'vatSys template'),
+    MessageElement('DM54', 'EXPECT', Field.LEVEL, 'WHEN CAN WE EXPECT CRUISE CLIMB TO {value}', 'vatSys template'),
+    MessageElement('DM32', 'REPORT', Field.LEVEL, 'PRESENT ALTITUDE {value}', 'vatSys template',
+                   response_attribute='N', correlation='UPLINK'),
+    MessageElement('DM34', 'REPORT', Field.SPEED, 'PRESENT SPEED {value}', 'vatSys template',
+                   response_attribute='N', correlation='UPLINK'),
 )
 CATALOG = MappingProxyType({item.identifier: item for item in _ELEMENTS})
 REQUEST_ELEMENTS = MappingProxyType({item.family: item for item in CATALOG.values() if item.live})
@@ -144,6 +153,7 @@ class RequestDraft:
     elements: tuple[DraftElement, ...]
     live: bool = False
     context: tuple = ()
+    report_ref: int | None = None
 
     @property
     def body(self):

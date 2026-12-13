@@ -593,6 +593,35 @@ def build_pages(presentation=PEGASUS):
             session.key(12)
             pages.append(capture(session, 'ATC', atc.screen, 'offline ' + label))
             session.key(6)
+        atc.go('INDEX')
+        session.key(8)
+        pages.append(capture(session, 'ATC', 'EXPECT', 'empty'))
+        for key, value, label in ((1, '380', 'cruise climb'), (4, '.80', 'speed'),
+                                  (8, '', 'higher'), (9, '', 'lower'), (10, '', 'back on route')):
+            c.scratch = value
+            session.key(key)
+            pages.append(capture(session, 'ATC', atc.screen, label))
+            session.key(12)
+            pages.append(capture(session, 'ATC', atc.screen, 'expect ' + label))
+            session.key(6)
+        session.key(6)
+        session.key(10)
+        pages.append(capture(session, 'ATC', atc.screen, 'empty'))
+        session.key(6)
+        for key in (4, 5):
+            session.key(3)
+            session.key(key)
+        session.key(10)
+        for index, entry in ((1, '350'), (2, '.80')):
+            pages.append(capture(session, 'ATC', atc.screen, 'pending before ' + entry))
+            session.key(index)
+            pages.append(capture(session, 'ATC', atc.screen, 'manual before ' + entry))
+            c.scratch = entry
+            session.key(1)
+            session.key(12)
+            pages.append(capture(session, 'ATC', atc.screen, 'manual report ' + entry))
+            session.key(6)
+        atc.clear_request()
         atc.log_scope = 'ARCHIVE'
         atc.go('LOG')
         pages.append(capture(session, 'ATC', 'LOG', 'empty archive'))

@@ -72,3 +72,74 @@ class FansPages(unittest.TestCase):
             self.app.key(1)
             self.app.key(29)
             self.assertEqual(self.atc.screen, 'SPEED REQUEST')
+
+    def test_expectation_is_informational(self):
+        from opencmu.services.structured_atc import RequestReply
+        for profile in PROFILES.values():
+            for key, value, suffix in ((1, '380', 'CRUISE CLIMB TO FL380'), (4, '.80', 'M.80'),
+                                       (8, '', 'HIGHER ALTITUDE'), (9, '', 'LOWER ALTITUDE'),
+                                       (10, '', 'BACK ON ROUTE')):
+                self.fixture(profile)
+                self.app.key(8)
+                self.app.cdu.scratch = value
+                self.app.key(key)
+                self.app.key(12)
+                self.assertIn('SEND>', self.rows()[10])
+                self.app.key(11)
+                query = self.service.messages[-1]
+                self.assertEqual(query.body, 'WHEN CAN WE EXPECT ' + suffix)
+                self.assertIn('LOG', self.rows()[0])
+                self.app.key(7)
+                self.assertIn('SIM ESTIMATE', self.rows()[10])
+                self.app.key(5)
+                result = self.service.messages[-1]
+                self.assertEqual((query.status, result.status, result.request_ref), ('CLOSED', 'INFO', query.ident))
+                self.assertFalse(self.service.receive_request_reply(RequestReply(query.session, query.ident, True)))
+                self.assertFalse(self.service.pending)
+
+    def test_independent_report_obligations(self):
+        for profile in PROFILES.values():
+            self.fixture(profile)
+            for key in (3, 4, 3, 5, 10):
+                self.app.key(key)
+            self.assertIn('CONFIRM ALTITUDE', self.rows()[2])
+            self.assertIn('CONFIRM SPEED', self.rows()[4])
+            altitude, speed = self.service.reports
+            self.assertFalse(self.service.inject_report('DM32'))
+            self.assertIsNone(self.service.prepare_fixture('DM32', '310', report_ref=speed.ident))
+            self.app.key(2)
+            self.app.cdu.scratch = '.81'
+            self.app.key(1)
+            self.app.key(12)
+            self.assertIn('VERIFY REPORT', self.rows()[0])
+            self.app.key(6)
+            self.assertEqual(len(self.service.reports), 2)
+            self.rows()
+            self.app.key(1)
+            self.app.cdu.scratch = 'FL310'
+            self.app.key(1)
+            self.app.key(12)
+            self.assertIn('PRESENT ALTITUDE FL310', self.rows()[2])
+            self.app.key(11)
+            report = self.service.messages[-1]
+            self.assertEqual((report.request_ref, report.status), (altitude.ident, 'SENT'))
+            self.assertEqual(self.service.reports, [speed])
+            stale = self.service.prepare_fixture('DM34', '250', report_ref=speed.ident)
+            self.service.disconnect()
+            self.service.connect('DEMO', 'SIM43')
+            self.assertFalse(self.service.submit_request(stale))
+            self.assertFalse(self.service.reports)
+            self.assertFalse(self.service.report_kind(speed))
+
+    def test_restart_does_not_rearm_reports(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            history = Path(folder) / 'fixture.json'
+            svc = VirtualATC(history, structured_requests=True)
+            svc.connect('DEMO', 'TEST')
+            self.assertTrue(svc.inject_report('DM32'))
+            restored = VirtualATC(history, structured_requests=True)
+            self.assertFalse(restored.storage_error)
+            self.assertEqual(restored.archive[-1].status, 'CLOSED')
+            restored.connect('DEMO', 'TEST')
+            self.assertEqual(restored.reports, [])

@@ -5,6 +5,7 @@ from ..display.renderer import Frame
 from ..services.virtual_atc import VirtualATC
 from ..services.atc_interface import ATCService
 from ..services.cpdlc_codec import response_wire_text
+from . import fixture_dialogues
 from .diagnostics import render_recovery
 from ..profiles.base import MenuItem, menu_action, render_menu_items
 from ..profiles.boeing import PEGASUS_ATC
@@ -42,6 +43,7 @@ class ATCPages:
         self.request_kind = ''
         self.element_id = None
         self.reason = None
+        self.report_ref = None
         self.request_entry = ''
         self.request_draft = None
         self.request_session = None
@@ -90,7 +92,7 @@ class ATCPages:
             self.service.cancel_request(self.request_draft)
         self.request_draft = None
         self.request_seen.clear()
-        self.element_id = self.reason = None
+        self.element_id = self.reason = self.report_ref = None
         self.request_entry = ''
         self.request_session = None
 
@@ -249,9 +251,13 @@ class ATCPages:
                     c.notice = ('MOCK MESSAGE QUEUED' if getattr(svc, 'mock_network', False) and not svc.online
                                 else 'LOCAL TEST MSG RECEIVED')
             elif action:
-                if action == 'REQUEST':
+                if action in ('REQUEST', 'EXPECT', 'REPORT'):
                     self.clear_request()
+                    self.request_kind = action
+                    self.request_session = svc.session_id
                 self.go(action)
+        elif s in fixture_dialogues.SCREENS and self.fixture_requests:
+            fixture_dialogues.key(self, c, code)
         elif s == 'REQUEST':
             if code == 6:
                 self.go('INDEX')
@@ -293,7 +299,11 @@ class ATCPages:
             if code == 6:
                 self.clear_request()
                 c.scratch = ''
-                self.go('REQUEST')
+                if self.request_kind in ('REPORT', 'EXPECT'):
+                    self.request_session = svc.session_id
+                    self.go(self.request_kind)
+                else:
+                    self.go('REQUEST')
             elif code == 11 and not c.scratch:
                 pages = len(self.request_pages())
                 if self.element_id and not self.request_seen:
@@ -349,7 +359,13 @@ class ATCPages:
             if code==6: self.go('LOGON')
             elif code==11: svc.reset(); self.go('LOGON'); c.notice='LOCAL LAB RESET'
         elif s=='TEST SCENARIOS':
-            if lab:
+            if self.fixture_requests and svc.report_available and code in (4, 5):
+                if svc.inject_report('DM32' if code == 4 else 'DM34'):
+                    self.go('INDEX')
+                    c.notice = 'REPORT REQUEST RECEIVED'
+                else:
+                    c.notice = 'REPORT ALREADY PENDING'
+            elif lab:
                 if code==6: self.go('INDEX')
                 elif code==4: svc.replay(); c.notice=f'DUP {svc.duplicates} REJ {svc.rejected}'
                 elif code==10: svc.online=not svc.online; c.notice='LAB LINK UP' if svc.online else 'LAB LINK DOWN'
@@ -482,7 +498,8 @@ class ATCPages:
             c.notice = 'CLEAR OR TRANSFER ENTRY'
         else:
             if self.element_id and self.fixture_requests:
-                self.request_draft = self.service.prepare_fixture(self.element_id, self.request_entry, self.reason)
+                self.request_draft = self.service.prepare_fixture(
+                    self.element_id, self.request_entry, self.reason, self.report_ref)
             else:
                 self.request_draft = self.service.prepare_request(self.request_kind, self.request_entry)
             if self.request_draft is None:
@@ -503,6 +520,10 @@ class ATCPages:
         capabilities = []
         if self.request_available:
             capabilities.append('REQUEST')
+        if self.fixture_requests and self.request_available:
+            capabilities.append('FIXTURE REQUEST')
+            if service.report_available:
+                capabilities.append('LOCAL REPORT')
         if service.active and not getattr(service, 'network_atc', False):
             capabilities.append('LOCAL ACTIVE')
         items = self.layout.live_index if getattr(service, 'live_sim', False) else self.layout.fixture_index
@@ -643,6 +664,8 @@ class ATCPages:
                 f.put(3, 'NEW MSG IN LOG', size=1)
             if validation:
                 f.pair(5, svc.station or '----', f'{len(svc.pending)} PENDING', 1)
+        elif s in fixture_dialogues.SCREENS and self.fixture_requests:
+            fixture_dialogues.render(self, c, f)
         elif s == 'REQUEST':
             f.heading('ATC REQUEST')
             render_menu_items(f, self.request_menu(), self.request_capabilities())
@@ -682,10 +705,13 @@ class ATCPages:
             self.page = min(self.page, len(pages)-1)
             self.request_seen.add(self.page)
             multi = len(pages) > 1
-            f.heading(self.layout.headings.get(s, 'VERIFY ATC REQUEST'), f'{self.page+1}/{len(pages)}' if multi else '')
+            title = 'VERIFY REPORT' if self.report_ref else self.layout.headings.get(s, 'VERIFY ATC REQUEST')
+            f.heading(title, f'{self.page+1}/{len(pages)}' if multi else '')
             for row, line in enumerate(pages[self.page], 2):
                 f.put(row, line)
             f.pair(7 if multi or len(pages[self.page]) > 2 else 4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
+            if self.report_ref:
+                f.pair(6, 'SIM MSG', str(self.report_ref))
             if live_sim:
                 f.pair(8 if multi else 6, 'FLIGHT', svc.flight)
             if multi and self.page != len(pages)-1:
@@ -701,6 +727,9 @@ class ATCPages:
             f.heading('ATC TEST SCENARIOS'); f.pair(2,'<RESPONSE TEST'); f.pair(4,'<INFO ONLY'); f.pair(6,'<MULTIPAGE TEST'); f.pair(12,'<ATC INDEX')
             if lab:
                 f.pair(2,'<RESPONSE TEST','ROGER>'); f.pair(4,'<INFO ONLY','AFFIRM>'); f.pair(6,'<MULTIPAGE TEST','UNKNOWN>'); f.pair(8,'<REPLAY','LINK DOWN>' if svc.online else 'LINK UP>'); f.pair(10,f'DUP {svc.duplicates}','LOSE ACK>')
+            elif self.fixture_requests and svc.report_available:
+                f.put(8, '<CONFIRM ALTITUDE')
+                f.put(10, '<CONFIRM SPEED')
             elif mock:
                 f.pair(8,'<REPLAY', 'LINK DOWN>' if svc.online else 'LINK UP>')
                 f.pair(10,'','LOSE ACK>')
@@ -731,7 +760,10 @@ class ATCPages:
             f.pair(1, label, 'STATUS ', 1); f.pair(2,f'{m.ident} {m.flight}',m.status)
             for i,line in enumerate(pages[self.page],3): f.put(i,line,size=1)
             if self.can_simulate_reply():
-                f.pair(10, '<SIM ACCEPT', 'SIM REJECT>')
+                if self.fixture_requests and svc.is_query(m):
+                    f.pair(10, '<SIM ESTIMATE', 'UNABLE>')
+                else:
+                    f.pair(10, '<SIM ACCEPT', 'SIM REJECT>')
             elif self.can_respond() and self.reviewed and self.page==len(pages)-1:
                 keys=self.response_keys()
                 f.pair(8,'<STANDBY' if m.status!='STANDBY' and 4 in keys else '')
