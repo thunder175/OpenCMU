@@ -101,3 +101,21 @@ reasons, expectation queries and reports, with the resulting controller
 display and reply packets? Please include units, separator and size limits,
 RA and MRN rules, unsupported or partial handling, and any isolated test
 endpoint available for coordinated verification.
+
+## v0.9.4 implementation decision (2026-12-13)
+
+The pinned vatSys parser builds anchored patterns. Its speed token for
+integer IAS accepts bare digits, KT or KTS with optional spacing. The
+existing OpenCMU **250K** cannot match that DM18 pattern. Bare 250 could
+also match a level. The offline token probe in tests/test_cpdlc_catalog.py
+checks this distinction. It does not execute the controller or predict
+how fallback text will be displayed. Keep the existing K suffix and
+Mach spelling. Do not silently retry with KT, guess the peer by station,
+or change the default until coordinated tests establish outcomes for
+both forms with each supported peer.
+
+Public reference and parsing evidence remains as listed above. The
+[gap matrix](CPDLC_FUNCTIONAL_GAPS.md) records implementation separately.
+Tests exercise OpenCMU packet formation and synthetic session behavior.
+No external controller execution, new controller-client compatibility,
+coordinated testing or live acceptance is claimed. The inquiry remains unsent.

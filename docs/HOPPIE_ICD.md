@@ -136,3 +136,18 @@ On partial or unclear response retain the original, show unresolved status
 and require manual reconciliation. Never split, silently drop or resend.
 Retain single-element live gating until an exact peer, order, size,
 attribute and complete response path pass independent tests.
+
+## 0.9.4 candidate boundary
+
+Only DM6, DM18 and DM22 have live request family bindings. The existing
+250K IAS spelling stays unchanged despite the [peer-specific mismatch](CPDLC_INTEROPERABILITY.md).
+A prepared live draft retains the flight, peer, connection generation and
+link epoch. Submission checks identity, session and the same context before
+the existing worker guard runs. No peer detection or retry is added.
+
+VirtualATC records the sole catalog pair DM9 followed by DM65 on separate
+review lines in one local record. One simulated result addresses the
+whole record. This neither defines a Hoppie separator nor establishes
+partial reply handling. All other catalog pairs, orphan reasons, duplicate
+members and live multiple elements remain disabled. Local report references
+are synthetic record IDs, never Hoppie MRNs. Nothing is armed on restart.

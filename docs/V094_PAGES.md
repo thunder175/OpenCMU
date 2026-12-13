@@ -1,6 +1,10 @@
 # CDU concepts for review
 
-Original OpenCMU navigation proposals. No new controls active. Both profiles
+Original OpenCMU design targets. For implemented offline paths see the
+[walkthrough](V094_ASSESSMENT.md). Fixture entry uses 6R verification
+on the four sequential forms. 5R remains a compatibility shortcut.
+Local REPORT is at 4R because 3L retains TEST CASES. POSITION and
+rejection-reason pages remain concepts. Live layouts remain unchanged. Both profiles
 retain 24 columns and 14 rows. Zero-based row 0 carries title and page,
 rows 1/2 through 11/12 pair labels with LSK data, row 13 is scratchpad.
 Use short prompts, actual hardware alignment, NEXT/PREV and explicit return.

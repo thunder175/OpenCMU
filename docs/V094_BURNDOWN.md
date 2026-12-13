@@ -1,20 +1,19 @@
 # 0.9.4 Alpha burndown
 
-2026-12-13 planning snapshot. 31 requirements mapped, zero accepted for
-new implementation. Existing behavior remains the regression baseline.
-Track evidence per [ID](CPDLC_FUNCTIONAL_GAPS.md) and build before closing.
+2026-12-13 candidate. [All 31 requirements](CPDLC_FUNCTIONAL_GAPS.md)
+remain traceable. The status column records delivered scope. No new live
+element has passed peer or operator acceptance.
 
-| Order | IDs | State | Exit evidence |
-|---|---|---|---|
-| 0 | All | Waiting for operator | Cleanup merged, checkpoint authorized, feature scope and peer test plan approved |
-| 1 | G01–03 | Proposed | Golden single packets, both atlases, normalized drafts, negative combination and stale review tests |
-| 2a | G05, G04 | Proposed offline first | Independent climb/descent and heading parsing, response traces and unit bounds |
-| 2b | G08–10, G06–07, G11–15 | Peer evidence blocked | Confirmed per-peer grammar, limits, reason policy, unsupported outcomes and IAS compatibility |
-| 3 | G16–19 | Blocked on reply evidence | Informational responses correlated without clearance side effects |
-| 4 | G20–25 | Blocked on state design | Report lifecycle, cancellation, restart isolation, verified refusal and text combinations |
-| 5 | G26–27 | Blocked on field provenance | Reviewed snapshot, missing-field gates, separate AOC/ATC permissions and peer schemas |
-| Later | G28–31 | Deferred | Separate adapter or service scope and authorization |
+| IDs | Implementation and offline evidence | Remaining gate |
+|---|---|---|
+| Baseline | PR #33 merged at 0f46247 and checkpoint preserved | Physical and live acceptance separate |
+| G01–03 | Shared typed catalog, peer-bound drafts, packet goldens, navigation, multipage regression and deny-by-default catalog pairs | Exact peer grammar, lengths and response policy for any combination |
+| G04–05, G07–10 | Offline heading, climb/descent, cruise climb, offset, bounded weather deviation and DM9 with DM65 | Verify degree convention, rejection behavior, DM26 route fields and DM66 combinations |
+| G06, G11–15 | Existing local voice/text retained. Block, conditional and range forms held | Verify unit pairs, condition encoding and peer support. Keep legacy IAS wire |
+| G16–19 | Offline higher/lower, cruise climb, speed and route queries. Simulated estimate/refusal | Speed range and independently classified real peer answers |
+| G20–25 | Local present altitude/speed queue. Tested wrong reference, cancel, stale session and restart | Preferred or assigned values, event reports, fix reports and rejection extensions require distinct schemas and state |
+| G26–27 | [Position data assessment](V094_DEVELOPMENT_PLAN.md) | Field provenance, route availability and endpoint contract |
+| G28–31 | Held outside implementation | Separate native integration and regional studies. G29 moves to 0.9.5 feasibility |
 
-For every proposed shipment record CI, physical acceptance and independent
-interoperability separately. Re-run compressed flights if worker, persistence
-or telemetry cost changes. Preserve [baseline metrics](V093_ASSESSMENT.md).
+See the [candidate assessment](V094_ASSESSMENT.md) for checks and owner
+acceptance. Optional Collins work remains separate from v1.0.
