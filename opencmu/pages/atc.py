@@ -269,10 +269,11 @@ class ATCPages:
             else:
                 kind = menu_action(self.request_menu(), code, self.request_capabilities())
                 if kind == 'OFFSET' and not (self.fixture_requests and self.request_available):
+                    # A link can drop while the request menu is open.
                     self.go(REQUEST_PAGES[kind])
                 elif kind:
                     self.select_request(c, kind)
-        elif s == REQUEST_PAGES['OFFSET'] and not self.fixture_requests:
+        elif s == REQUEST_PAGES['OFFSET'] and self.element_id not in ('DM15', 'DM27'):
             if code == 6:
                 self.go('REQUEST')
         elif s in ENTRY_SCREENS:
@@ -291,7 +292,7 @@ class ATCPages:
                 else:
                     self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
                     self.normalize_entry()
-            elif code == 11 or (code == 12 and self.fixture_requests):
+            elif code == 11 or (code == 12 and self.fixture_requests and self.request_kind != 'VOICE'):
                 self.verify_request(c)
             elif self.fixture_requests and svc.request_ready:
                 self.fixture_option(c, code)
@@ -322,7 +323,7 @@ class ATCPages:
                     self.go('LOG')
                 else:
                     self.clear_request()
-                    self.go('REQUEST')
+                    self.go('INDEX' if self.request_kind in ('REPORT', 'EXPECT') else 'REQUEST')
                     c.notice = 'REQUEST NOT SENT'
         elif s == 'VERIFY LOGON' and external:
             if code in (6, 11):
@@ -676,7 +677,7 @@ class ATCPages:
                 if (live_sim or self.fixture_requests) and self.request_available and not c.scratch:
                     f.pair(2, '', 'VERIFY>')
             f.pair(12, '<ATC INDEX')
-        elif s == REQUEST_PAGES['OFFSET'] and not self.fixture_requests:
+        elif s == REQUEST_PAGES['OFFSET'] and self.element_id not in ('DM15', 'DM27'):
             f.heading('ATC OFFSET REQUEST')
             f.center(4, 'OFFSET INOP')
             f.pair(12, '<ATC REQUEST')

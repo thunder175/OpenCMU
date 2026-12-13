@@ -60,6 +60,16 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         await self.poll((station, f'/data2/11/{self.atc.logon_id}/NE/LOGON ACCEPTED'))
         self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
 
+    async def test_fixture_catalog_cannot_reach_live_transport(self):
+        from opencmu.services.structured_atc import CATALOG
+        await self.logon()
+        for element in CATALOG.values():
+            if not element.live:
+                for value in ('', '300', 'L20'):
+                    self.assertIsNone(self.atc.prepare_request(element.identifier, value))
+        self.assertEqual(len(self.packets), 1)
+        self.assertTrue(self.link.actions.empty())
+
     async def test_prepared_request_is_bound_to_reviewed_peer(self):
         await self.logon()
         draft = self.atc.prepare_request('SPEED', '250')

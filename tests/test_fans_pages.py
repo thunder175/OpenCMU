@@ -143,3 +143,25 @@ class FansPages(unittest.TestCase):
             self.assertEqual(restored.archive[-1].status, 'CLOSED')
             restored.connect('DEMO', 'TEST')
             self.assertEqual(restored.reports, [])
+
+    def test_link_loss_on_request_menu_keeps_offset_inert(self):
+        self.fixture(next(iter(PROFILES.values())))
+        self.app.key(2)
+        self.service.disconnect()
+        self.app.key(3)
+        self.assertIn('OFFSET INOP', self.rows()[4])
+        self.app.key(12)
+        self.assertIsNone(self.atc.request_draft)
+
+    def test_failed_or_changed_session_cannot_reuse_query(self):
+        self.fixture(next(iter(PROFILES.values())))
+        self.app.key(8)
+        self.app.key(8)
+        self.app.key(12)
+        self.rows()
+        self.service.disconnect()
+        self.service.connect('DEMO', 'SIM43')
+        self.assertNotIn('SEND>', self.rows()[10])
+        self.app.key(11)
+        self.assertEqual(self.atc.screen, 'INDEX')
+        self.assertEqual(len(self.service.messages), 1)
