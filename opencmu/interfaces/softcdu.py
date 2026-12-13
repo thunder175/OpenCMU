@@ -7,11 +7,12 @@ import subprocess
 import sys
 import tempfile
 import tkinter as tk
-from tkinter import font, simpledialog, messagebox
+from tkinter import filedialog, font, simpledialog, messagebox
 import webbrowser
 from pathlib import Path
 from ..core.keys import CHARS
-from ..core.configuration import ROOT, initialize_settings, resolve_credential
+from ..core.configuration import (ROOT, initialize_settings, resolve_credential, save_hoppie_code,
+                                  save_settings_section, settings_snapshot)
 from ..core.session import Session
 from ..services.hoppie import Link
 from .. import __version__
@@ -185,6 +186,10 @@ class Emulator:
         if self.restart:
             session.add_command(label='Back to startup selector', command=lambda: self.restart('selector'))
         session.add_command(label='Open configuration folder', command=self.open_settings)
+        if not self.lab and not self.live:
+            session.add_command(label='Set private Hoppie code', command=self.configure_hoppie)
+            session.add_command(label='Configure simulator telemetry', command=self.configure_telemetry)
+        session.add_command(label='Export sanitized diagnostic summary', command=self.export_diagnostics)
         session.add_command(label='Close', command=self.close)
         menu.add_cascade(label='Session', menu=session)
         if self.lab:
@@ -219,6 +224,56 @@ class Emulator:
             docs.add_command(label='Offline page atlas unavailable', state='disabled')
         menu.add_cascade(label='Documentation', menu=docs)
         self.root.configure(menu=menu)
+
+    def configure_hoppie(self):
+        value = simpledialog.askstring('Private Hoppie code', 'Enter the code to save for future launches.',
+                                       show='*', parent=self.root)
+        if value is not None:
+            try:
+                save_hoppie_code(self.settings_root, value)
+            except (OSError, ValueError):
+                messagebox.showerror('Hoppie settings', 'The private credential could not be saved.',
+                                     parent=self.root)
+
+    def configure_telemetry(self):
+        try:
+            raw, settings = settings_snapshot(self.settings_root)
+            previous = settings.get('telemetry', {})
+            if not isinstance(previous, dict):
+                raise ValueError('Check telemetry settings')
+            enabled = messagebox.askyesnocancel('Simulator telemetry', 'Enable read-only X-Plane telemetry?',
+                                                parent=self.root)
+            if enabled is None:
+                return
+            landing = False
+            if enabled:
+                landing = messagebox.askyesnocancel('Landing observations',
+                                                    'Enable optional landing observations?', parent=self.root)
+                if landing is None:
+                    return
+            save_settings_section(self.settings_root, raw, 'telemetry', {'enabled': enabled,
+                                                                         'landing_capture': landing})
+            messagebox.showinfo('Simulator telemetry', 'Saved. Restart OpenCMU to apply.',
+                                parent=self.root)
+        except (OSError, ValueError):
+            messagebox.showerror('Simulator telemetry', 'Telemetry settings could not be saved.',
+                                 parent=self.root)
+
+    def diagnostic_summary(self):
+        snapshot = self.session.telemetry.snapshot()
+        store = self.session.flight_store
+        return {'version': __version__, 'live_mode': self.live, 'connected': bool(self.link.active),
+                'telemetry_state': snapshot.state.value, 'supported_fields': snapshot.supported_count,
+                'unavailable_fields': snapshot.unavailable_count, 'record_storage': store.status if store else 'OFF'}
+
+    def export_diagnostics(self):
+        target = filedialog.asksaveasfilename(parent=self.root, defaultextension='.json',
+                                             initialfile='opencmu-diagnostics.json')
+        if target:
+            try:
+                Path(target).write_text(json.dumps(self.diagnostic_summary(), indent=2) + '\n', encoding='utf-8')
+            except OSError:
+                messagebox.showerror('Diagnostic summary', 'The summary could not be saved.', parent=self.root)
 
     def open_settings(self):
         try:
