@@ -15,19 +15,26 @@ changes are the profile selector and version text. Baseline and final
 frames were compared by system, page and state, including every cell's
 text, size and color.
 
-The final combined atlas contains 444 frames. Both profiles render 217
-identical paired states. Five differ across the system menu, configuration
-selector, FMC COMM entry and two index states. Equivalent request entries,
-review, logon, handoff, uplink and response pages use common stateful
-controllers. An offline transport test compares actual encoded requests
-and exercises wrong-facility rejection, MIN/MRN correlation and duplicate
-handling for both profiles. Existing tests continue exercising handoff,
-late packets and historical messages.
+The updated combined atlas contains 447 audited frames at 24 columns by
+14 rows. It contains 222 Pegasus and 225 747 frames. Of 222 states paired
+by system, page and state, 209 have identical display cells. The remaining
+paired states reflect the separate system menu, profile configuration,
+FMC COMM, ATC index, archive access and verification title. Three 747-only
+frames exercise the second FMC COMM page and both standby views. The Pegasus
+atlas is byte-identical to the atlas from the preceding draft candidate.
 
-The 747 and 737 operator manuals and BlueBird guide were unavailable.
-The 747 selection is an independently usable provisional SoftCDU
-presentation. Exact 747 comparison, Collins review and physical acceptance
-remain outstanding.
+Equivalent requests and dialogue pages use common controllers. An offline
+transport test compares encoded requests and exercises wrong-facility
+rejection, MIN/MRN correlation and duplicate handling for both profiles.
+Existing tests continue exercising handoff, late packets and historical
+messages. The new checks also exercise both FMC COMM pages, return to the
+correct page, inactive controls and current/archive log navigation.
+
+The operator-supplied 747 datalink excerpt supports the revised organization
+of the live ATC index and two FMC COMM pages. The [747 comparison](747_PROFILE_COMPARISON.md)
+records exact printed and PDF page references, shared simulator behavior and
+remaining deviations. The Delta 737NG manual and BlueBird guide were
+unavailable. Collins review and physical acceptance remain outstanding.
 
 ## Offline performance and verification
 

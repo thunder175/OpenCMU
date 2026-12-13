@@ -24,6 +24,7 @@ class ATCLayout:
     fixture_index: tuple[MenuItem, ...]
     headings: Mapping[str, str]
     requests: tuple[MenuItem, ...]
+    archive_in_log: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +34,8 @@ class AOCLayout:
     menus: Mapping[str, Mapping[int, tuple[str, str]]]
     headings: Mapping[str, str]
     unavailable: frozenset[str]
+    home_pages: tuple[str, ...] = ('HOME',)
+    home_link_status: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,47 +1,64 @@
-"""Provisional 747-oriented host for the shared simulator pages."""
+"""747-400 presentation using shared simulator communications services."""
 from dataclasses import replace
 from types import MappingProxyType
 
 from .base import MenuItem, Presentation
 from .boeing import OPENCMU_AOC, PEGASUS, PEGASUS_ATC
 
-# Until the operator's 747 reference is available, share the established
-# request and dialogue pages and expose a limited, explicitly simulator menu.
 FANS_747 = replace(
-    PEGASUS_ATC, identifier='boeing-fans-747', label='SHARED FANS',
+    PEGASUS_ATC, identifier='boeing-fans-747', label='747 FANS',
     live_index=(
+        MenuItem(1, '', None, unavailable='EMERG INOP', size=1),
+        MenuItem(7, '', None, unavailable='POS RPT INOP', size=1),
         MenuItem(2, 'REQUEST', 'REQUEST', 'REQUEST', 'REQUEST INOP', 1),
+        MenuItem(8, '', None, unavailable='EXPECT INOP', size=1),
+        MenuItem(3, '', None, unavailable='REPORT INOP', size=1),
+        MenuItem(9, '', None, unavailable='CLRNC INOP', size=1),
         MenuItem(4, 'LOG', 'CURRENT'),
+        MenuItem(10, '', None, unavailable='VOICE INOP', size=1),
         MenuItem(5, 'LOGON/STATUS', 'LOGON'),
-        MenuItem(12, 'ARCHIVE', 'ARCHIVE'),
+        MenuItem(6, '', None, unavailable='PRINT LOG INOP', size=1),
     ),
     fixture_index=(
         MenuItem(2, 'REQUEST', 'REQUEST', 'REQUEST'),
         MenuItem(4, 'LOG', 'CURRENT'),
         MenuItem(5, 'LOGON/STATUS', 'LOGON'),
-        MenuItem(12, 'ARCHIVE', 'ARCHIVE'),
         MenuItem(3, 'TEST CASES', 'TEST SCENARIOS', 'LOCAL ACTIVE'),
         MenuItem(9, 'FREE TEXT', 'FREE TEXT', 'LOCAL ACTIVE'),
     ),
+    headings=MappingProxyType({'VERIFY REQUEST': 'VERIFY REQUEST'}),
+    requests=PEGASUS_ATC.requests[:4],
+    archive_in_log=True,
 )
+
+# Native functions retain the documented grouping. Company AOC leads to the
+# independent OpenCMU services and does not substitute for native FMC data.
 FMC_747 = replace(
     OPENCMU_AOC, identifier='boeing-747-fmc', label='FMC COMM/AOC',
     headings=MappingProxyType({**OPENCMU_AOC.headings, 'HOME': 'FMC COMM'}),
-    menus=MappingProxyType({**OPENCMU_AOC.menus, 'HOME': MappingProxyType({
-        1: ('FLIGHT INIT', 'INIT'),
-        2: ('FMC ROUTE', 'FMC ROUTE'),
-        3: ('FMC WINDS', 'FMC WINDS'),
-        4: ('FMC FORECAST', 'FMC FORECAST'),
-        5: ('POSITION RPT', 'FMC POSITION'),
-        7: ('COMPANY AOC', 'OPS'),
-        8: ('WEATHER', 'WEATHER'),
-        9: ('TELEX', 'TELEX'),
-        11: ('LINK STATUS', 'STATUS'),
-    })}),
-    unavailable=OPENCMU_AOC.unavailable | {'FMC ROUTE', 'FMC WINDS', 'FMC FORECAST', 'FMC POSITION'},
+    menus=MappingProxyType({**OPENCMU_AOC.menus,
+        'HOME': MappingProxyType({
+            1: ('RTE 1', 'FMC ROUTE'),
+            2: ('DES FORECAST', 'FMC FORECAST'),
+            7: ('POS REPORT', 'FMC POSITION'),
+            10: ('COMPANY AOC', 'OPS'),
+        }),
+        'FMC COMM REQUESTS': MappingProxyType({
+            1: ('RTE REQUEST', 'FMC ROUTE REQUEST'),
+            2: ('WIND REQUEST', 'FMC WIND REQUEST'),
+            7: ('CO ROUTE', 'FMC CO ROUTE'),
+            10: ('LINK STATUS', 'STATUS'),
+        }),
+    }),
+    unavailable=OPENCMU_AOC.unavailable | {
+        'FMC ROUTE', 'FMC FORECAST', 'FMC POSITION',
+        'FMC ROUTE REQUEST', 'FMC WIND REQUEST', 'FMC CO ROUTE',
+    },
+    home_pages=('HOME', 'FMC COMM REQUESTS'),
+    home_link_status=True,
 )
 BOEING_747 = Presentation(
     'boeing-747-400', '747-400 FANS', FANS_747, FMC_747,
     (MenuItem(2, 'FMC COMM', 2), *PEGASUS.system_menu[1:]),
-    'Shared simulator pages with a provisional FMC COMM entry.',
+    '747 ATC index and FMC COMM organization with shared simulator services.',
 )

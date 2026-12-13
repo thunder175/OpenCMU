@@ -698,8 +698,14 @@ def exercise_avionics_profile_configuration():
             assert app.session.presentation is BOEING_747 and not app.live
             app.session.menu()
             app.key(2)
-            assert 'FMC COMM' in text_rows(json.loads(app.session.render())['Data'])[0]
+            rows = lambda: text_rows(json.loads(app.session.render())['Data'])
+            assert 'FMC COMM' in rows()[0] and '1/2' in rows()[0]
+            app.key(29)
+            assert '2/2' in rows()[0] and 'WIND REQUEST' in rows()[4]
+            app.key(28)
+            app.key(10)
             app.key(9)
+            app.key(4)
             assert app.cdu.screen == 'TELEX'
         finally:
             app.close()

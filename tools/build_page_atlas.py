@@ -228,9 +228,14 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
     specific = (system == 'ATC' and screen == 'INDEX' or system == 'ACARS' and screen == 'HOME'
                 or system == 'CONFIG' and screen == 'SYSTEM MENU')
     if system == 'ACARS':
-        menu = presentation.aoc.menus.get(screen, {})
+        menu = presentation.aoc.menus.get(session.cdu.aoc_menu_page(), {})
         controls += tuple(f'{label} → {target}' for label, target in menu.values()
                           if target not in presentation.aoc.unavailable)
+        if screen == 'HOME' and len(presentation.aoc.home_pages) > 1:
+            if session.cdu.page > 0:
+                controls += ('PREV PAGE → FMC COMM',)
+            if session.cdu.page < len(presentation.aoc.home_pages)-1:
+                controls += ('NEXT PAGE → FMC COMM REQUESTS',)
     if system == 'ATC' and screen == 'INDEX':
         items, capabilities = session.cdu.atc.index_menu()
         controls += tuple(f'{item.label} → {item.action}' for item in items if item.enabled(capabilities))
@@ -241,8 +246,22 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
     if system == 'CONFIG' and screen == 'SYSTEM MENU':
         destinations = {1: 'ATC', 2: 'Company communications', 'SYSTEM CONFIG': 'CONFIG index'}
         controls += tuple(f'{item.label} → {destinations[item.action]}' for item in presentation.system_menu)
-    if specific and presentation is not PEGASUS:
-        figure, notes = '', 'OpenCMU provisional simulator presentation.'
+    if presentation is not PEGASUS:
+        if system == 'ATC' and screen == 'INDEX':
+            reference, figure, notes = '747 FCOM', '5.33.2–3', 'Live index follows documented function positions. Offline fixtures show local tools.'
+        elif system == 'ATC' and screen == 'LOG':
+            specific = True
+            controls += ('6R → ATC ARCHIVE' if session.cdu.atc.log_scope == 'CURRENT' else '6R → ATC LOG',)
+            reference, figure, notes = '747 FCOM', '5.33.28–30', 'Shared log with an OpenCMU archive toggle.'
+        elif system == 'ATC' and screen == 'VERIFY REQUEST':
+            specific = True
+            reference, figure, notes = '747 FCOM', '5.33.20–21', 'Shared simulator verification under the 747 title.'
+        elif system == 'ACARS' and screen == 'HOME':
+            reference = '747 FCOM'
+            figure = '5.34.1–2' if session.cdu.page == 0 else '5.34.3–4'
+            notes = '747 company datalink grouping with separate OpenCMU company-service and link-status entries.'
+        elif specific:
+            figure, notes = '', 'OpenCMU presentation entry point.'
     return Page(system, name, state, cells, figure, reference, notes, controls,
                 tuple(item for group in flaws.values() for item in group),
                 presentation.identifier, 'Profile-specific' if specific else 'Shared')
@@ -389,7 +408,7 @@ def build_pages(presentation=PEGASUS):
             pages.append(visit)
             page_match = re.search(r'1/(\d+)\s*$', text_rows(visit.cells)[0])
             if page_match and int(page_match[1]) > 1:
-                if name == 'DETAIL':
+                if name in ('DETAIL', 'HOME'):
                     for _ in range(int(page_match[1])-1):
                         session.key(29)
                 else:
@@ -397,6 +416,14 @@ def build_pages(presentation=PEGASUS):
                 pages.append(capture(session, 'ACARS', name, 'last page'))
             if name == 'DETAIL':
                 c.back()
+        if len(presentation.aoc.home_pages) > 1:
+            c.screen, c.page = 'HOME', 0
+            saved_state = link.active, link.status
+            link.active, link.status = '', 'STANDBY'
+            pages.append(capture(session, 'ACARS', 'HOME', 'standby / landing page'))
+            session.key(29)
+            pages.append(capture(session, 'ACARS', 'HOME', 'standby / requests page'))
+            link.active, link.status = saved_state
         c.screen, c.stack = 'INBOX', []
         c.open_message(link.history[-2])
         session.key(12)

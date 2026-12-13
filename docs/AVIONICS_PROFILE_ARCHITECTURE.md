@@ -8,9 +8,10 @@ menu routing and rendering share the same immutable lookup. Stateful request
 entry, field transfer, choices, verification and error handling remain shared
 controllers.
 
-The default Pegasus preset exports the existing menus. The provisional
-747-400 preset reuses Boeing FANS entry and dialogue pages and provides a
-limited FMC COMM entry to the generic OpenCMU services. See the reference
+The default Pegasus preset exports the existing menus. The 747-400
+preset reuses Boeing FANS entry and dialogue pages with its own ATC index,
+archive placement and two-page FMC COMM menu. It retains access to the
+shared OpenCMU company services. See the reference
 limits and differences in the [747 comparison](747_PROFILE_COMPARISON.md).
 
 ## Configuration

@@ -225,6 +225,8 @@ class CDU:
             d=1 if code==29 else -1
             if self.screen in ('INBOX','OUTBOX'):
                 self.page=max(0,min(self.page+d,max(0,(len(self.list_items())-1)//5)))
+            elif self.screen == 'HOME':
+                self.page = max(0, min(self.page+d, len(self.presentation.aoc.home_pages)-1))
             elif self.screen=='DETAIL':
                 last_page = len(self.message_pages()) - 1
                 self.detail = max(0, min(self.detail+d, last_page))
@@ -281,6 +283,11 @@ class CDU:
         address = self.recipients['TELEX']
         return entries.index(address) if address in entries else -1
 
+    def aoc_menu_page(self):
+        if self.screen == 'HOME':
+            return self.presentation.aoc.home_pages[self.page]
+        return self.screen
+
     def lsk(self,code):
         s=self.screen
         if code==6 and s not in ('HOME','ATC HOME'):
@@ -312,9 +319,10 @@ class CDU:
         if s in ('LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW'):
             self.loadsheet_key(code)
             return
-        if s in self.presentation.aoc.menus:
-            if code in self.presentation.aoc.menus[s]:
-                target = self.presentation.aoc.menus[s][code][1]
+        menu = self.presentation.aoc.menus.get(self.aoc_menu_page())
+        if menu is not None:
+            if code in menu:
+                target = menu[code][1]
                 if target in self.presentation.aoc.unavailable:
                     self.notice = 'FUNCTION NOT AVAILABLE'
                 else:
@@ -471,6 +479,8 @@ class CDU:
                 center(11, utc, 1)
             pair(12,left,right)
         s=self.screen
+        aoc = self.presentation.aoc
+        menu = aoc.menus.get(self.aoc_menu_page())
         heading(self.presentation.aoc.headings.get(s,'ACARS '+s))
         pending='MSG*' if self.unread() else ''
         if s == 'DETAIL':
@@ -525,15 +535,20 @@ class CDU:
                 pair(10, '', 'MARK RECEIVED>')
         elif self.flight_pages and s in FLIGHT_SCREENS:
             self.flight_pages.render(self,frame)
-        elif s in self.presentation.aoc.menus:
+        elif menu is not None:
+            if s == 'HOME' and len(aoc.home_pages) > 1:
+                heading(aoc.headings[s], f'{self.page+1}/{len(aoc.home_pages)}')
             for i in range(1,6):
-                l=self.presentation.aoc.menus[s].get(i); r=self.presentation.aoc.menus[s].get(i+6)
-                left_inop = l and l[1] in self.presentation.aoc.unavailable
-                right_inop = r and r[1] in self.presentation.aoc.unavailable
+                l=menu.get(i); r=menu.get(i+6)
+                left_inop = l and l[1] in aoc.unavailable
+                right_inop = r and r[1] in aoc.unavailable
                 if left_inop or right_inop:
                     label(2*i-1, 'INOP' if left_inop else '', 'INOP' if right_inop else '')
                 pair(2*i, ('' if left_inop else '<')+l[0] if l else '',
                      r[0]+('' if right_inop else '>') if r else '')
+            if s == 'HOME' and aoc.home_link_status:
+                label(9, '', 'DATA LINK')
+                pair(10, '', self.link.status[:COLS])
             if s == 'PREFLIGHT' and getattr(self.link, 'loadsheet', None):
                 put(8, '<LOADSHEET')
             if s == 'COMMS' and 'DISPATCH' in self.drafts:

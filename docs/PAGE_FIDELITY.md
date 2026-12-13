@@ -69,7 +69,7 @@ existing pages.
 | Profile | ATC / AOC coverage | Evidence |
 | --- | --- | --- |
 | 757/767 Pegasus | Existing system menu, ATC and generic company pages, including native FlightFactor coexistence | Previous functional audit and 222-frame baseline comparison |
-| Provisional 747-400 | Shared Boeing FANS request/dialogue pages. Reduced index and FMC COMM company-service entry. | Offline simulator verification. 747 reference and native FMC comparison outstanding. |
+| 747-400 FANS | Reference-based ATC index and FMC COMM organization. Shared request and dialogue controllers, with archive access from ATC LOG. | Operator-supplied D6-30151-400 excerpt, printed 5.33.1–46 and 5.34.1–4. Offline simulation verification. Native 747 FMC integration and physical acceptance pending. |
 
 The [combined atlas](opencmu-page-atlas.html) filters by profile. See the
 [747 comparison](747_PROFILE_COMPARISON.md) and [proposed Collins requirements](737_COLLINS_REQUIREMENTS.md).

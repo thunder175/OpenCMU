@@ -296,6 +296,9 @@ class ATCPages:
                 self.go('INDEX'); c.notice='MOCK MESSAGE QUEUED' if getattr(svc,'mock_network',False) and not svc.online else 'LOCAL TEST MSG RECEIVED'
         elif s=='LOG':
             if code==6: self.go('INDEX')
+            elif code == 12 and self.layout.archive_in_log:
+                self.log_scope = 'ARCHIVE' if self.log_scope == 'CURRENT' else 'CURRENT'
+                self.go('LOG')
             elif 7<=code<=11 and code-7<len(self.snapshot): self.open(self.snapshot[code-7])
         elif s=='UPLINK':
             m=self.selected
@@ -567,7 +570,7 @@ class ATCPages:
             self.page = min(self.page, len(pages)-1)
             self.request_seen.add(self.page)
             multi = len(pages) > 1
-            f.heading('VERIFY ATC REQUEST', f'{self.page+1}/{len(pages)}' if multi else '')
+            f.heading(self.layout.headings.get(s, 'VERIFY ATC REQUEST'), f'{self.page+1}/{len(pages)}' if multi else '')
             for row, line in enumerate(pages[self.page], 2):
                 f.put(row, line)
             f.pair(7 if multi else 4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
@@ -604,7 +607,8 @@ class ATCPages:
                 preview = ' '.join(message.body.split())
                 f.pair(2+i*2, preview[:21], '>')
             if not items: f.center(6,'NO ATC MESSAGES')
-            f.pair(12,'<ATC INDEX')
+            scope = ('ARCHIVE>' if self.log_scope == 'CURRENT' else 'CURRENT LOG>') if self.layout.archive_in_log else ''
+            f.pair(12,'<ATC INDEX', scope)
         elif s=='UPLINK':
             m=self.selected; pages=self.body_pages(); self.page=min(self.page,len(pages)-1)
             if getattr(svc, 'require_review', False):
