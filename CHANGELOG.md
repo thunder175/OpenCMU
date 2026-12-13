@@ -5,6 +5,8 @@
 - Immutable terminal presentation profiles with staged CDU and SoftCDU selection.
 - Backward-compatible Pegasus default and a 747-400 presentation with reference-based ATC index and two-page FMC COMM in SoftCDU.
 - Profile-filtered CDU atlas and future Collins ACARS service mapping.
+- Shared request, dialogue and transport behavior across profiles; no native 747 FMC integration, live position-report or ADS-C capability added by this increment.
+- Pre-merge verification and remaining acceptance items are recorded in [PR #31](https://github.com/thunder175/OpenCMU/pull/31) and [the assessment](docs/V093_ASSESSMENT.md). Physical acceptance remains pending.
 
 ## 0.9.2a Alpha
 

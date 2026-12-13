@@ -89,18 +89,4 @@ to ENO6 still needs operator verification.
   Hoppie pacing, KUSA separation of logon and service, CPDLC isolation and
   native FMC coexistence. Confirm dispatch receipt independently.
 
-## v0.9.3 operator acceptance
-
-- On the existing PFP-4 and FlightFactor 757/767 installation, confirm
-  Pegasus startup, native FMC coexistence, unchanged supported ATC and AOC
-  key flows, and the CONFIG AIRCRAFT display and restart semantics.
-- In SoftCDU, save the 747 preset, close normally and reopen. Verify FMC
-  COMM page 1/2 and use NEXT PAGE and PREV PAGE to visit the request page.
-  Verify COMPANY AOC, weather, TELEX, SimBrief, load control, ATC review and
-  the archive at ATC LOG 6R. Check that unavailable controls stay inert. Compare actual
-  aircraft identity, active airline and callsign before and after selection.
-- Select and save Pegasus again. Verify fallback and rollback behavior
-  without touching aircraft associations or credentials.
-- Use the documented 747 reference comparison to review the live ATC
-  index and FMC COMM organization. Record physical acceptance separately
-  from SoftCDU verification. [747 comparison](747_PROFILE_COMPARISON.md)
+See the [v0.9.3 operator checklist](V093_ACCEPTANCE.md) for the profile checks and inherited acceptance gates.

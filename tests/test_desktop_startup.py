@@ -157,6 +157,7 @@ class PackagingTests(unittest.TestCase):
                 self.assertTrue(all(name in names for name in (
                     'softcdu.py', 'OpenCMU.lua', 'flightfactor_75_76_opencmu.py',
                     'docs/opencmu-page-atlas.html', 'docs/HOPPIE_ICD.md', 'docs/profiles/synthetic-cargo.json',
+                    'docs/V093_ACCEPTANCE.md', 'docs/747_PROFILE_COMPARISON.md', 'ROADMAP.md',
                     'docs/EVENT_QUICK_START.md', 'docs/V091B_ASSESSMENT.md', 'docs/V091C_ASSESSMENT.md',
                     'requirements.txt', 'LICENSE')))
                 self.assertFalse(any(name.endswith(('.pdf', '.mfproj', 'config.json', 'credentials.json',

@@ -1,8 +1,8 @@
 # OpenCMU v0.9.3 Alpha assessment
 
-The accepted baseline is `570a662`. PR #30 merged as `16d3231` with
-an identical tree and all checks successful. v0.9.3 uses its own branch
-and draft PR #31. The baseline is independently recoverable at
+The preceding code baseline is `570a662`. PR #30 merged as `16d3231` with
+an identical tree and all checks successful. v0.9.3 candidate `ed210b8`
+merged in PR #31 as `23d3dfc` with identical contents. The baseline is independently recoverable at
 `checkpoint/v0.9.2a-alpha`.
 
 ## Frame and behavior comparison
@@ -64,4 +64,4 @@ p95 was 0.021 ms and 0.027 ms. Peak tracked heap was 812,475 and
 
 The baseline passed 347 Python tests and 15 Tk scenarios. The
 candidate passed its full Python, Tk, Lua, atlas and packaging checks
-offline. Draft PR #31 records the tested revision, checksum and CI.
+offline. PR #31 records the tested revision, checksum and CI.

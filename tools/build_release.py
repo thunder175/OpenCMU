@@ -42,9 +42,10 @@ def main(output_dir=None):
                      'OOOI.md', 'V091_ASSESSMENT.md', 'V091B_ASSESSMENT.md', 'V091C_ASSESSMENT.md',
                      'EVENT_QUICK_START.md', 'CPDLC_INTEROPERABILITY.md', 'V092_ASSESSMENT.md', 'V092_BURNDOWN.md',
                      'AVIONICS_PROFILE_ARCHITECTURE.md', '747_PROFILE_COMPARISON.md',
-                     '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md'):
+                     '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md', 'V093_ACCEPTANCE.md'):
             include(ROOT / 'docs' / name)
-        for path in sorted((ROOT / 'docs' / 'profiles').glob('*.json')):
+        for name in ("generic.json", "pagani.json", "synthetic-cargo.json"):
+            path = ROOT / "docs" / "profiles" / name
             include(path)
         for tool in ('airline_profile.py', 'integration.py', 'flight_history.py'):
             include(ROOT / 'tools' / tool)
@@ -54,7 +55,7 @@ def main(output_dir=None):
         include(ROOT / 'hardware/mobiflight/README.md')
         include(ROOT / 'hardware/mobiflight/captain_mapping_reference.json')
         include(ROOT / 'README.txt', content=(
-            f'OpenCMU {version} Alpha. See docs/EVENT_QUICK_START.md and docs/INSTALL.md. '
+            f'OpenCMU {version} Alpha. See docs/INSTALL.md and docs/V093_ACCEPTANCE.md. '
             'Start_OpenCMU.bat opens the desktop launcher. Preserve your existing hardware project. '
             'See LICENSE for MIT terms. Flight simulation only.\n'))
     out.with_suffix('.zip.sha256').write_text(f'{sha256(out.read_bytes()).hexdigest()}  {out.name}\n',

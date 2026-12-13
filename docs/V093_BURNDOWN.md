@@ -8,5 +8,5 @@
 | 747 SoftCDU | Operator FCOM excerpt reviewed. Reference-based live ATC index, two-page FMC COMM and shared ATC dialogue and company services verified offline. Deviations recorded in the 747 comparison. |
 | 737 Collins preparation | Proposed reusable service mapping delivered. Operator manual, exact layout and operational activation outstanding. |
 | Protocol and independent runtime | Same live catalog, guards and transports. Mocked parity and terminal isolation coverage. |
-| Verification and candidate package | Automated checks and draft results listed in the assessment and PR. |
+| Verification and candidate package | Automated checks and pre-merge results listed in the assessment and PR. |
 | Physical acceptance | Pending hardware and simulator checks. Native 747/737 FMC, new hardware, live switching and networked multi-CDU deferred. |
