@@ -21,9 +21,6 @@ class Phase(StrEnum):
     COMPLETE = 'FLIGHT COMPLETE'
 
 
-PHASES = (Phase.PREFLIGHT, Phase.TAXI_OUT, Phase.AIRBORNE, Phase.TAXI_IN, Phase.AT_GATE)
-
-
 def utc_text(seconds, *, precise=False):
     if seconds is None:
         return '----'
@@ -68,7 +65,13 @@ class FlightRecord:
     def phase(self):
         if self.complete:
             return Phase.COMPLETE if 'IN' in self.events else Phase.CLOSED
-        return PHASES[max((EVENTS.index(name) + 1 for name in self.events), default=0)]
+        if 'IN' in self.events:
+            return Phase.AT_GATE
+        if 'ON' in self.events:
+            return Phase.TAXI_IN
+        if 'OFF' in self.events:
+            return Phase.AIRBORNE
+        return Phase.TAXI_OUT if 'OUT' in self.events else Phase.PREFLIGHT
 
     def elapsed(self, first, last):
         if first in self.events and last in self.events:
@@ -559,7 +562,9 @@ class Detector(Lifecycle):
                     raise ValueError('TIME OUT OF SEQUENCE')
                 at += DAY
         else:
-            at = raw if self.utc is None else raw + DAY * round((self.utc - raw) / DAY)
+            following = next((existing[key] for key in EVENTS[EVENTS.index(name) + 1:] if key in existing), None)
+            anchor = following.at if following else self.utc
+            at = raw if anchor is None else raw + DAY * round((anchor - raw) / DAY)
         self.capture(name, Event(at, self.utc if self.utc is not None and self.utc >= at else None,
                                  'CORR' if correction else 'MAN', 'CDU'), correction=correction, observed=True)
         self.journal('oooi', 'captured', flight=self.record.flight, component=name,

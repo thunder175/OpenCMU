@@ -11,12 +11,14 @@ FlightFactor 757, Winwing PFP-4, MobiFlight, X-Plane 12 and Hoppie. See the
 [acceptance checklist](TELEMETRY_ACCEPTANCE.md) for the evidence and remaining
 operator checks.
 
-| Work | Status |
+| Work | Status and remaining verification |
 | --- | --- |
-| Issue #29 | Shared facility validation and ENO6 logon and transfer fixtures implemented. Live ENO6 acceptance pending. |
-| OOOI continuity, events, history and diagnostics | In development |
-| MobiFlight verification and repair | Pending installed-version mapping evidence and implementation |
-| Configuration accessibility | Pending |
-| CPDLC catalog, CDU fidelity, history and navigation | Pending |
-| Verified live expansion and advisory handling | Pending source evidence |
-| Packaging and performance verification | Pending final build |
+| Issue #29 | Shared facility validation and ENO6 logon and transfer fixtures pass. Live ENO6 acceptance pending. |
+| OOOI continuity and events | Short continuity proof, independent OFF/ON detection and manual backfill. Simulated clock resets and missing OUT covered. Validate native flight clocks and recovery across an actual FF757/767 run. |
+| OOOI history and diagnostics | Version 1 to 2 migration, atomic rollover history, CLI retrieval and bounded journal events implemented. Verify multileg persistence and live dispatch with the operator. |
+| MobiFlight | Published 757/767 association schema validated. Explicit repair, byte-preserving backup and rollback pass fixtures. Runtime verification detects missing or different core files. Actual installed Windows acceptance remains pending. |
+| Configuration | SoftCDU supports masked Hoppie setup, telemetry switches and sanitized export. SimBrief and airline configuration remain available through shared CONFIG. Physical credential entry and generalized installer remain deferred. |
+| CPDLC request catalog and CDU | Existing request forms normalize through one catalog. Shared drafts support multipage review. The live path enforces one supported element. Index labels unavailable groups. Full FCOM comparison depends on access to Revision 9 section 5.45. |
+| CPDLC history and navigation | Bounded per-runtime history and read-only reopening tested. RELATED MSG follows an available verified same-session MIN/MRN counterpart. Live operator review pending. |
+| Live expansion and advisories | Heading and reason modifiers deferred pending verified downlink parsing and correlation. Unsolicited BELUX-like traffic remains quarantined with sender, visible through diagnostic count. |
+| Packaging and performance | Rebuilt candidate ZIP, checksum and searchable atlas. Baseline comparison in the assessment. Final checks and artifact hashes on the draft PR. |

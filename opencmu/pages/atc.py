@@ -35,6 +35,7 @@ class ATCPages:
         self.request_entry = ''
         self.request_draft = None
         self.request_session = None
+        self.request_seen = set()
 
     def enter(self):
         self.clear_request()
@@ -78,6 +79,7 @@ class ATCPages:
         if self.request_draft is not None:
             self.service.cancel_request(self.request_draft)
         self.request_draft = None
+        self.request_seen.clear()
         self.request_entry = ''
         self.request_session = None
 
@@ -96,6 +98,11 @@ class ATCPages:
             lines.extend(textwrap.wrap(line,24) or [''])
         return [lines[n:n+5] for n in range(0,len(lines),5)] or [[]]
 
+    def request_pages(self):
+        body = self.request_draft.body if self.request_draft else ''
+        lines = [line for element in (body or '').splitlines() for line in textwrap.wrap(element, 24)]
+        return [lines[index:index + 5] for index in range(0, len(lines), 5)] or [[]]
+
     def key(self, c, code):
         s=self.screen; svc=self.service
         lab=getattr(svc,'protocol_lab',False)
@@ -103,6 +110,9 @@ class ATCPages:
         live_sim = getattr(svc, 'live_sim', False)
         if code in (28,29):
             count=max(1,(len(self.log_items())+4)//5) if s=='LOG' else len(self.body_pages()) if s=='UPLINK' else 1
+            if s == 'VERIFY REQUEST':
+                count = len(self.request_pages())
+                self.transmission_seen = None
             self.page=max(0,min(count-1,self.page+(1 if code==29 else -1)))
             if s == 'LOG':
                 self.snapshot = []
@@ -200,6 +210,7 @@ class ATCPages:
                     return
                 self.request_draft = svc.prepare_request(self.request_kind, self.request_entry)
                 if self.request_draft is not None:
+                    self.request_seen.clear()
                     self.go('VERIFY REQUEST')
                 else:
                     c.notice = 'CHECK REQUEST OR SESSION'
@@ -209,6 +220,10 @@ class ATCPages:
                 c.scratch = ''
                 self.go('REQUEST')
             elif code == 11 and not c.scratch:
+                pages = len(self.request_pages())
+                if pages > 1 and (self.page != pages - 1 or len(self.request_seen) != pages):
+                    c.notice = 'REVIEW ALL PAGES'
+                    return
                 if live_sim and (not svc.request_ready or not self.transmission_reviewed(c)
                                  or c.fields['flight'] != svc.flight):
                     c.notice = 'REVIEW REQUEST / FLIGHT ID'
@@ -471,7 +486,7 @@ class ATCPages:
             if svc.active and not external: f.pair(6,'<TEST CASES','FREE TEXT>')
             if live_sim:
                 for row, label in ((2, 'EMERGENCY INOP'), (4, 'REPORTS INOP'), (6, 'POSITION INOP'),
-                                   (8, 'EXPECT INOP'), (10, 'CLEARANCE INOP')):
+                                   (8, 'EXPECT INOP'), (10, 'CLRNC INOP')):
                     f.pair(row, '', label, size=1)
                 f.pair(11, 'VOICE INOP', 'TEXT INOP', size=1)
             if getattr(svc, 'storage_error', False): f.put(4,'LOG STORAGE ERROR',size=1)
@@ -503,13 +518,21 @@ class ATCPages:
                 f.pair(10, '', 'VERIFY>')
             f.pair(12, '<CANCEL')
         elif s == 'VERIFY REQUEST':
-            f.heading('VERIFY ATC REQUEST')
-            for row, line in enumerate(textwrap.wrap(self.request_draft.body, 24), 2):
+            pages = self.request_pages()
+            self.page = min(self.page, len(pages)-1)
+            self.request_seen.add(self.page)
+            multi = len(pages) > 1
+            f.heading('VERIFY ATC REQUEST', f'{self.page+1}/{len(pages)}' if multi else '')
+            for row, line in enumerate(pages[self.page], 2):
                 f.put(row, line)
-            f.pair(4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
+            f.pair(7 if multi else 4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
             if live_sim:
-                f.pair(6, 'FLIGHT', svc.flight)
-            if (svc.request_ready and self.request_session == svc.session_id and not c.scratch
+                f.pair(8 if multi else 6, 'FLIGHT', svc.flight)
+            if multi and self.page != len(pages)-1:
+                f.put(10, 'MORE - NEXT PAGE', size=1)
+            elif multi and len(self.request_seen) != len(pages):
+                f.put(10, 'REVIEW ALL PAGES', size=1)
+            elif (svc.request_ready and self.request_session == svc.session_id and not c.scratch
                     and (not live_sim or c.fields['flight'] == svc.flight)):
                 self.transmission_seen = c.link.transmission_context
                 f.pair(10, '', 'SEND>')

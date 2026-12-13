@@ -1,4 +1,4 @@
-# Installation — v0.9.1c alpha
+# Installation — v0.9.2 alpha
 
 ## Desktop quick start
 
@@ -245,3 +245,39 @@ Verify the feature during an authorized simulation session only after any requir
 - With the source dialogues finished, verify LOGOFF is relayed to the source and REQUEST LOGON to the target. The target becomes current only after a matching acceptance. Check that the ACARS connection, flight plan, and accepted loadsheet continue across the transfer. Repeat on the MobiFlight captain setup with native FMC displayed during the transition.
 - Use offline fixtures for conflicting notifications, cancellation, timeout, a failed poll, and uncertain sends. On the CDU, CANCEL is available while waiting for source dialogues or a target reply. After a relayed target logon, reconcile its state through ATC before confirming closure and starting manually. An unsupported transfer can be completed using the existing manual workflow.
 - Verify ordinary controller changes within KUSA without initiating another KUSA logon. Record endpoint and terminal versions and redacted observations. Independent live and physical handoff acceptance remain pending.
+
+## v0.9.2 configuration, maintenance and rollback
+
+Use SoftCDU **Session** to save a masked private Hoppie code or configure
+local telemetry and landing observations. Restart after telemetry changes.
+The Hoppie environment variable keeps its existing precedence. **Open
+configuration folder** opens the active private settings directory.
+**Export sanitized diagnostic summary** writes a fixed set of status
+indicators. Keep raw journals and history local unless manually reviewed.
+
+For Windows integration maintenance, run `python tools/integration.py verify`
+from the extracted package. Use `--mobiflight` or `--xplane` to identify a
+non-default installation. Verify lists component presence or package
+differences and both script associations. Close X-Plane and MobiFlight
+before explicitly invoking `repair`. The utility changes only the verified
+757/767 association rows and creates a backup outside the Scripts tree.
+Use `rollback --backup PATH` to restore the original bytes while current
+mappings still match the repair. Missing runtime files follow the installation
+procedure above. Unknown or duplicate mappings require separate review.
+[MobiFlight mapping format](https://github.com/MobiFlight/MobiFlight-Connector/blob/b217f13aa0f1b6be992d8ce832706b1ebb394afa/src/MobiFlightConnector/Scripts/ScriptMappings.json)
+
+Before upgrading, back up the runtime, simulator integration scripts and
+the private OpenCMU directory. v0.9.2 reads version 1 flight records and
+writes version 2 to support missing events. When rolling back the runtime,
+restore the pre-upgrade current-flight file to use it on v0.9.1c. Keep the
+v0.9.2 archive separately for later retrieval. List completed archive IDs
+with `python tools/flight_history.py` and supply an ID to print its record.
+The archive stores private flight data.
+
+For hardware acceptance, verify actual FF757 and FF767 mapping detection,
+exercise explicit repair and rollback with both applications closed, and
+check native FMC coexistence after startup. Repeat a staffed session, transfer,
+short native telemetry outage and two legs with a reused callsign. Verify
+ENO6 syntax offline first and attempt a real logon only during authorized
+operation with that facility. Confirm dispatch receipt and time interpretation
+separately. [Detailed operator evidence](TELEMETRY_ACCEPTANCE.md)

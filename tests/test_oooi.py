@@ -355,6 +355,26 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(earlier.elapsed('OFF', 'ON'), 30)
             self.assertEqual(FlightStore(root).record.identifier, identifiers[-1])
 
+    async def test_reads_version_one_then_writes_version_two(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from opencmu.services.flight_store import FlightStore
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / 'current_flight.json'
+            new = Detector()
+            new.start('SIM123', 'KSEA', 'KPDX')
+            from opencmu.services.flight_store import encode
+            original = json.loads(encode(new.record))
+            original['version'] = 1
+            path.write_text(json.dumps(original))
+            store = FlightStore(root)
+            self.assertEqual(store.record.identifier, new.record.identifier)
+            store.update(store.record)
+            await store.close()
+            self.assertEqual(json.loads(path.read_text())['version'], 2)
+
     async def test_recovery_rejects_another_aircraft(self):
         flight = Detector()
         flight.start('SIM123', 'KSEA', 'KPDX')

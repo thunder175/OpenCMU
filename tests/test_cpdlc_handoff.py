@@ -122,6 +122,33 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(restored.response_choices(rx))
         self.assertFalse(restored.receive(self.link.active, 'ENO6', '/data2/11//NE/HANDOVER EDGN'))
 
+    def test_multipage_offline_draft_requires_review_and_cannot_send_live(self):
+        from opencmu.core.cdu import CDU
+        from opencmu.services.structured_atc import DraftElement, RequestDraft
+        from opencmu.services.virtual_atc import VirtualATC
+        from tests.test_core import Fake
+
+        demo = VirtualATC(structured_requests=True)
+        demo.connect('DEMO', 'SIM123')
+        cdu = CDU(Fake(), atc_service=demo)
+        cdu.select(1)
+        elements = (DraftElement('ALTITUDE', 'FL410'),) * 7
+        draft = RequestDraft(demo.session_id, elements)
+        self.assertIsNone(RequestDraft(demo.session_id, elements, live=True).body)
+        demo._request_draft = cdu.atc.request_draft = draft
+        cdu.atc.request_session = demo.session_id
+        cdu.atc.go('VERIFY REQUEST')
+        cdu.key(29)
+        cdu.render()
+        cdu.key(11)
+        self.assertEqual(cdu.notice, 'REVIEW ALL PAGES')
+        cdu.key(28)
+        cdu.render()
+        cdu.key(29)
+        cdu.render()
+        cdu.key(11)
+        self.assertEqual(demo.messages[-1].body.count('FL410'), 7)
+
     def test_normalized_live_altitude_and_mach_values(self):
         from opencmu.services.structured_atc import live_request_body, normalize_request
 
