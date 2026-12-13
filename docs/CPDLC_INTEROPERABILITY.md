@@ -117,5 +117,48 @@ both forms with each supported peer.
 Public reference and parsing evidence remains as listed above. The
 [gap matrix](CPDLC_FUNCTIONAL_GAPS.md) records implementation separately.
 Tests exercise OpenCMU packet formation and synthetic session behavior.
-No external controller execution, new controller-client compatibility,
+For the original 0.9.4 review, no external controller execution, new controller-client compatibility,
 coordinated testing or live acceptance is claimed. The inquiry remains unsent.
+
+## IAS compatibility matrix for 0.9.4a
+
+Checked 2026-12-13. Keep the existing live DM18 spelling. **No common
+replacement is established.** The parser result below identifies an element,
+not the controller display, an acknowledgement or a matched response.
+TopSky 2.2 documents a speed request class only. The Hoppie client and KUSA
+evidence above do not establish suffix handling. No geographical or facility
+rule selects an encoding.
+
+| Body after REQUEST | Aircraft-side serialization evidence | vatSys parser source | Independent offline execution | Coordinated test | Live acceptance |
+|---|---|---|---|---|---|
+| 250K | OpenCMU golden packet | K alone excluded from speed | DM67 free text | Open | Open |
+| 250 K | None established | K alone excluded | DM67 free text | Open | Open |
+| 250KT | FlyByWire accepts this entry and removes KT | Explicit speed token | DM18 | Open | Open |
+| 250 KT | OpenCMU normalized value before K conversion | Explicit speed token | DM18 | Open | Open |
+| 250KTS | None established | Explicit speed token | DM18 | Open | Open |
+| 250 KTS | None established | Explicit speed token | DM18 | Open | Open |
+| 250 | FlyByWire DM18 path below | Speed and altitude patterns overlap | DM67 free text | Open | Open |
+| M.78 | OpenCMU Mach golden control | Mach pattern | DM18 | Open | Open |
+
+Aircraft evidence is static for FlyByWire 975ef0a. The [A320 speed page](https://github.com/flybywiresim/aircraft/blob/975ef0a19f3eb54988ebe982bc2ec1b5183c63e3/fbw-a32nx/src/systems/instruments/src/MCDU/legacy_pages/atsu/A320_Neo_CDU_ATC_SpeedReq.ts#L33-L46)
+passes the [formatted speed](https://github.com/flybywiresim/aircraft/blob/975ef0a19f3eb54988ebe982bc2ec1b5183c63e3/fbw-common/src/systems/datalink/common/src/components/InputValidation.ts#L377-L382)
+to DM18. The [network formatter](https://github.com/flybywiresim/aircraft/blob/975ef0a19f3eb54988ebe982bc2ec1b5183c63e3/fbw-common/src/systems/datalink/common/src/messages/CpdlcMessage.ts#L80-L92)
+substitutes that value. This does not establish a universal grammar.
+
+### Reproducing the separate controller parser experiment
+
+Use an isolated net10.0 console project with implicit usings and nullable
+enabled. The run used .NET SDK 10.0.405 on Linux with no NuGet sources.
+From [vatSys CPDLCPlugin a1afde2](https://github.com/YuKitsune/CPDLCPlugin/tree/a1afde2120b21aeb5baf198a10af96f1d4b9dead/source)
+include unmodified CPDLC.Messages/*.cs, CPDLCServer/Cpdlc/ElementIds.cs
+and CPDLCServer/AcarsConnections/Hoppie/HoppieDownlinkParser.cs.
+For each first-column value call
+`CPDLCServer.AcarsConnections.Hoppie.HoppieDownlinkParser.Parse("REQUEST " + value)`
+and inspect every returned Id and Parameters. Each case produced one element.
+The isolated run used synthetic bodies without a relay, controller UI,
+deployed server or station. The repository Python token probe remains a
+separate regression check. No third-party code is bundled.
+
+Before changing live behavior, test the legacy spelling and explicit units
+with cooperating versioned peers, including recognition, display, rejection,
+standby and final MRN correlation. Never retry with another suffix automatically.

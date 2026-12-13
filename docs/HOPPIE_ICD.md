@@ -151,3 +151,13 @@ whole record. This neither defines a Hoppie separator nor establishes
 partial reply handling. All other catalog pairs, orphan reasons, duplicate
 members and live multiple elements remain disabled. Local report references
 are synthetic record IDs, never Hoppie MRNs. Nothing is armed on restart.
+
+## 0.9.4a verification boundary
+
+[IAS comparison](CPDLC_INTEROPERABILITY.md#ias-compatibility-matrix-for-094a)
+records the independent parser run. Preserve DM18 K on the live path.
+Mock ATC simulates remote handling of its existing text exchanges. Protocol
+Lab encodes its existing dialogue fixtures. Neither exercises expanded local
+requests. Legacy structured drafts in these modes produce local records
+only, with no mock-server delivery or protocol packet. Response Validation
+exercises controlled dialogue paths without structured live requests.
