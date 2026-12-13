@@ -11,6 +11,7 @@ from tkinter import filedialog, font, simpledialog, messagebox
 import webbrowser
 from pathlib import Path
 from ..core.keys import CHARS
+from .maintenance import open_flight_history, open_maintenance
 from ..core.configuration import (ROOT, initialize_settings, resolve_credential, save_hoppie_code,
                                   save_settings_section, settings_snapshot)
 from ..core.session import Session
@@ -186,6 +187,10 @@ class Emulator:
         if self.restart:
             session.add_command(label='Back to startup selector', command=lambda: self.restart('selector'))
         session.add_command(label='Open configuration folder', command=self.open_settings)
+        session.add_command(label='Flight history', command=lambda: open_flight_history(self.root, self.settings_root))
+        if not self.live and not self.lab:
+            session.add_command(label='Installation maintenance',
+                                command=lambda: open_maintenance(self.root, self.settings_root))
         if not self.lab and not self.live:
             session.add_command(label='Set private Hoppie code', command=self.configure_hoppie)
             session.add_command(label='Configure simulator telemetry', command=self.configure_telemetry)

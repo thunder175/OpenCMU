@@ -367,6 +367,26 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(earlier.elapsed('OFF', 'ON'), 30)
             self.assertEqual(FlightStore(root).record.identifier, identifiers[-1])
 
+    async def test_closed_partial_leg_archives_and_is_readable(self):
+        from tempfile import TemporaryDirectory
+        from opencmu.interfaces.maintenance import historical_records, history_detail
+        from opencmu.services.flight_store import FlightStore
+
+        with TemporaryDirectory() as root:
+            store = FlightStore(root)
+            flight = Detector(on_record=store.update, archive=store.archive)
+            flight.start('SIM123', 'KSEA', 'KPDX')
+            identifier = flight.record.identifier
+            flight.manual('OUT', '235940Z')
+            flight.close_incomplete()
+            flight.start('SIM123', 'KSEA', 'KPDX')
+            await store.close()
+            [record] = historical_records(root)
+            self.assertEqual(record.identifier, identifier)
+            self.assertEqual(record.archive_status, 'INCOMPLETE')
+            self.assertEqual(record.elapsed('OUT', 'IN'), None)
+            self.assertIn('ON   MISSING', history_detail(record))
+
     async def test_reads_version_one_then_writes_version_two(self):
         import json
         from pathlib import Path

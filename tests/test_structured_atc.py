@@ -148,7 +148,7 @@ class StructuredRequestTests(unittest.TestCase):
         session.key(1)
         self.assertEqual(cdu.notice, 'INVALID ENTRY')
         session.key(11)
-        self.assertEqual(pages.screen, 'REQUEST ENTRY')
+        self.assertEqual(pages.screen, 'ALTITUDE REQUEST')
         self.assertEqual(len(service.messages), 1)
         cdu.scratch = 'FL320'
         session.key(1)

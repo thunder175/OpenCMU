@@ -51,14 +51,14 @@ class LiveHistory:
             self.error = self.blocked = True
             return []
 
-    def write(self, messages, stations, wire):
+    def write(self, snapshot):
         if self.blocked:
             return
         rows = []
         remaining = MAX_BYTES - 64
-        for message in messages[-MAX_ROWS:][::-1]:
-            data = json.dumps({'message': asdict(message), 'station': stations.get(message.session, ''),
-                               'wire': wire.get(message.ident)}, ensure_ascii=True).encode()
+        for message, station, wire in reversed(snapshot):
+            data = json.dumps({'message': asdict(message), 'station': station, 'wire': wire},
+                              ensure_ascii=True).encode()
             if len(data) + 1 > remaining:
                 break
             remaining -= len(data) + 1

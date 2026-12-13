@@ -412,8 +412,13 @@ class Link:
         try:
             await self._run_worker()
         finally:
-            if self.journal:
-                await self.journal.close()
+            flush = getattr(self.cpdlc_handler, 'flush_history', None)
+            try:
+                if flush:
+                    await flush()
+            finally:
+                if self.journal:
+                    await self.journal.close()
 
     async def _run_worker(self):
         while True:

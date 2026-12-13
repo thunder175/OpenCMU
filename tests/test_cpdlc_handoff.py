@@ -110,7 +110,7 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
         path = self.link.root / 'history-fixture.json'
         self.atc.history = LiveHistory(path)
         await self.logon('ENO6')
-        self.atc.flush_history()
+        await self.atc.flush_history()
         restored = LiveATC(self.link, history_path=path)
         self.assertFalse(restored.active)
         self.assertFalse(restored.unread)

@@ -638,5 +638,36 @@ def exercise_standalone_offline_flight_record():
     print('STANDALONE OFFLINE FLIGHT RECORD GUI PASS')
 
 
+def exercise_maintenance_and_history_windows():
+    from opencmu.interfaces.maintenance import open_flight_history, open_maintenance
+    from opencmu.services.flight_store import encode
+    from opencmu.services.oooi import Detector
+
+    with tempfile.TemporaryDirectory() as folder:
+        settings = Path(folder)
+        history = settings / 'flight_history'
+        history.mkdir()
+        flight = Detector()
+        flight.start('SIM42', 'KSEA', 'KPDX')
+        flight.manual('OUT', '1200')
+        flight.close_incomplete()
+        (history / (flight.record.identifier + '.json')).write_bytes(encode(flight.record))
+        root = tk.Tk()
+        try:
+            root.withdraw()
+            window = open_flight_history(root, settings)
+            panel = next(widget for widget in window.winfo_children() if isinstance(widget, tk.Text))
+            assert 'INCOMPLETE' in panel.get('1.0', 'end')
+            assert 'IN   MISSING' in panel.get('1.0', 'end')
+            companion = open_maintenance(root, settings)
+            assert companion.title() == 'OpenCMU installation maintenance'
+            controls = {widget.cget('text') for widget in companion.winfo_children()
+                        if widget.winfo_class() == 'TButton'}
+            assert {'Verify', 'Repair', 'Rollback'} <= controls
+        finally:
+            root.destroy()
+    print('MAINTENANCE AND FLIGHT HISTORY GUI PASS')
+
+
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates(); exercise_telemetry_fixtures(); exercise_standalone_offline_flight_record()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates(); exercise_telemetry_fixtures(); exercise_standalone_offline_flight_record(); exercise_maintenance_and_history_windows()

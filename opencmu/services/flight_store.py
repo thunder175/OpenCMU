@@ -81,7 +81,7 @@ def archived_flight(root, identifier):
     if len(raw) > MAX_BYTES:
         raise ValueError('Flight record too large')
     record = decode(raw)
-    if record.identifier != identifier or not record.complete or 'IN' not in record.events:
+    if record.identifier != identifier or not record.complete:
         raise ValueError('Invalid archived flight')
     return record
 

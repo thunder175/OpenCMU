@@ -2,12 +2,12 @@
 For flight simulation only. Facility transfers use explicit simulation protocol messages.
 """
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 
 from .atc_log import ATCLog
 from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
-from .cpdlc_history import LiveHistory
+from .cpdlc_history import MAX_ROWS, LiveHistory
 from .hoppie import CALL
 from .cpdlc_handoff import HANDOFF_TIMEOUT, Handoff, handoff_destination, valid_facility
 from .structured_atc import LIVE_REQUEST_KINDS, DraftElement, RequestDraft, live_request_body
@@ -96,6 +96,7 @@ class LiveATC(ATCLog):
         self.history = LiveHistory(history_path) if self.live_sim and history_path is not None else None
         self.wire_history = {}
         self.history_save = None
+        self.history_dirty = False
         if self.history:
             for message, station, wire in self.history.read():
                 self.archive.append(message)
@@ -138,18 +139,39 @@ class LiveATC(ATCLog):
     def storage_error(self):
         return bool(self.history and self.history.error)
 
+    def history_snapshot(self):
+        messages = self.messages[-MAX_ROWS:]
+        remaining = MAX_ROWS - len(messages)
+        if remaining:
+            messages = self.archive[-remaining:] + messages
+        return tuple((replace(message), self.session_stations.get(message.session, ''),
+                      self.wire_history.get(message.ident)) for message in messages)
+
     def save(self):
-        if not self.history or self.history_save is not None:
+        if not self.history or self.history.blocked:
+            return
+        self.history_dirty = True
+        if self.history_save is not None and not self.history_save.done():
             return
         try:
-            self.history_save = asyncio.get_running_loop().call_soon(self.flush_history)
+            loop = asyncio.get_running_loop()
         except RuntimeError:
-            self.flush_history()
+            self.history_dirty = False
+            self.history.write(self.history_snapshot())
+            return
+        self.history_save = loop.create_task(self.write_history())
 
-    def flush_history(self):
-        self.history_save = None
-        if self.history:
-            self.history.write(self.archive + self.messages, self.session_stations, self.wire_history)
+    async def write_history(self):
+        while self.history_dirty:
+            self.history_dirty = False
+            status = self.history.error
+            await asyncio.to_thread(self.history.write, self.history_snapshot())
+            if status != self.history.error:
+                self.link.wake()
+
+    async def flush_history(self):
+        if self.history_save is not None:
+            await asyncio.shield(self.history_save)
 
     def related_message(self, message):
         packet = self.wire_history.get(message.ident)

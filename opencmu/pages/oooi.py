@@ -87,7 +87,10 @@ class FlightLog:
         storage_issue = self.store.status if self.store and self.store.status != 'ACTIVE' else ''
         frame.heading(TITLES[page], f'{page+1}/{len(TITLES)}')
         if page == 0:
-            frame.put(1, self.lifecycle.phase, size=1)
+            phase = self.lifecycle.phase
+            if leg and leg.complete and leg.archive_status == 'INCOMPLETE':
+                phase = Phase.CLOSED
+            frame.put(1, phase, size=1)
             if leg:
                 frame.pair(2, leg.flight, f'{leg.origin}-{leg.destination}')
                 frame.pair(3, 'EVENT UTC', 'FUEL LB', size=1)

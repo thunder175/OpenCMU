@@ -54,6 +54,10 @@ class FlightRecord:
     ofp_flight: str = ''
 
     @property
+    def archive_status(self):
+        return 'COMPLETE' if self.complete and all(name in self.events for name in EVENTS) else 'INCOMPLETE'
+
+    @property
     def reports_open(self):
         return any(state in ('PENDING', 'SENDING') for state in self.reports.values())
 
@@ -108,7 +112,7 @@ class Lifecycle:
             raise ValueError('ENTER FLIGHT NUMBER')
         if not all(re.fullmatch(r'[A-Z0-9]{4}', airport or '') for airport in (origin, destination)):
             raise ValueError('ENTER ORIGIN AND DEST')
-        if self.archive and self.phase == Phase.COMPLETE:
+        if self.archive and self.record and self.record.complete:
             self.archive(self.record)
         self.record = FlightRecord(uuid4().hex, flight, origin, destination, ofp_flight=ofp_flight)
         self.record_changed()
@@ -345,8 +349,10 @@ class Detector(Lifecycle):
         return 60 * hypot(lat - old_lat, east) <= .02 + (speed + 15) * elapsed / 3600
 
     def observe(self, snapshot, landing_window=None):
-        if not self.record or self.record.complete or self.phase == Phase.AT_GATE:
+        record = self.record
+        if not record or record.complete or 'IN' in record.events:
             return
+        phase = record.phase
         context = (snapshot.provider, snapshot.generation)
         if not self.valid(snapshot):
             if snapshot.state in (State.DISCONNECTED, State.STALE):
@@ -413,9 +419,9 @@ class Detector(Lifecycle):
             self.interrupt_arrival()
             self._status('UTC BEFORE LAST EVENT')
             return
-        if self.phase in (Phase.PREFLIGHT, Phase.TAXI_OUT):
+        if phase in (Phase.PREFLIGHT, Phase.TAXI_OUT):
             self._departure(snapshot, speed, previous_ground, landing_window)
-        elif self.phase == Phase.AIRBORNE:
+        elif phase == Phase.AIRBORNE:
             if self.event_kind == 'IN' and not self.ground:
                 self.event_kind = None
                 self.taxi_observed = False
