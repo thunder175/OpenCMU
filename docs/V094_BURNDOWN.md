@@ -1,4 +1,4 @@
-# 0.9.4 Alpha burndown
+# 0.9.4a Alpha burndown
 
 2026-12-13 candidate. [All 31 requirements](CPDLC_FUNCTIONAL_GAPS.md)
 remain traceable. The status column records delivered scope. No new live
@@ -7,6 +7,7 @@ element has passed peer or operator acceptance.
 | IDs | Implementation and offline evidence | Remaining gate |
 |---|---|---|
 | Baseline | PR #33 merged at 0f46247 and checkpoint preserved | Physical and live acceptance separate |
+| 0.9.4a review | Preserved 40aa7aa. Tested service capabilities, displayed verification keys, report visibility and both offset forms. Ran the pinned vatSys parser offline | No common IAS replacement. Coordinated and live trials remain open |
 | G01–03 | Shared typed catalog, peer-bound drafts, packet goldens, navigation, multipage regression and deny-by-default catalog pairs | Exact peer grammar, lengths and response policy for any combination |
 | G04–05, G07–10 | Offline heading, climb/descent, cruise climb, offset, bounded weather deviation and DM9 with DM65 | Verify degree convention, rejection behavior, DM26 route fields and DM66 combinations |
 | G06, G11–15 | Existing local voice/text retained. Block, conditional and range forms held | Verify unit pairs, condition encoding and peer support. Keep legacy IAS wire |

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4a Alpha candidate
+
+- Limit shared local offsets and deviations to L/R 1–99 NM. Keep expanded composition, queries and reports in Local ATC.
+- Align verification keys with their labels and show unresolved reports independently of unread messages.
+- Preserve live request formats and document independent IAS parser results.
+
 ## 0.9.4 Alpha candidate
 
 - Preserve live packets and bind prepared requests to their reviewed connection and peer.

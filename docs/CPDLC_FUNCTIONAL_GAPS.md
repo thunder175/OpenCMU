@@ -31,8 +31,8 @@ late, wrong-peer, transfer and uncertain-delivery behavior for each exchange.
 | G05 2C | 13–14 / 14–15 | Simple FL only → climb/descent choice | DM9/10 pilot target and direction | T+ level class V*9/10 | Q level, test aliases and units | Offline DM9/10 |
 | G06 2C | 13–14 / 14–15 | No block → lower/upper | DM7 pilot pair | T− V7 | Q block, reject inverted limits | Held, no peer contract |
 | G07 2C | 13–14 / 14–15 | No cruise climb → mode | DM8 pilot target | T− V8 | Q level, test mode exclusivity | Offline DM8 |
-| G08 2C | 16–17 / 17–18 | INOP offset → distance/side | DM15 pilot NM and direction | T− V*15 | Q offset, test missing side | Offline DM15 |
-| G09 2C | 18–19 / 18–19 | No weather deviation → via or limit | DM26/27 pilot fixes or distance/side | T− V*26 V27 | Q route, test variable route boundaries | Offline DM27 only |
+| G08 2C | 16–17 / 17–18 | INOP offset → distance/side | DM15 pilot NM and direction | T− V*15 | Q offset, test missing side | Local DM15, L/R 1–99 NM |
+| G09 2C | 18–19 / 18–19 | No weather deviation → via or limit | DM26/27 pilot fixes or distance/side | T− V*26 V27 | Q route, test variable route boundaries | Local DM27 only, L/R 1–99 NM |
 | G10 2C | 13–19 / 14–19 | No reasons → weather or performance | DM65/66 optional pilot choice | V*9+65 V66 | inherit Q, prohibit orphan or dual reasons | Offline weather on climb only |
 | G11 2C | 2–3 / 2–3 | Fixture voice path, live INOP → contact form | DM20/21 optional pilot frequency | T− V20/21 | Q instructions, test frequency formats | Legacy fixture only |
 | G12 2C | 2–3 / 2–3 | Local text only → gated editor, J has no live slot | DM67/68 semantics unresolved, pilot text | T+ V fallback 67 | verify Y vs N, prevent control text and truncation | Legacy local text only |
@@ -43,7 +43,7 @@ late, wrong-peer, transfer and uncertain-delivery behavior for each exchange.
 | G17 3C | 28–29 / 45–46 | No speed query → speed/range | DM49/50 pilot speed values | T− V49/50 | Q estimate, test ambiguous speed | Offline DM49 only |
 | G18 3C | 28–29 / 45–46 | No route query → return option | DM51 no invented route | T− V51 | Q timing, test unable and delay | Offline DM51 |
 | G19 3U | 6–10 / 34–37 | Generic review → distinguish estimate from instruction | classify verified uplink text and RA | — | match Q, reject unrelated clearance as answer | Fixture estimate/refusal only |
-| G20 4D | 21–22 / 24–27 | No outstanding list → report queue | bind uplink MIN, peer, session, due condition | — | R after review, duplicate, cancellation, restart tests | Local two-prompt queue |
+| G20 4D | 21–22 / 24–27 | No outstanding list → report queue | bind uplink MIN, peer, session, due condition | — | R after review, duplicate, cancellation, restart tests | Local two-prompt queue and due count |
 | G21 4U | 21–22 / 24–27 | No preferred-level handler → pilot entry | exact query and reply unknown, pilot FL only | — | R, distinguish preference from assignment | Held, unknown reply |
 | G22 4U | 6–9 / 34–37 | No typed confirmations → present/assigned | DM32/34 vs 38/39, fresh altitude/speed or confirmed assignment | V32/34/38/39 | R, never substitute observed for assigned | Local DM32/34 manual only |
 | G23 4D | 21–22 / 24–27 | No level events → leaving/reaching/level | DM28/29/30/37, reviewed level | V28–30/37 | R, no automatic firing after interruption | Held, no event triggers |

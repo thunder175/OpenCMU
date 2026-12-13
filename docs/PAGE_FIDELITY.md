@@ -88,7 +88,7 @@ descent choices avoid inferring intent from missing aircraft state.
 Unsupported step, performance and separation actions are omitted.
 
 The [offline guide](V094_ASSESSMENT.md) records the actual keys.
-Entry pages use 6R verification and keep 5R compatibility. Verification
+As of 0.9.4a the four Local ATC entry pages use only 6R verification. Live, legacy mock/lab and voice forms use 5R. Verification
 still uses 5R SEND. The fixture banner occupies row 11, so page count
 uses the preceding row. A populated draft blocks NEXT/PREV until erased
 or reviewed. The fixture index preserves TEST CASES at 3L and uses 4R
