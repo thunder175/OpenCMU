@@ -165,3 +165,24 @@ class FansPages(unittest.TestCase):
         self.app.key(11)
         self.assertEqual(self.atc.screen, 'INDEX')
         self.assertEqual(len(self.service.messages), 1)
+
+    def test_offset_forms_reject_invalid_transfers(self):
+        for profile in PROFILES.values():
+            for weather in (False, True):
+                self.fixture(profile)
+                self.app.key(2)
+                self.app.key(3)
+                if weather:
+                    self.app.key(10)
+                for value in ('L0', 'R100', '10', 'R1.5', 'LEFT'):
+                    self.app.cdu.scratch = value
+                    self.app.key(1)
+                    self.assertEqual(self.app.cdu.notice, 'INVALID ENTRY')
+                    self.assertNotIn('VERIFY>', self.rows()[12])
+                    self.app.key(12)
+                    self.assertIsNone(self.atc.request_draft)
+                for value in ('L1', 'R99'):
+                    self.app.cdu.scratch = value
+                    self.app.key(1)
+                    self.assertEqual(self.atc.request_entry, value + 'NM')
+                    self.assertIn('VERIFY>', self.rows()[12])

@@ -62,7 +62,7 @@ class Field(Enum):
             return value.zfill(3)
         if self is Field.OFFSET:
             match = re.fullmatch(r'([LR])([0-9]{1,3})(?:NM)?', value)
-            if match and int(match[2]):
+            if match and 1 <= int(match[2]) <= 99:
                 return f'{match[1]}{int(match[2])}NM'
         if self is Field.NONE and not value:
             return ''

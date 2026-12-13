@@ -94,3 +94,14 @@ uses the preceding row. A populated draft blocks NEXT/PREV until erased
 or reviewed. The fixture index preserves TEST CASES at 3L and uses 4R
 for REPORT. Confirmations require manual values and never auto-send.
 The existing live presentation and native integration limits still apply.
+
+## 0.9.4a offset entry
+
+Rendered D6-30151-400 5.33.13 and 5.33.17 (excerpt 16 and 20) show
+1–99 NM and permit a distance alone. D632T001-56GEFF Rev 24 5.45.12
+and 5.45.16 (PDF 676 and 680) describe 0–99 NM with an either-side
+option. OpenCMU deliberately uses a common 1–99 NM range and requires
+explicit L or R for both DM15 and DM27. The input adapter retains
+zero-padded entries such as L020 and canonical L20NM. The numeric limit
+applies before formatting distance and side in the local message. It
+does not describe the relay or controller parser limit.

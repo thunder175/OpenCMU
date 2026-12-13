@@ -469,7 +469,7 @@ class ATCPages:
                 f.pair(7, '', 'DUE TO', 1)
                 f.pair(8, '', 'WEATHER*>' if self.reason else 'WEATHER>')
         elif kind == 'OFFSET':
-            f.put(1, ' OFFSET (L10 OR R10)', size=1)
+            f.put(1, ' OFFSET L/R 1-99 NM', size=1)
             f.put(2, value or '-----')
             f.pair(7, '', 'DEVIATION', 1)
             f.pair(8, '', 'WEATHER*>' if self.element_id == 'DM27' else 'WEATHER>')

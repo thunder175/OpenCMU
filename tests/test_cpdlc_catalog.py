@@ -63,3 +63,18 @@ class CatalogTests(unittest.TestCase):
         self.assertIsNone(service.prepare_fixture('DM9', '350', 'DM66'))
         self.assertIsNone(RequestDraft(1, draft.elements[::-1]).body)
         self.assertIsNone(RequestDraft(1, draft.elements * 2).body)
+
+    def test_offset_distance_and_direction_are_shared_by_both_forms(self):
+        for identifier in ('DM15', 'DM27'):
+            element = CATALOG[identifier]
+            for side in 'LR':
+                for distance in range(1, 100):
+                    value = f'{side}{distance}NM'
+                    self.assertEqual(element.field.normalize(f'{side.lower()}{distance}'), value)
+                    self.assertEqual(element.field.normalize(value), value)
+                    self.assertIn(f'{distance}NM', element.compose(value))
+            for invalid in ('', '0', '1', '99NM', 'R', 'L00', 'R000NM', 'L100', 'R999NM',
+                            'L1000', 'LR5', '5L', 'R-2', 'R+1', 'L1.2', 'L 9', 'L5KM',
+                            'L5NMNM', 'L５', 'R5\n', None):
+                with self.subTest(identifier=identifier, invalid=invalid):
+                    self.assertIsNone(element.compose(invalid))
