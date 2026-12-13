@@ -25,8 +25,9 @@ from ..services.telemetry.model import NullTelemetry
 
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None,
-                 lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None, presentation=PEGASUS):
+                 lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None, presentation=PEGASUS, native_adapter=None):
         self.presentation = presentation
+        self.native_adapter = native_adapter
         self.flight_pages = flight_pages
         self.airline = airline
         self.telemetry = telemetry if telemetry is not None else NullTelemetry()
@@ -34,7 +35,7 @@ class CDU:
         self.progress = progress
         self.flight_log = FlightLog(lifecycle, recovery_telemetry or self.telemetry,
                                     flight_store, progress) if lifecycle is not None else None
-        self.config = ConfigPages(config_root, hardware_status)
+        self.config = ConfigPages(config_root, hardware_status, presentation=presentation)
         self.atis = AtisPage()
         self.loadsheet_review = None
         self.pac_pages = LoadsheetPages()

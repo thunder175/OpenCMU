@@ -68,7 +68,7 @@ class DisplayState:
             except ValueError as exc:
                 LOG.warning("Live Simulation CPDLC disabled: %s", exc)
         self.session = Session(
-            self.changed.set, link=self.link, atc_service=atc_service,
+            self.changed.set, native_adapter='FLIGHTFACTOR', link=self.link, atc_service=atc_service,
             structured_requests=captain, atc_history=self.link.root / 'atc_history.json', telemetry=telemetry,
             telemetry_factory=configure_telemetry if captain else None,
             record_root=root if captain and record_flights else None,

@@ -12,6 +12,7 @@ import webbrowser
 from pathlib import Path
 from ..core.keys import CHARS
 from .maintenance import open_flight_history, open_maintenance
+from .profile_dialog import open_profile_dialog
 from ..core.configuration import (ROOT, initialize_settings, resolve_credential, save_hoppie_code,
                                   save_settings_section, settings_snapshot)
 from ..core.session import Session
@@ -187,6 +188,9 @@ class Emulator:
         if self.restart:
             session.add_command(label='Back to startup selector', command=lambda: self.restart('selector'))
         session.add_command(label='Open configuration folder', command=self.open_settings)
+        if not self.live and not self.lab:
+            session.add_command(label='Avionics presentation',
+                                command=lambda: open_profile_dialog(self.root, self.settings_root, self.cdu))
         session.add_command(label='Flight history', command=lambda: open_flight_history(self.root, self.settings_root))
         if not self.live and not self.lab:
             session.add_command(label='Installation maintenance',
