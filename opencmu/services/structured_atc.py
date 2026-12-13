@@ -11,8 +11,8 @@ def normalize_request(kind, value, *, flight_level=False):
         return None
     value = ' '.join(value.upper().split())
     if kind == 'ALTITUDE':
-        if not flight_level:
-            value = value.removesuffix(' FT') if re.fullmatch('[0-9]+ FT', value) else value
+        if not flight_level and re.fullmatch('[0-9]+ FT', value):
+            value = value.removesuffix(' FT')
         if flight_level:
             if re.fullmatch(r'[0-9]{3}', value):
                 value = 'FL' + value
@@ -101,6 +101,16 @@ _ELEMENTS = (
                    'Legacy OpenCMU IAS/Mach fixtures, peer-dependent', live=True),
     MessageElement('DM22', 'ROUTE', Field.FIX, 'REQUEST DIRECT TO {value}',
                    'FlyByWire and Italy proxy formats', live=True),
+    MessageElement('DM8', 'ALTITUDE', Field.LEVEL, 'REQUEST CRUISE CLIMB TO {value}', 'vatSys template'),
+    MessageElement('DM9', 'ALTITUDE', Field.LEVEL, 'REQUEST CLIMB TO {value}', 'vatSys parser test',
+                   compatible_elements=('DM65',)),
+    MessageElement('DM10', 'ALTITUDE', Field.LEVEL, 'REQUEST DESCENT TO {value}', 'vatSys parser test'),
+    MessageElement('DM70', 'ROUTE', Field.HEADING, 'REQUEST HEADING {value}', 'TopSky class and vatSys template'),
+    MessageElement('DM15', 'OFFSET', Field.OFFSET, 'REQUEST OFFSET {value} OF ROUTE', 'vatSys parser test'),
+    MessageElement('DM27', 'OFFSET', Field.OFFSET, 'REQUEST WEATHER DEVIATION UP TO {value} OF ROUTE',
+                   'vatSys template'),
+    MessageElement('DM65', 'REASON', Field.NONE, 'DUE TO WEATHER', 'vatSys DM9 combination test',
+                   response_attribute='N', correlation='PARENT'),
 )
 CATALOG = MappingProxyType({item.identifier: item for item in _ELEMENTS})
 REQUEST_ELEMENTS = MappingProxyType({item.family: item for item in CATALOG.values() if item.live})
@@ -119,6 +129,8 @@ class DraftElement:
     entry: str
 
     def fixture_body(self):
+        if self.kind in CATALOG:
+            return CATALOG[self.kind].compose(self.entry)
         value = normalize_request(self.kind, self.entry)
         if value is None:
             return None
@@ -140,6 +152,15 @@ class RequestDraft:
                 return None
             element = self.elements[0]
             return live_request_body(element.kind, element.entry)
+        # Preserve legacy synthetic pagination fixtures. Catalog combinations
+        # must have an explicitly compatible primary and exactly one suffix.
+        if any(element.kind in CATALOG for element in self.elements):
+            first = CATALOG.get(self.elements[0].kind)
+            if first is None or first.live or first.correlation == 'PARENT':
+                return None
+            if len(self.elements) > 1 and (len(self.elements) != 2 or
+                                           self.elements[1].kind not in first.compatible_elements):
+                return None
         parts = [element.fixture_body() for element in self.elements]
         return '\n'.join(parts) if parts and all(parts) else None
 

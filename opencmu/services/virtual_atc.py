@@ -7,7 +7,7 @@ import re
 import tempfile
 from .atc_interface import Message
 from .atc_log import ATCLog
-from .structured_atc import DraftElement, RequestDraft, RequestReply, normalize_request
+from .structured_atc import CATALOG, DraftElement, RequestDraft, RequestReply, normalize_request
 
 SCENARIOS = {
     'basic': ('SIMULATOR TEST MESSAGE. CONFIRM RECEIPT OF THIS LOCAL TEST. THIS MESSAGE IS NOT A CLEARANCE.', True),
@@ -100,7 +100,24 @@ class VirtualATC(ATCLog):
                 and not getattr(self, 'uncertain', False) and self.station == 'DEMO'
                 and getattr(self, 'state', 'ACTIVE') == 'ACTIVE')
 
+    def prepare_fixture(self, identifier, entry, reason=None):
+        self._request_draft = None
+        spec = CATALOG.get(identifier)
+        if not self.request_ready or spec is None or spec.live:
+            return None
+        value = spec.field.normalize(entry)
+        if value is None:
+            return None
+        elements = (DraftElement(identifier, value),)
+        if reason is not None:
+            elements += (DraftElement(reason, ''),)
+        draft = RequestDraft(self.session_id, elements)
+        if draft.body:
+            self._request_draft = draft
+        return self._request_draft
+
     def prepare_request(self, kind, entry):
+        self._request_draft = None
         if not self.request_ready or normalize_request(kind, entry) is None:
             return None
         self._request_draft = RequestDraft(self.session_id, (DraftElement(kind, entry),))
@@ -108,7 +125,7 @@ class VirtualATC(ATCLog):
 
     def submit_request(self, draft):
         if (not self.request_ready or draft is None or draft is not self._request_draft
-                or draft.session != self.session_id):
+                or draft.session != self.session_id or draft.live or not draft.body):
             return False
         if any(m.request_ref == m.ident and m.status == 'PENDING' and m.body == draft.body
                for m in self.messages):

@@ -53,7 +53,7 @@ ATC_REFERENCES = {
     'UPLINK': ('17-21, 17-22, 17-37', 'UTC heading and pagination. Eligible Live Simulation replies use 4L standby, 5L negative and 5R positive.'),
     'VERIFY RESPONSE': ('17-25', 'Explicit confirmation. Simulated response categories and peer reference are OpenCMU-specific.'),
     'REQUEST': ('17-30', 'Altitude 1L, speed 2L and route 4L. Voice is available in offline fixtures.'),
-    'ALTITUDE': ('17-31', 'One value at 1L; no position-derived climb/descent or combined reasons.'),
+    'ALTITUDE': ('17-31', 'Local explicit direction and climb with weather. No inferred direction.'),
     'SPEED': ('17-32', 'One IAS or Mach entry at 1L. OpenCMU validates the entry.'),
     'ROUTE': ('17-34', 'Live Simulation accepts one direct fix. Offline fixtures accept a synthetic route.'),
     'VOICE': ('17-28, 17-29', 'Voice action uses an offline request entry before verification.'),
@@ -575,6 +575,24 @@ def build_pages(presentation=PEGASUS):
                 continue
             pages.append(capture(session, 'ATC', name))
         atc.service = local
+        atc.clear_request()
+        for label, keys, value, field in (
+                ('climb with weather', (1, 2, 10), '380', 1),
+                ('descent', (1, 3), 'FL260', 1),
+                ('cruise climb', (1, 7), '410', 1),
+                ('heading', (4,), '90', 7),
+                ('lateral offset', (3,), 'L20', 1),
+                ('weather deviation', (3, 10), 'R15', 1)):
+            atc.go('REQUEST')
+            for key in keys:
+                session.key(key)
+            pages.append(capture(session, 'ATC', atc.screen, 'offline empty ' + label))
+            c.scratch = value
+            session.key(field)
+            pages.append(capture(session, 'ATC', atc.screen, 'offline ' + label))
+            session.key(12)
+            pages.append(capture(session, 'ATC', atc.screen, 'offline ' + label))
+            session.key(6)
         atc.log_scope = 'ARCHIVE'
         atc.go('LOG')
         pages.append(capture(session, 'ATC', 'LOG', 'empty archive'))

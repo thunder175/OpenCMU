@@ -3,7 +3,7 @@ from dataclasses import replace
 from types import MappingProxyType
 
 from .base import MenuItem, Presentation
-from .boeing import OPENCMU_AOC, PEGASUS, PEGASUS_ATC
+from .boeing import BOEING_REQUESTS, OPENCMU_AOC, PEGASUS, PEGASUS_ATC
 
 FANS_747 = replace(
     PEGASUS_ATC, identifier='boeing-fans-747', label='747 FANS',
@@ -27,7 +27,7 @@ FANS_747 = replace(
         MenuItem(9, 'FREE TEXT', 'FREE TEXT', 'LOCAL ACTIVE'),
     ),
     headings=MappingProxyType({'VERIFY REQUEST': 'VERIFY REQUEST'}),
-    requests=PEGASUS_ATC.requests[:4],
+    requests=BOEING_REQUESTS,
     archive_in_log=True,
 )
 

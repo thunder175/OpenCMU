@@ -33,3 +33,33 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(ias.fullmatch(live_request_body('SPEED', '250').split()[1]))
         for token in ('250KT', '250 KTS'):
             self.assertTrue(ias.fullmatch(token))
+
+    def test_fixture_boundaries_and_composition(self):
+        from opencmu.services.virtual_atc import VirtualATC
+
+        service = VirtualATC(structured_requests=True)
+        service.connect('DEMO', 'TEST1')
+        for identifier, value, expected in (
+            ('DM8', '350', 'REQUEST CRUISE CLIMB TO FL350'),
+            ('DM9', '38000', 'REQUEST CLIMB TO FL380'),
+            ('DM10', 'FL260', 'REQUEST DESCENT TO FL260'),
+            ('DM70', '9', 'REQUEST HEADING 009'),
+            ('DM15', 'l020', 'REQUEST OFFSET 20NM LEFT OF ROUTE'),
+            ('DM27', 'R5NM', 'REQUEST WEATHER DEVIATION UP TO 5NM RIGHT OF ROUTE'),
+        ):
+            with self.subTest(identifier=identifier):
+                draft = service.prepare_fixture(identifier, value)
+                self.assertEqual(draft.body, expected)
+                self.assertIsNone(RequestDraft(1, draft.elements, live=True).body)
+                self.assertIsNone(live_request_body(identifier, value))
+        for identifier, value in (('DM70', '361'), ('DM70', '1T'), ('DM70', '-1'),
+                                  ('DM9', 'FL179'), ('DM15', 'L0'), ('DM27', '15'),
+                                  ('DM65', ''), ('DM18', '250'), ('DM10', '350\n')):
+            self.assertIsNone(service.prepare_fixture(identifier, value))
+        draft = service.prepare_fixture('DM9', '380', 'DM65')
+        self.assertEqual(draft.body, 'REQUEST CLIMB TO FL380\nDUE TO WEATHER')
+        self.assertIsNone(service.prepare_fixture('DM10', '350', 'DM65'))
+        self.assertFalse(service.submit_request(draft))
+        self.assertIsNone(service.prepare_fixture('DM9', '350', 'DM66'))
+        self.assertIsNone(RequestDraft(1, draft.elements[::-1]).body)
+        self.assertIsNone(RequestDraft(1, draft.elements * 2).body)

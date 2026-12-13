@@ -6,13 +6,17 @@ from ..services.virtual_atc import VirtualATC
 from ..services.atc_interface import ATCService
 from ..services.cpdlc_codec import response_wire_text
 from .diagnostics import render_recovery
-from ..profiles.base import menu_action, render_menu_items
+from ..profiles.base import MenuItem, menu_action, render_menu_items
 from ..profiles.boeing import PEGASUS_ATC
-from ..services.structured_atc import RequestReply, live_request_body, normalize_request
+from ..services.structured_atc import CATALOG, RequestReply, live_request_body, normalize_request
 
 REQUEST_PAGES = {kind: f'{kind} REQUEST' for kind in ('ALTITUDE', 'SPEED', 'OFFSET', 'ROUTE', 'VOICE')}
 ENTRY_SCREENS = frozenset((*REQUEST_PAGES.values(), 'REQUEST ENTRY'))
 REQUEST_FIELDS = {'ALTITUDE': 'ALTITUDE / FL', 'SPEED': 'SPEED / MACH', 'ROUTE': 'ROUTE'}
+
+REQUEST_SEQUENCE = ('ALTITUDE', 'SPEED', 'OFFSET', 'ROUTE')
+ALT_MODES = {2: ('DM9', 'CLIMB'), 3: ('DM10', 'DESCENT'), 7: ('DM8', 'CRZ CLB')}
+
 
 class ATCPages:
     def __init__(self, service: ATCService = None, *, layout=PEGASUS_ATC):
@@ -36,6 +40,8 @@ class ATCPages:
         self.visited = set()
         self.log_scope = 'CURRENT'
         self.request_kind = ''
+        self.element_id = None
+        self.reason = None
         self.request_entry = ''
         self.request_draft = None
         self.request_session = None
@@ -84,6 +90,7 @@ class ATCPages:
             self.service.cancel_request(self.request_draft)
         self.request_draft = None
         self.request_seen.clear()
+        self.element_id = self.reason = None
         self.request_entry = ''
         self.request_session = None
 
@@ -107,12 +114,67 @@ class ATCPages:
         lines = [line for element in (body or '').splitlines() for line in textwrap.wrap(element, 24)]
         return [lines[index:index + 5] for index in range(0, len(lines), 5)] or [[]]
 
+    @property
+    def fixture_requests(self):
+        return isinstance(self.service, VirtualATC) and self.service.structured_requests
+
+    def request_menu(self):
+        if not self.fixture_requests or not self.request_available:
+            return self.layout.requests
+        return tuple(MenuItem(3, 'OFFSET', 'OFFSET') if item.action == 'OFFSET' else item
+                     for item in self.layout.requests if not (self.request_entry and item.key == 7))
+
+    def select_request(self, c, kind):
+        if kind != self.request_kind or self.request_session != self.service.session_id:
+            self.clear_request()
+        self.request_kind = kind
+        self.request_session = self.service.session_id
+        if kind == 'OFFSET' and not self.element_id:
+            self.element_id = 'DM15'
+        if kind != 'VOICE' and c.scratch and self.valid_request_entry(c.scratch):
+            self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
+            self.normalize_entry()
+        self.go(REQUEST_PAGES[kind])
+
+    def fixture_option(self, c, code):
+        if self.request_kind == 'ALTITUDE' and code in ALT_MODES:
+            target = ALT_MODES[code][0]
+            self.element_id = None if self.element_id == target else target
+            self.reason = None
+            if self.request_entry and not self.valid_request_entry(self.request_entry):
+                self.request_entry = ''
+                c.notice = 'REENTER ALTITUDE'
+        elif self.request_kind == 'ALTITUDE' and code == 10 and self.element_id == 'DM9':
+            self.reason = None if self.reason else 'DM65'
+        elif self.request_kind == 'OFFSET' and code == 10:
+            self.element_id = 'DM15' if self.element_id == 'DM27' else 'DM27'
+        elif self.request_kind == 'ROUTE' and code == 7:
+            field = CATALOG['DM70'].field
+            old = self.request_entry if self.element_id == 'DM70' else ''
+            heading = c.transfer(old, lambda value: field.normalize(value) is not None)
+            if heading:
+                self.request_entry = field.normalize(heading)
+                self.element_id = 'DM70'
+            elif old:
+                self.request_entry = ''
+                self.element_id = None
+            elif not c.scratch:
+                c.notice = 'ENTER HEADING AT 1R'
+
     def key(self, c, code):
         s=self.screen; svc=self.service
         lab=getattr(svc,'protocol_lab',False)
         external=getattr(svc,'network_atc',False)
         live_sim = getattr(svc, 'live_sim', False)
         if code in (28,29):
+            if (self.fixture_requests and self.request_available and s in ENTRY_SCREENS
+                    and self.request_kind in REQUEST_SEQUENCE):
+                if self.request_entry or c.scratch:
+                    c.notice = 'VERIFY OR ERASE ENTRY'
+                else:
+                    index = REQUEST_SEQUENCE.index(self.request_kind) + (1 if code == 29 else -1)
+                    self.select_request(c, REQUEST_SEQUENCE[index % len(REQUEST_SEQUENCE)])
+                return
             count=max(1,(len(self.log_items())+4)//5) if s=='LOG' else len(self.body_pages()) if s=='UPLINK' else 1
             if s == 'VERIFY REQUEST':
                 count = len(self.request_pages())
@@ -196,21 +258,15 @@ class ATCPages:
             elif code == 5 and self.request_entry:
                 self.clear_request()
                 c.scratch = ''
-            elif code == 7 and live_sim and self.request_entry:
+            elif code == 7 and (live_sim or self.fixture_requests) and self.request_entry:
                 self.verify_request(c)
             else:
-                kind = menu_action(self.layout.requests, code, self.request_capabilities())
-                if kind and kind != 'OFFSET':
-                    if kind != self.request_kind or self.request_session != svc.session_id:
-                        self.clear_request()
-                    self.request_kind = kind
-                    self.request_session = svc.session_id
-                    if kind != 'VOICE' and c.scratch and self.valid_request_entry(c.scratch):
-                        self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
-                        self.normalize_entry()
-                if kind:
+                kind = menu_action(self.request_menu(), code, self.request_capabilities())
+                if kind == 'OFFSET' and not (self.fixture_requests and self.request_available):
                     self.go(REQUEST_PAGES[kind])
-        elif s == REQUEST_PAGES['OFFSET']:
+                elif kind:
+                    self.select_request(c, kind)
+        elif s == REQUEST_PAGES['OFFSET'] and not self.fixture_requests:
             if code == 6:
                 self.go('REQUEST')
         elif s in ENTRY_SCREENS:
@@ -218,10 +274,21 @@ class ATCPages:
                 c.scratch = ''
                 self.go('REQUEST')
             elif code == 1 and self.request_kind != 'VOICE':
-                self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
-                self.normalize_entry()
-            elif code == 11:
+                if self.element_id == 'DM70':
+                    if not c.scratch:
+                        c.notice = 'ENTER DIRECT FIX AT 1L'
+                    elif normalize_request('ROUTE', c.scratch):
+                        self.element_id = None
+                        self.request_entry = c.transfer('', self.valid_request_entry)
+                    else:
+                        c.notice = 'INVALID ENTRY'
+                else:
+                    self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
+                    self.normalize_entry()
+            elif code == 11 or (code == 12 and self.fixture_requests):
                 self.verify_request(c)
+            elif self.fixture_requests and svc.request_ready:
+                self.fixture_option(c, code)
         elif s == 'VERIFY REQUEST':
             if code == 6:
                 self.clear_request()
@@ -229,6 +296,9 @@ class ATCPages:
                 self.go('REQUEST')
             elif code == 11 and not c.scratch:
                 pages = len(self.request_pages())
+                if self.element_id and not self.request_seen:
+                    c.notice = 'REVIEW REQUEST'
+                    return
                 if pages > 1 and (self.page != pages - 1 or len(self.request_seen) != pages):
                     c.notice = 'REVIEW ALL PAGES'
                     return
@@ -366,8 +436,40 @@ class ATCPages:
             return keys
         return {4:'STANDBY',5:'WILCO',11:'UNABLE'}
 
+    def render_fixture_entry(self, f):
+        kind, value = self.request_kind, self.request_entry
+        f.pair(10, '', f'{REQUEST_SEQUENCE.index(kind)+1}/4', 1)
+        if kind == 'ALTITUDE':
+            f.put(1, ' FLIGHT LEVEL' if self.element_id else ' ALTITUDE / FL', size=1)
+            f.put(2, value or '-----')
+            for key, (identifier, label) in ALT_MODES.items():
+                selected = '*' if identifier == self.element_id else ''
+                if key <= 6:
+                    f.put(key*2, '<' + label + selected)
+                else:
+                    f.pair(2, '', label + selected + '>')
+            if self.element_id == 'DM9':
+                f.pair(7, '', 'DUE TO', 1)
+                f.pair(8, '', 'WEATHER*>' if self.reason else 'WEATHER>')
+        elif kind == 'OFFSET':
+            f.put(1, ' OFFSET (L10 OR R10)', size=1)
+            f.put(2, value or '-----')
+            f.pair(7, '', 'DEVIATION', 1)
+            f.pair(8, '', 'WEATHER*>' if self.element_id == 'DM27' else 'WEATHER>')
+        elif kind == 'ROUTE':
+            f.pair(1, ' DIRECT / RTE', 'HEADING', 1)
+            if self.element_id == 'DM70':
+                f.pair(2, '-----', value)
+            else:
+                f.put(2, value or '-----')
+        else:
+            f.put(1, ' SPEED / MACH', size=1)
+            f.put(2, value or '---')
+
     def normalize_entry(self):
-        if getattr(self.service, 'live_sim', False) and self.request_entry:
+        if self.element_id and self.request_entry:
+            self.request_entry = CATALOG[self.element_id].field.normalize(self.request_entry) or ''
+        elif getattr(self.service, 'live_sim', False) and self.request_entry:
             self.request_entry = normalize_request(self.request_kind, self.request_entry,
                                                    flight_level=self.request_kind == 'ALTITUDE') or ''
 
@@ -379,7 +481,10 @@ class ATCPages:
         elif c.scratch:
             c.notice = 'CLEAR OR TRANSFER ENTRY'
         else:
-            self.request_draft = self.service.prepare_request(self.request_kind, self.request_entry)
+            if self.element_id and self.fixture_requests:
+                self.request_draft = self.service.prepare_fixture(self.element_id, self.request_entry, self.reason)
+            else:
+                self.request_draft = self.service.prepare_request(self.request_kind, self.request_entry)
             if self.request_draft is None:
                 c.notice = 'CHECK REQUEST OR SESSION'
             else:
@@ -404,6 +509,8 @@ class ATCPages:
         return items, capabilities
 
     def valid_request_entry(self, value):
+        if self.element_id:
+            return self.fixture_requests and CATALOG[self.element_id].field.normalize(value) is not None
         if getattr(self.service, 'live_sim', False):
             return live_request_body(self.request_kind, value) is not None
         return normalize_request(self.request_kind, value) is not None
@@ -538,33 +645,38 @@ class ATCPages:
                 f.pair(5, svc.station or '----', f'{len(svc.pending)} PENDING', 1)
         elif s == 'REQUEST':
             f.heading('ATC REQUEST')
-            render_menu_items(f, self.layout.requests, self.request_capabilities())
+            render_menu_items(f, self.request_menu(), self.request_capabilities())
             if not self.request_available:
                 f.put(7, 'REQUESTS UNAVAILABLE', size=1)
             if self.request_entry:
                 f.pair(10, '<ERASE REQUEST', self.request_entry[:10])
-                if live_sim and self.request_available and not c.scratch:
+                if (live_sim or self.fixture_requests) and self.request_available and not c.scratch:
                     f.pair(2, '', 'VERIFY>')
             f.pair(12, '<ATC INDEX')
-        elif s == REQUEST_PAGES['OFFSET']:
+        elif s == REQUEST_PAGES['OFFSET'] and not self.fixture_requests:
             f.heading('ATC OFFSET REQUEST')
             f.center(4, 'OFFSET INOP')
             f.pair(12, '<ATC REQUEST')
         elif s in ENTRY_SCREENS:
             voice = self.request_kind == 'VOICE'
-            f.heading('ATC VOICE CONTACT' if voice else f'ATC {self.request_kind} REQUEST')
+            fixture = self.fixture_requests and not voice
+            title = 'ATC VOICE CONTACT' if voice else f'ATC {self.request_kind} REQUEST'
+            f.heading(title)
             if voice:
                 f.pair(2, 'SIM STATION', svc.station)
+            elif fixture:
+                self.render_fixture_entry(f)
             else:
                 field = REQUEST_FIELDS[self.request_kind]
                 if live_sim:
                     field = {'ALTITUDE': 'FLIGHT LEVEL', 'ROUTE': 'DIRECT TO FIX'}.get(self.request_kind, field)
                 f.put(1, field, size=1)
                 f.put(2, self.request_entry or '[                      ]')
-            if (self.request_available and self.request_session == svc.session_id
-                    and (voice or self.request_entry) and not c.scratch):
+            ready = (self.request_available and self.request_session == svc.session_id
+                     and (voice or self.request_entry) and not c.scratch)
+            if ready and not fixture:
                 f.pair(10, '', 'VERIFY>')
-            f.pair(12, '<ATC REQUEST')
+            f.pair(12, '<ATC REQUEST', 'VERIFY>' if fixture and ready else '')
         elif s == 'VERIFY REQUEST':
             pages = self.request_pages()
             self.page = min(self.page, len(pages)-1)
@@ -573,7 +685,7 @@ class ATCPages:
             f.heading(self.layout.headings.get(s, 'VERIFY ATC REQUEST'), f'{self.page+1}/{len(pages)}' if multi else '')
             for row, line in enumerate(pages[self.page], 2):
                 f.put(row, line)
-            f.pair(7 if multi else 4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
+            f.pair(7 if multi or len(pages[self.page]) > 2 else 4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
             if live_sim:
                 f.pair(8 if multi else 6, 'FLIGHT', svc.flight)
             if multi and self.page != len(pages)-1:
