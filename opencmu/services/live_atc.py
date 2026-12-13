@@ -5,6 +5,7 @@ import asyncio
 from dataclasses import dataclass, replace
 from hashlib import sha256
 
+from .atc_interface import RequestCapabilities
 from .atc_log import ATCLog
 from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
 from .cpdlc_history import MAX_ROWS, LiveHistory
@@ -70,6 +71,8 @@ class LiveATC(ATCLog):
     def __init__(self, link, *, validation_peers=(), history_path=None):
         super().__init__()
         self.live_sim = not validation_peers
+        self.capabilities = RequestCapabilities(live_transmission=self.live_sim,
+                                                protocol_dialogue=bool(validation_peers))
         if self.live_sim and link.mode != 'live':
             raise ValueError('Live Simulation requires a live link')
         self.handoff = None
@@ -317,7 +320,8 @@ class LiveATC(ATCLog):
 
     @property
     def request_available(self):
-        return (self.live_sim and self.active and self.state == 'LOGON ACCEPTED' and self.online
+        return (self.capabilities.live_transmission and self.live_sim and self.active
+                and self.state == 'LOGON ACCEPTED' and self.online
                 and not self.uncertain and not self.inflight and self._request_service_available()
                 and not self.handoff_pending and not self.pending_request and self.next_min < MAX_MESSAGE_ID)
 
@@ -338,10 +342,13 @@ class LiveATC(ATCLog):
                                                    live=True, context=self.request_context())
         return self._request_draft
 
+    def can_submit_request(self, draft):
+        return (self.request_ready and draft is not None and draft is self._request_draft
+                and draft.session == self.session_id and draft.context == self.request_context()
+                and draft.live and bool(draft.body))
+
     def submit_request(self, draft):
-        if (not self.request_ready or draft is None or draft is not self._request_draft
-                or draft.session != self.session_id or draft.context != self.request_context()
-                or not draft.live or not draft.body):
+        if not self.can_submit_request(draft):
             return False
         min_id = self.next_min
         message = None

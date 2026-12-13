@@ -118,7 +118,7 @@ class ATCPages:
 
     @property
     def fixture_requests(self):
-        return isinstance(self.service, VirtualATC) and self.service.structured_requests
+        return self.service.capabilities.expanded_requests and self.service.structured_requests
 
     def request_menu(self):
         if not self.fixture_requests or not self.request_available:
@@ -317,7 +317,7 @@ class ATCPages:
                                  or c.fields['flight'] != svc.flight):
                     c.notice = 'REVIEW REQUEST / FLIGHT ID'
                     return
-                if svc.submit_request(self.request_draft):
+                if svc.can_submit_request(self.request_draft) and svc.submit_request(self.request_draft):
                     self.clear_request()
                     self.log_scope = 'CURRENT'
                     self.go('LOG')
@@ -498,7 +498,10 @@ class ATCPages:
         elif c.scratch:
             c.notice = 'CLEAR OR TRANSFER ENTRY'
         else:
-            if self.element_id and self.fixture_requests:
+            if self.element_id:
+                if not self.service.capabilities.allows_fixture(CATALOG[self.element_id]):
+                    c.notice = 'REQUEST UNAVAILABLE'
+                    return
                 self.request_draft = self.service.prepare_fixture(
                     self.element_id, self.request_entry, self.reason, self.report_ref)
             else:
@@ -521,10 +524,10 @@ class ATCPages:
         capabilities = []
         if self.request_available:
             capabilities.append('REQUEST')
-        if self.fixture_requests and self.request_available:
+        if service.capabilities.expectations and self.request_available:
             capabilities.append('FIXTURE REQUEST')
-            if service.report_available:
-                capabilities.append('LOCAL REPORT')
+        if service.capabilities.requested_reports and service.report_available:
+            capabilities.append('LOCAL REPORT')
         if service.active and not getattr(service, 'network_atc', False):
             capabilities.append('LOCAL ACTIVE')
         items = self.layout.live_index if getattr(service, 'live_sim', False) else self.layout.fixture_index
@@ -710,7 +713,10 @@ class ATCPages:
             f.heading(title, f'{self.page+1}/{len(pages)}' if multi else '')
             for row, line in enumerate(pages[self.page], 2):
                 f.put(row, line)
-            f.pair(7 if multi or len(pages[self.page]) > 2 else 4, 'ATS UNIT' if live_sim else 'SIM STATION', svc.station)
+            station_label = 'ATS UNIT' if live_sim else 'SIM STATION'
+            if mock or lab:
+                station_label = 'LOCAL RECORD ONLY'
+            f.pair(7 if multi or len(pages[self.page]) > 2 else 4, station_label, svc.station)
             if self.report_ref:
                 f.pair(6, 'SIM MSG', str(self.report_ref))
             if live_sim:
@@ -719,7 +725,7 @@ class ATCPages:
                 f.put(10, 'MORE - NEXT PAGE', size=1)
             elif multi and len(self.request_seen) != len(pages):
                 f.put(10, 'REVIEW ALL PAGES', size=1)
-            elif (svc.request_ready and self.request_session == svc.session_id and not c.scratch
+            elif (svc.can_submit_request(self.request_draft) and self.request_session == svc.session_id and not c.scratch
                     and (not live_sim or c.fields['flight'] == svc.flight)):
                 self.transmission_seen = c.link.transmission_context
                 f.pair(10, '', 'SEND>')

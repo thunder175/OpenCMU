@@ -5,7 +5,7 @@ import json
 import os
 import re
 import tempfile
-from .atc_interface import Message
+from .atc_interface import Message, RequestCapabilities
 from .atc_log import ATCLog
 from .structured_atc import CATALOG, DraftElement, RequestDraft, RequestReply, normalize_request
 
@@ -21,6 +21,9 @@ SCENARIOS = {
 }
 
 class VirtualATC(ATCLog):
+    capabilities = RequestCapabilities(local_structured=True, expanded_requests=True,
+                                       expectations=True, requested_reports=True)
+
     def __init__(self, history_path=None, *, structured_requests=False):
         super().__init__()
         self.history_path = Path(history_path) if history_path else None
@@ -100,7 +103,8 @@ class VirtualATC(ATCLog):
 
     @property
     def request_ready(self):
-        return (self.structured_requests and self.active and getattr(self, 'online', True)
+        return (self.capabilities.local_structured and self.structured_requests
+                and self.active and getattr(self, 'online', True)
                 and not getattr(self, 'uncertain', False) and self.station == 'DEMO'
                 and getattr(self, 'state', 'ACTIVE') == 'ACTIVE')
 
@@ -111,9 +115,7 @@ class VirtualATC(ATCLog):
 
     @property
     def report_available(self):
-        # Mock servers and protocol labs have their own inbound message paths.
-        return (self.request_ready and not getattr(self, 'mock_network', False)
-                and not getattr(self, 'protocol_lab', False))
+        return self.request_ready and self.capabilities.requested_reports
 
     @property
     def reports(self):
@@ -135,7 +137,7 @@ class VirtualATC(ATCLog):
     def prepare_fixture(self, identifier, entry, reason=None, report_ref=None):
         self._request_draft = None
         spec = CATALOG.get(identifier)
-        if not self.request_ready or spec is None or spec.live:
+        if not self.request_ready or spec is None or not self.capabilities.allows_fixture(spec):
             return None
         if spec.correlation == 'UPLINK':
             if (not self.report_available or type(report_ref) is not int
@@ -161,17 +163,26 @@ class VirtualATC(ATCLog):
         self._request_draft = RequestDraft(self.session_id, (DraftElement(kind, entry),))
         return self._request_draft
 
-    def submit_request(self, draft):
+    def can_submit_request(self, draft):
         if (not self.request_ready or draft is None or draft is not self._request_draft
                 or draft.session != self.session_id or draft.live or not draft.body):
             return False
         primary = CATALOG.get(draft.elements[0].kind)
-        if primary and draft.context != (self.station, self.flight):
+        if primary is None:
+            return True  # Legacy local drafts never enter the simulated transport.
+        if not self.capabilities.allows_fixture(primary) or draft.context != (self.station, self.flight):
             return False
+        if primary.correlation == 'UPLINK':
+            return any(m.ident == draft.report_ref and self._reports[m.ident] == primary.identifier
+                       for m in self.reports)
+        return True
+
+    def submit_request(self, draft):
+        if not self.can_submit_request(draft):
+            return False
+        primary = CATALOG.get(draft.elements[0].kind)
         if primary and primary.correlation == 'UPLINK':
-            source = next((m for m in self.reports if m.ident == draft.report_ref), None)
-            if source is None or self.report_kind(source) != primary.identifier:
-                return False
+            source = next(m for m in self.reports if m.ident == draft.report_ref)
             self._request_draft = None
             del self._reports[source.ident]
             source.unread, source.status = False, 'CLOSED'

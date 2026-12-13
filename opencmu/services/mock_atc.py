@@ -6,6 +6,7 @@ log and correlates inbound envelopes to local message IDs. No real clearances.
 from dataclasses import dataclass
 from typing import Protocol
 import re
+from .atc_interface import RequestCapabilities
 from .virtual_atc import VirtualATC, SCENARIOS
 
 
@@ -106,6 +107,8 @@ class MockServer:
 class MockNetworkATC(VirtualATC):
     """Opt-in test service. No live transport, no persistent test history."""
     mock_network = True
+    capabilities = RequestCapabilities(local_structured=True, simulated_remote=True)
+
 
     def __init__(self, server=None, *, structured_requests=False):
         super().__init__(structured_requests=structured_requests)
@@ -202,7 +205,7 @@ class MockNetworkATC(VirtualATC):
         return super().respond(msg,response)
 
     def request(self,text):
-        if not self.active or not text.strip(): return False
+        if not self.capabilities.simulated_remote or not self.active or not text.strip(): return False
         try: self.transport.request(self.remote_session,self.next_id,text)
         except TransportError as e: self.error = str(e); return False
         self.record('TX',text,status='SENT',unread=False,response_required=False)
