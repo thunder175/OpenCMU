@@ -6,6 +6,8 @@ from ..services.virtual_atc import VirtualATC
 from ..services.atc_interface import ATCService
 from ..services.cpdlc_codec import response_wire_text
 from .diagnostics import render_recovery
+from ..profiles.base import menu_action, render_menu_items
+from ..profiles.boeing import PEGASUS_ATC
 from ..services.structured_atc import RequestReply, live_request_body, normalize_request
 
 REQUEST_KEYS = {1: 'ALTITUDE', 2: 'SPEED', 4: 'ROUTE', 7: 'VOICE'}
@@ -14,7 +16,8 @@ ENTRY_SCREENS = frozenset((*REQUEST_PAGES.values(), 'REQUEST ENTRY'))
 REQUEST_FIELDS = {'ALTITUDE': 'ALTITUDE / FL', 'SPEED': 'SPEED / MACH', 'ROUTE': 'ROUTE'}
 
 class ATCPages:
-    def __init__(self, service: ATCService = None):
+    def __init__(self, service: ATCService = None, *, layout=PEGASUS_ATC):
+        self.layout = layout
         self.service = service if service is not None else VirtualATC()
         self.screen = 'LOGON'
         self.station = ''
@@ -173,18 +176,21 @@ class ATCPages:
                 else: c.notice=getattr(svc,'error','') or 'ENTER DEMO / FLT NO'
             elif code==6: self.go('INDEX')
         elif s=='INDEX':
-            if code==5: self.go('LOGON')
-            elif code==4: self.log_scope='CURRENT'; self.go('LOG')
-            elif code == (6 if live_sim else 1):
-                self.log_scope='ARCHIVE'; self.go('LOG')
-            elif code == 2 and self.request_available:
-                self.clear_request()
-                self.go('REQUEST')
-            elif code==3 and svc.active and not external: self.go('TEST SCENARIOS')
-            elif code==9 and svc.active and not external: self.go('FREE TEXT')
-            elif code==11 and svc.active and not external:
-                if not svc.inject(): c.notice='TEST MESSAGE BLOCKED'; return
-                c.notice='MOCK MESSAGE QUEUED' if getattr(svc,'mock_network',False) and not svc.online else 'LOCAL TEST MSG RECEIVED'
+            items, capabilities = self.index_menu()
+            action = menu_action(items, code, capabilities)
+            if action in ('CURRENT', 'ARCHIVE'):
+                self.log_scope = action
+                self.go('LOG')
+            elif action == 'INJECT':
+                if not svc.inject():
+                    c.notice = 'TEST MESSAGE BLOCKED'
+                else:
+                    c.notice = ('MOCK MESSAGE QUEUED' if getattr(svc, 'mock_network', False) and not svc.online
+                                else 'LOCAL TEST MSG RECEIVED')
+            elif action:
+                if action == 'REQUEST':
+                    self.clear_request()
+                self.go(action)
         elif s == 'REQUEST':
             if code == 6:
                 self.go('INDEX')
@@ -378,6 +384,16 @@ class ATCPages:
                 self.request_seen.clear()
                 self.go('VERIFY REQUEST')
 
+    def index_menu(self):
+        service = self.service
+        capabilities = []
+        if self.request_available:
+            capabilities.append('REQUEST')
+        if service.active and not getattr(service, 'network_atc', False):
+            capabilities.append('LOCAL ACTIVE')
+        items = self.layout.live_index if getattr(service, 'live_sim', False) else self.layout.fixture_index
+        return items, capabilities
+
     def valid_request_entry(self, value):
         if getattr(self.service, 'live_sim', False):
             return live_request_body(self.request_kind, value) is not None
@@ -502,22 +518,9 @@ class ATCPages:
             if getattr(svc, 'storage_error', False): f.put(8,'LOG STORAGE ERROR',size=1)
             f.pair(12,'<ATC INDEX','')
         elif s=='INDEX':
-            f.heading('ATC INDEX')
-            if live_sim:
-                f.pair(2, 'EMERG INOP', 'POS RPT INOP', size=1)
-                f.pair(4, '<REQUEST' if self.request_available else 'REQUEST INOP', 'EXPECT INOP', size=1)
-                f.pair(6, 'RPT INOP', 'FREE TEXT INOP', size=1)
-                f.pair(8, '<LOG', 'CLRNC INOP')
-                f.pair(10, '<LOGON/STATUS', 'VOICE INOP')
-                f.pair(12, '<ARCHIVE')
-            else:
-                f.pair(2, '<ARCHIVE')
-                if self.request_available:
-                    f.pair(4, '<REQUEST')
-                f.pair(8, '<LOG')
-                f.pair(10, '<LOGON/STATUS', 'TEST MSG>' if svc.active and not external else '')
-                if svc.active and not external:
-                    f.pair(6, '<TEST CASES', 'FREE TEXT>')
+            f.heading(self.layout.headings.get('INDEX', 'ATC INDEX'))
+            items, capabilities = self.index_menu()
+            render_menu_items(f, items, capabilities)
             if getattr(svc, 'storage_error', False):
                 f.put(11, 'LOG STORAGE ERROR', size=1)
             if svc.unread:

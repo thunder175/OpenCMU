@@ -9,7 +9,8 @@ from ..display.renderer import Frame, ROWS, COLS
 from ..core.keys import CHARS
 ICAO = lambda s: bool(re.fullmatch(r'[A-Z]{4}',s))
 
-from ..pages.catalog import MENUS, TITLES, UNAVAILABLE
+from ..profiles.base import menu_action
+from ..profiles.boeing import PEGASUS
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
 from ..pages.atc import ATCPages
@@ -24,7 +25,8 @@ from ..services.telemetry.model import NullTelemetry
 
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None,
-                 lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None):
+                 lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None, presentation=PEGASUS):
+        self.presentation = presentation
         self.flight_pages = flight_pages
         self.airline = airline
         self.telemetry = telemetry if telemetry is not None else NullTelemetry()
@@ -37,7 +39,7 @@ class CDU:
         self.loadsheet_review = None
         self.pac_pages = LoadsheetPages()
         self.loadsheet_confirm = False
-        self.atc=ATCPages(service=atc_service)
+        self.atc=ATCPages(service=atc_service, layout=presentation.atc)
         self.link=link; self.mode=0; self.screen='HOME'; self.stack=[]
         self.scratch=''; self.notice=''; self.confirm=None; self.page=0; self.detail=0
         self.selected=None
@@ -179,9 +181,11 @@ class CDU:
             self.loadsheet_confirm = False
         if not self.mode: return
         if self.mode == SYSTEM_MENU and self.screen == 'SYSTEM MENU':
-            if code == 2: self.select(2)
-            elif code == 3: self.select(1)
-            elif code == 10: self.go('SYSTEM CONFIG')
+            target = menu_action(self.presentation.system_menu, code)
+            if isinstance(target, int):
+                self.select(target)
+            elif target is not None:
+                self.go(target)
             return
         if self.screen == ATIS_STATIONS and code in (28, 29):
             self.atis.station_key(self, code)
@@ -307,10 +311,10 @@ class CDU:
         if s in ('LOADSHEET', 'LOADSHEET SEND', 'LOADSHEET REVIEW'):
             self.loadsheet_key(code)
             return
-        if s in MENUS:
-            if code in MENUS[s]:
-                target = MENUS[s][code][1]
-                if target in UNAVAILABLE:
+        if s in self.presentation.aoc.menus:
+            if code in self.presentation.aoc.menus[s]:
+                target = self.presentation.aoc.menus[s][code][1]
+                if target in self.presentation.aoc.unavailable:
                     self.notice = 'FUNCTION NOT AVAILABLE'
                 else:
                     self.go(target)
@@ -448,7 +452,7 @@ class CDU:
     def render(self):
         if self.mode==1: return self.atc.render(self)
         if self.screen == 'SYSTEM MENU':
-            return render_menu().encode()
+            return render_menu(self.presentation).encode()
         if self.screen in CONFIG_SCREENS:
             return self.config.render(self).encode()
         frame=Frame()
@@ -466,7 +470,7 @@ class CDU:
                 center(11, utc, 1)
             pair(12,left,right)
         s=self.screen
-        heading(TITLES.get(s,'ACARS '+s))
+        heading(self.presentation.aoc.headings.get(s,'ACARS '+s))
         pending='MSG*' if self.unread() else ''
         if s == 'DETAIL':
             footer(right='REPLY>' if not self.link.busy and self.reply_address() else '')
@@ -520,11 +524,11 @@ class CDU:
                 pair(10, '', 'MARK RECEIVED>')
         elif self.flight_pages and s in FLIGHT_SCREENS:
             self.flight_pages.render(self,frame)
-        elif s in MENUS:
+        elif s in self.presentation.aoc.menus:
             for i in range(1,6):
-                l=MENUS[s].get(i); r=MENUS[s].get(i+6)
-                left_inop = l and l[1] in UNAVAILABLE
-                right_inop = r and r[1] in UNAVAILABLE
+                l=self.presentation.aoc.menus[s].get(i); r=self.presentation.aoc.menus[s].get(i+6)
+                left_inop = l and l[1] in self.presentation.aoc.unavailable
+                right_inop = r and r[1] in self.presentation.aoc.unavailable
                 if left_inop or right_inop:
                     label(2*i-1, 'INOP' if left_inop else '', 'INOP' if right_inop else '')
                 pair(2*i, ('' if left_inop else '<')+l[0] if l else '',
@@ -595,7 +599,7 @@ class CDU:
             pair(10,'','ENTER*')
         elif s in ('INBOX','OUTBOX'):
             items=self.list_items(); count=max(1,(len(items)+4)//5); self.page=min(self.page,count-1)
-            heading(TITLES[s],f'{self.page+1}/{count}')
+            heading(self.presentation.aoc.headings[s],f'{self.page+1}/{count}')
             time_column = 10
             label(1, 'TYPE', 'STATUS')
             put(1, 'UTC', at=time_column, size=1)
@@ -608,7 +612,7 @@ class CDU:
                 pair(row, '', 'SENT>' if s=='OUTBOX' else 'NEW>' if m.get('unread') else 'OLD>')
             if not items: center(6,'NO MESSAGES')
         elif s=='DETAIL':
-            pages=self.message_pages(); heading(TITLES[s],f'{self.detail+1}/{len(pages)}')
+            pages=self.message_pages(); heading(self.presentation.aoc.headings[s],f'{self.detail+1}/{len(pages)}')
             m = self.selected
             body_row = 3
             if m:
