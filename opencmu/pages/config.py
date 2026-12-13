@@ -6,6 +6,8 @@ from .. import __version__
 from ..core.configuration import read_settings, save_airline, save_settings_section, settings_snapshot
 from ..display.renderer import COLS, Frame
 from .diagnostics import DETAILS, DIAGNOSTIC_TITLES, RECOVERY, render_details, render_recovery
+from .profile_config import ProfileEditor, render_profile
+from ..profiles.boeing import PEGASUS
 from .simbrief_config import SIMBRIEF_CONFIG, SimBriefConfig
 from .telemetry import TELEMETRY, TITLES as TELEMETRY_TITLES, render_telemetry
 from .weather_config import ATIS_RESULTS, WEATHER_CONFIG, TITLES as WEATHER_TITLES, WeatherConfig
@@ -47,9 +49,10 @@ def action(frame, code, label):
 
 
 class ConfigPages:
-    def __init__(self, root, hardware_status=None):
+    def __init__(self, root, hardware_status=None, *, presentation=PEGASUS):
         self.root = root
         self.hardware_status = hardware_status
+        self.profile_editor = ProfileEditor(root, presentation)
         settings = read_settings(root) if root is not None else {}
         display = settings.get('display')
         self.simbrief = SimBriefConfig(root, settings.get('simbrief'))
@@ -150,6 +153,17 @@ class ConfigPages:
             c.scratch = ''
             c.back()
             return
+        if s == 'CONFIG AIRCRAFT':
+            if code == 7 and self.profile_editor.ready:
+                self.profile_editor.cycle()
+            elif code == 11 and self.profile_editor.dirty:
+                try:
+                    self.profile_editor.save()
+                except (OSError, ValueError) as error:
+                    c.notice = str(error) if isinstance(error, ValueError) else 'CONFIG NOT SAVED'
+                else:
+                    c.notice = 'CDU PROFILE SAVED'
+            return
         if s in WEATHER_TITLES:
             self.weather.key(c, code, self)
             return
@@ -201,6 +215,8 @@ class ConfigPages:
                 target = INDEX[code][1]
                 if target in ('CONFIG AIRLINE', 'CONFIG AOC', 'CONFIG PROFILES'):
                     self.begin()
+                elif target == 'CONFIG AIRCRAFT':
+                    self.profile_editor.begin()
                 c.go(target)
             return
         if code == 12 and s in ('CONFIG AIRLINE', 'CONFIG AOC', 'CONFIG PROFILES', 'CONFIG SAVE'):
@@ -338,9 +354,11 @@ class ConfigPages:
         screen = c.screen
         frame = Frame()
         frame.heading(TITLES[screen])
-        if screen != RECOVERY:
+        if screen not in (RECOVERY, 'CONFIG AIRCRAFT'):
             action(frame, 6, 'RETURN')
-        if screen in WEATHER_TITLES:
+        if screen == 'CONFIG AIRCRAFT':
+            render_profile(c, frame, self.profile_editor)
+        elif screen in WEATHER_TITLES:
             self.weather.render(c, frame)
         elif screen == SIMBRIEF_CONFIG:
             self.simbrief.render(c, frame)
@@ -377,7 +395,6 @@ class ConfigPages:
             lines = {
                 'CONFIG FLIGHT': (),
                 'CONFIG ATC': ('CURRENT PROFILE', self.atc_mode(c), 'EDIT IN PRIVATE SETTINGS'),
-                'CONFIG AIRCRAFT': ('SHARED CDU RUNTIME', 'AIRCRAFT EDIT UNAVAIL'),
                 'CONFIG DISPLAY': ('24 COLS / 14 ROWS', 'DISPLAY EDIT UNAVAIL'),
                 'CONFIG ABOUT': ('OPENCMU ' + __version__.upper(), 'FLIGHT SIMULATION ONLY', 'MIT LICENSE'),
             }[screen]

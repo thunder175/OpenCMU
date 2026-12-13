@@ -439,3 +439,9 @@ The shared live service follows an exact Hoppie HANDOVER from the current facili
 The source retains dialogue ownership until its LOGOFF is relayed. The target is shown separately until its matching logon acceptance, and prior messages remain attributed to their original session. A known remote rejection releases the local session for a manual logon. An unanswered relayed logon or uncertain send requires reconciliation. KUSA service and controller changes remain part of one hub session unless a supported HANDOVER explicitly names a different facility.
 
 Pegasus §17, especially figures 17-8 through 17-11, distinguishes ACT CTR from NEXT CTR during transfer. The CDU puts both identifiers on the same line to retain separate link, service and recovery controls in the existing frame. This uses the project’s Boeing 767 FCOM Revision 9 notes for concise dialogue and alert presentation. The broader FCOM review remains on the v0.8.9 roadmap. [Hoppie protocol evidence and limits](docs/HOPPIE_ICD.md#automated-facility-handoff)
+
+## Avionics profiles
+
+The terminal presentation registry controls shared menu rendering and
+navigation. Simulator adapter, CDU hardware, airline configuration and
+communications transport remain independent. [Presentation architecture](docs/AVIONICS_PROFILE_ARCHITECTURE.md)

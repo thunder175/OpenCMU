@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3 Alpha
+
+- Immutable terminal presentation profiles with staged CDU and SoftCDU selection.
+- Backward-compatible Pegasus default and a 747-400 presentation with reference-based ATC index and two-page FMC COMM in SoftCDU.
+- Profile-filtered CDU atlas and future Collins ACARS service mapping.
+
 ## 0.9.2a Alpha
 
 - FCOM-informed ATC index and dedicated request-family pages.

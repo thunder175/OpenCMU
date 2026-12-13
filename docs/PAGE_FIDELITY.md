@@ -56,3 +56,20 @@ still depends on simulator interoperability evidence.
 | 5.45.35–5.45.40 | Emergency controls indicate INOP. No simulator distress transmission or equivalent native-aircraft function is available. |
 
 The generated atlas uses OpenCMU's own frames.
+
+## v0.9.3 profiles
+
+The supplied Pegasus excerpt uses printed 17-20 and 17-30 for ATC INDEX and
+ATC REQUEST, at PDF pages 92 and 102. The 767 FCOM Section 5.45 starts at
+PDF page 955 and ends at 994. Printed 5.45.2, 5.45.11 and 5.45.33 correspond
+to PDF pages 956, 965 and 987. The BlueBird v1.01 guide was unavailable.
+The inherited AOC fidelity record remains the documented basis for those
+existing pages.
+
+| Profile | ATC / AOC coverage | Evidence |
+| --- | --- | --- |
+| 757/767 Pegasus | Existing system menu, ATC and generic company pages, including native FlightFactor coexistence | Previous functional audit and 222-frame baseline comparison |
+| 747-400 FANS | Reference-based ATC index and FMC COMM organization. Shared request and dialogue controllers, with archive access from ATC LOG. | Operator-supplied D6-30151-400 excerpt, printed 5.33.1–46 and 5.34.1–4. Offline simulation verification. Native 747 FMC integration and physical acceptance pending. |
+
+The [combined atlas](opencmu-page-atlas.html) filters by profile. See the
+[747 comparison](747_PROFILE_COMPARISON.md) and [proposed Collins requirements](737_COLLINS_REQUIREMENTS.md).

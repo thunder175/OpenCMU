@@ -10,6 +10,8 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 
+from opencmu.profiles.registry import PROFILES
+
 def main(output_dir=None):
     version = (ROOT / 'VERSION').read_text().strip()
     out = (output_dir or ROOT / 'dist') / f'OpenCMU_{version}_alpha.zip'
@@ -38,13 +40,15 @@ def main(output_dir=None):
         for name in ('PAGE_FIDELITY.md', 'AIRLINE_PROFILE.md', 'WEATHER_PROVIDERS.md', 'HOPPIE_ICD.md', 'V089_ASSESSMENT.md', 'COMMS_JOURNAL.md',
                      'TELEMETRY_ICD.md', 'TELEMETRY_ACCEPTANCE.md', 'V090_ASSESSMENT.md',
                      'OOOI.md', 'V091_ASSESSMENT.md', 'V091B_ASSESSMENT.md', 'V091C_ASSESSMENT.md',
-                     'EVENT_QUICK_START.md', 'CPDLC_INTEROPERABILITY.md', 'V092_ASSESSMENT.md', 'V092_BURNDOWN.md'):
+                     'EVENT_QUICK_START.md', 'CPDLC_INTEROPERABILITY.md', 'V092_ASSESSMENT.md', 'V092_BURNDOWN.md',
+                     'AVIONICS_PROFILE_ARCHITECTURE.md', '747_PROFILE_COMPARISON.md',
+                     '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md'):
             include(ROOT / 'docs' / name)
         for path in sorted((ROOT / 'docs' / 'profiles').glob('*.json')):
             include(path)
         for tool in ('airline_profile.py', 'integration.py', 'flight_history.py'):
             include(ROOT / 'tools' / tool)
-        atlas = html_atlas(build_pages())
+        atlas = html_atlas([page for profile in PROFILES.values() for page in build_pages(profile)])
         (out.parent / 'opencmu-page-atlas.html').write_text(atlas, encoding='utf-8', newline='\n')
         include(ROOT / 'docs/opencmu-page-atlas.html', content=atlas)
         include(ROOT / 'hardware/mobiflight/README.md')
