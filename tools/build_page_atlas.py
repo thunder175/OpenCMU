@@ -234,8 +234,13 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
     if system == 'ATC' and screen == 'INDEX':
         items, capabilities = session.cdu.atc.index_menu()
         controls += tuple(f'{item.label} → {item.action}' for item in items if item.enabled(capabilities))
+    if system == 'ATC' and screen == 'REQUEST':
+        capabilities = session.cdu.atc.request_capabilities()
+        controls += tuple(f'{item.label} → {item.action} REQUEST' for item in presentation.atc.requests
+                          if item.enabled(capabilities))
     if system == 'CONFIG' and screen == 'SYSTEM MENU':
-        controls += tuple(f'{item.label} → {item.action}' for item in presentation.system_menu)
+        destinations = {1: 'ATC', 2: 'Company communications', 'SYSTEM CONFIG': 'CONFIG index'}
+        controls += tuple(f'{item.label} → {destinations[item.action]}' for item in presentation.system_menu)
     if specific and presentation is not PEGASUS:
         figure, notes = '', 'OpenCMU provisional simulator presentation.'
     return Page(system, name, state, cells, figure, reference, notes, controls,

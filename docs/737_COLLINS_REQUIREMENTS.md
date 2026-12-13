@@ -17,6 +17,15 @@ establish a Boeing or Delta menu reconstruction. No 737 profile is registered.
 | Position reporting | Actual telemetry where available | Verified payload, trigger and effects on the active flight |
 | Maintenance | Generic airline maintenance TELEX | Operator-specific schema and approved simulated destinations |
 
+A candidate application hierarchy for source review is:
+
+- Datalink Index
+  - Preflight → initialization, flight summary and load control
+  - En-route → company messages, weather, ATIS and position reporting
+  - Postflight → flight log, fuel and closeout
+  - Miscellaneous → delay, diversion and maintenance
+  - Received messages → inbox, review and replies
+
 The future presenter can reuse one data link, the existing aircraft identity
 and engine telemetry, and independent airline and adapter selection. Operator
 specific destinations remain absent. Volume 1 ACARS documentation would not
