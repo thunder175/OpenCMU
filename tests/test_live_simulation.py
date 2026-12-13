@@ -60,6 +60,13 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         await self.poll((station, f'/data2/11/{self.atc.logon_id}/NE/LOGON ACCEPTED'))
         self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
 
+    async def test_prepared_request_is_bound_to_reviewed_peer(self):
+        await self.logon()
+        draft = self.atc.prepare_request('SPEED', '250')
+        self.atc.peer = 'SIMB'
+        self.assertFalse(self.atc.submit_request(draft))
+        self.assertEqual(len(self.packets), 1)
+
     def test_independently_supported_request_forms_are_bounded(self):
         for kind, value, expected in (
             ('ALTITUDE', 'FL350', 'REQUEST FL350'),
