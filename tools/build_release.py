@@ -42,6 +42,8 @@ def main(output_dir=None):
                      'OOOI.md', 'V091_ASSESSMENT.md', 'V091B_ASSESSMENT.md', 'V091C_ASSESSMENT.md',
                      'EVENT_QUICK_START.md', 'CPDLC_INTEROPERABILITY.md', 'V092_ASSESSMENT.md', 'V092_BURNDOWN.md',
                      'AVIONICS_PROFILE_ARCHITECTURE.md', '747_PROFILE_COMPARISON.md',
+                     'V094_DEVELOPMENT_PLAN.md', 'V094_BURNDOWN.md', 'V094_PAGES.md',
+                     'CPDLC_FUNCTIONAL_GAPS.md', 'REFERENCE_MANIFEST.md', 'DEVELOPMENT.md',
                      '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md', 'V093_ACCEPTANCE.md'):
             include(ROOT / 'docs' / name)
         for name in ("generic.json", "pagani.json", "synthetic-cargo.json"):

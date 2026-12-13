@@ -63,7 +63,7 @@ See [Hoppie interface](docs/HOPPIE_ICD.md), [747 comparison](docs/747_PROFILE_CO
 
 ## Boeing 767 presentation review
 
-The v0.8.9 review used the available Pegasus material for ATC LOG summaries and authority positions. The Boeing 767 FCOM Revision 9 sections 5.40, 5.45, 5.50 and 11.34 remain open for a follow-up when the referenced revision is available. [Presentation evidence and deviations](docs/PAGE_FIDELITY.md)
+The v0.8.9 review used the available Pegasus material for ATC LOG summaries and authority positions. The Boeing 767 FCOM Revision 9 section 5.45 was subsequently reviewed for 0.9.2a. Sections 5.40, 5.50 and 11.34 remain open for a follow-up when the referenced revision is available. [Presentation evidence and deviations](docs/PAGE_FIDELITY.md)
 
 - Review ATC dialogue status terminology, acceptance and rejection prompts, and the FCOM perspective on ATC LOG message summaries.
 - Review distinct ACARS, ATC and FMC COMM interfaces, configuration-specific datalink availability, and dedicated communications terminals.
@@ -85,3 +85,22 @@ Support concurrent current and next data authority sessions for make-before-brea
 - Keep break-before-make available for facilities that require it.
 
 Implementation depends on operational interoperability findings and corroborated protocol support.
+
+## Displaced requirements register
+
+[0.9.4 Alpha plan](docs/V094_DEVELOPMENT_PLAN.md) and [burndown](docs/V094_BURNDOWN.md)
+prioritize shared composition and evidence. Oceanic priorities above remain
+research targets. No new live capability is committed.
+
+| ID | Retained scope | Dependency |
+|---|---|---|
+| D1 | Collins 737NG ACARS | Installation-specific manuals and frame review |
+| D2 | Native Sparky 747 and Zibo 737 adapters | Separate aircraft contracts and simulator tests |
+| D3 | Additional physical CDUs including MOZA | Device bridges and hardware acceptance |
+| D4 | Simultaneous and networked terminals | Shared ownership, isolation and remote access policy |
+| D5 | Native FMC route loading and annunciators | Verified adapter data and crew controls |
+| D6 | Conventional installer, maintenance utility and updates | Backup, repair and rollback tests |
+| D7 | Additional airline dispatch, progress and PIREP integrations | Airline authorization and independent receipt |
+| D8 | ADS-C contracts and interoperability | Verified endpoint, lifecycle and cancellation. Manual CPDLC reports and network surveillance remain independent |
+| D9 | Oceanic entry and departure clearance | Regional workflows and protocol evidence |
+| D10 | Endurance and retention | Long replay, bounded journal and measured performance |
