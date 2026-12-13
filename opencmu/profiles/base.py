@@ -23,6 +23,7 @@ class ATCLayout:
     live_index: tuple[MenuItem, ...]
     fixture_index: tuple[MenuItem, ...]
     headings: Mapping[str, str]
+    requests: tuple[MenuItem, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +42,7 @@ class Presentation:
     atc: ATCLayout
     aoc: AOCLayout
     system_menu: tuple[MenuItem, ...]
+    coverage: str
 
 
 def render_menu_items(frame, items, capabilities=()):

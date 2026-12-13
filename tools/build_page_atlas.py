@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from opencmu import __version__
+from opencmu.profiles.boeing import PEGASUS
+from opencmu.profiles.registry import PROFILES
 from opencmu.core.session import Session
 from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
@@ -149,6 +151,8 @@ class Page:
     notes: str
     controls: tuple
     audit: tuple
+    profile: str = ''
+    definition: str = 'Shared'
 
 
 def text_rows(cells):
@@ -208,8 +212,9 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
           patch.object(Frame, 'center', check_center), patch.object(Frame, 'heading', check_heading)):
         cells = tuple(json.loads(session.render())['Data'])
     reference = ''
+    presentation = session.presentation
     if system == 'ATC':
-        reference = 'Pegasus'
+        reference = 'Pegasus' if presentation is PEGASUS else 'Shared Boeing FANS / OpenCMU'
         figure, notes = ATC_REFERENCES.get(variant or screen, ('', 'OpenCMU simulator extension.'))
     elif system == 'CONFIG':
         figure, notes = '', 'OpenCMU configuration. Editable airline settings apply after restart.'
@@ -220,22 +225,37 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
         figure, notes = AOC_REFERENCES.get(screen, ('', 'OpenCMU implementation or extension.'))
     name = variant or screen
     controls = (*prompts(cells), *FIELD_CONTROLS.get((system, name), ()), *controls)
+    specific = (system == 'ATC' and screen == 'INDEX' or system == 'ACARS' and screen == 'HOME'
+                or system == 'CONFIG' and screen == 'SYSTEM MENU')
+    if system == 'ACARS':
+        menu = presentation.aoc.menus.get(screen, {})
+        controls += tuple(f'{label} → {target}' for label, target in menu.values()
+                          if target not in presentation.aoc.unavailable)
+    if system == 'ATC' and screen == 'INDEX':
+        items, capabilities = session.cdu.atc.index_menu()
+        controls += tuple(f'{item.label} → {item.action}' for item in items if item.enabled(capabilities))
+    if system == 'CONFIG' and screen == 'SYSTEM MENU':
+        controls += tuple(f'{item.label} → {item.action}' for item in presentation.system_menu)
+    if specific and presentation is not PEGASUS:
+        figure, notes = '', 'OpenCMU provisional simulator presentation.'
     return Page(system, name, state, cells, figure, reference, notes, controls,
-                tuple(item for group in flaws.values() for item in group))
+                tuple(item for group in flaws.values() for item in group),
+                presentation.identifier, 'Profile-specific' if specific else 'Shared')
 
 
-def build_pages():
+def build_pages(presentation=PEGASUS):
     pages = []
     with (tempfile.TemporaryDirectory() as folder,
           patch('opencmu.core.cdu.datetime', FixedClock),
           patch('opencmu.services.atc_log.datetime', FixedClock),
           patch('opencmu.services.hoppie.datetime', FixedClock)):
         root = Path(folder)
-        (root/'config.json').write_text(json.dumps({'airline': {'preset': 'pagani-air-cargo',
-                                                               'dispatch': 'SIMDISP'}}))
+        (root/'config.json').write_text(json.dumps({'airline': {'preset': 'pagani-air-cargo', 'dispatch': 'SIMDISP'},
+                                                 'cdu': {'profile': presentation.identifier}}))
         link = Link(lambda: None, root=root, exchange=no_exchange)
         fixture_weather = FixtureWeather(clock=lambda: FIXED_UTC)
-        session = Session(lambda: None, link=link, structured_requests=True, weather_fixture=fixture_weather)
+        session = Session(lambda: None, link=link, structured_requests=True, weather_fixture=fixture_weather,
+                          presentation=presentation)
         c = session.cdu
         session.menu()
         pages.append(capture(session, 'CONFIG', 'SYSTEM MENU'))
@@ -654,39 +674,43 @@ def html_atlas(pages):
         frame_id = f'{page.system.lower()}-{slug}-{index}'
         cards.append(
             f'<article id="{frame_id}" data-category="{escape(page.system)}" '
-            f'data-page="{escape(page.screen)}" data-heading="{escape(heading)}" data-state="{escape(page.state or "default")}">'
+            f'data-page="{escape(page.screen)}" data-heading="{escape(heading)}" data-state="{escape(page.state or "default")}" '
+            f'data-profile="{escape(page.profile)}">'
             f'<h2>{escape(page.system)} · {escape(page.screen)} '
             f'<a class="permalink" href="#{frame_id}" aria-label="Link to this frame">#</a></h2>'
-            f'<p>{escape(page.state or "default")} · <strong>{status}</strong></p>'
+            f'<p>{escape(page.profile)} · {escape(page.definition)} · {escape(page.state or "default")} · <strong>{status}</strong></p>'
             f'<div class="cdu">{cells}</div><p>{escape(controls)}</p><p>{escape(meta + page.notes)}</p></article>')
     states = sorted({page.state or 'default' for page in pages})
     categories = sorted({page.system for page in pages})
+    profiles = sorted({page.profile for page in pages})
 
     def select(name, values):
         options = ''.join(f'<option>{escape(value)}</option>' for value in values)
         return f'<label>{name} <select id="{name.lower()}"><option value="">All</option>{options}</select></label>'
 
     filters = ('<label>Search pages <input id="search" type="search" placeholder="Page name"></label>'
-               + select('Category', categories) + select('State', states))
+               + select('Category', categories) + select('State', states) + select('Profile', profiles))
     script = """
 <script>
 const cards = [...document.querySelectorAll('article')];
 const search = document.getElementById('search');
 const category = document.getElementById('category');
 const state = document.getElementById('state');
+const profile = document.getElementById('profile');
 const count = document.getElementById('count');
 function filter() {
     const query = search.value.trim().toLowerCase();
     let shown = 0;
     for (const card of cards) {
         card.hidden = (category.value && card.dataset.category !== category.value) ||
+                       (profile.value && card.dataset.profile !== profile.value) ||
                        (state.value && card.dataset.state !== state.value) ||
                        ![card.dataset.page, card.dataset.heading].some(value => value.toLowerCase().includes(query));
         if (!card.hidden) shown++;
     }
     count.textContent = shown + ' / ' + cards.length + ' frames';
 }
-for (const field of [search, category, state]) field.addEventListener('input', filter);
+for (const field of [search, category, state, profile]) field.addEventListener('input', filter);
 filter();
 </script>
 """
@@ -711,8 +735,10 @@ filter();
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', nargs='?', type=Path, default=ROOT/'dist'/'opencmu-page-atlas.html')
+    parser.add_argument('--profile', choices=(*PROFILES, 'all'), default='all')
     args = parser.parse_args()
-    pages = build_pages()
+    profiles = PROFILES.values() if args.profile == 'all' else (PROFILES[args.profile],)
+    pages = [page for presentation in profiles for page in build_pages(presentation)]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html_atlas(pages), encoding='utf-8')
     print(f'{args.output} ({len(pages)} frames)')

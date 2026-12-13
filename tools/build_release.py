@@ -2,6 +2,7 @@
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+import sys
 
 if __package__:
     from .build_page_atlas import build_pages, html_atlas
@@ -9,6 +10,9 @@ else:
     from build_page_atlas import build_pages, html_atlas
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from opencmu.profiles.registry import PROFILES
 
 def main(output_dir=None):
     version = (ROOT / 'VERSION').read_text().strip()
@@ -44,7 +48,7 @@ def main(output_dir=None):
             include(path)
         for tool in ('airline_profile.py', 'integration.py', 'flight_history.py'):
             include(ROOT / 'tools' / tool)
-        atlas = html_atlas(build_pages())
+        atlas = html_atlas([page for profile in PROFILES.values() for page in build_pages(profile)])
         (out.parent / 'opencmu-page-atlas.html').write_text(atlas, encoding='utf-8', newline='\n')
         include(ROOT / 'docs/opencmu-page-atlas.html', content=atlas)
         include(ROOT / 'hardware/mobiflight/README.md')

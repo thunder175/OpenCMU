@@ -31,10 +31,19 @@ FIXTURE_INDEX = (
     MenuItem(3, 'TEST CASES', 'TEST SCENARIOS', 'LOCAL ACTIVE'),
     MenuItem(9, 'FREE TEXT', 'FREE TEXT', 'LOCAL ACTIVE'),
 )
-PEGASUS_ATC = ATCLayout('boeing-fans-pegasus', 'PEGASUS', LIVE_INDEX, FIXTURE_INDEX, MappingProxyType({}))
+REQUEST_MENU = (
+    MenuItem(1, 'ALTITUDE', 'ALTITUDE', 'ALTITUDE'),
+    MenuItem(2, 'SPEED', 'SPEED', 'SPEED'),
+    MenuItem(3, 'OFFSET INOP', 'OFFSET'),
+    MenuItem(4, 'ROUTE REQUEST', 'ROUTE', 'ROUTE'),
+    MenuItem(7, 'VOICE CONTACT', 'VOICE', 'VOICE'),
+)
+PEGASUS_ATC = ATCLayout('boeing-fans-pegasus', 'PEGASUS', LIVE_INDEX, FIXTURE_INDEX,
+                        MappingProxyType({}), REQUEST_MENU)
 OPENCMU_AOC = AOCLayout(
     'opencmu-aoc', 'OPENCMU AOC',
     MappingProxyType({name: MappingProxyType(dict(items)) for name, items in MENUS.items()}),
     MappingProxyType(dict(TITLES)), UNAVAILABLE,
 )
-PEGASUS = Presentation('boeing-757-767-pegasus', '757/767 PEGASUS', PEGASUS_ATC, OPENCMU_AOC, SYSTEM_MENU)
+PEGASUS = Presentation('boeing-757-767-pegasus', '757/767 PEGASUS', PEGASUS_ATC, OPENCMU_AOC, SYSTEM_MENU,
+                       'Default Pegasus presentation.')

@@ -28,10 +28,8 @@ def open_profile_dialog(parent, settings, cdu):
 
     def update(_event=None):
         profile = editor.staged
-        coverage = ('Shared simulator pages with a provisional FMC COMM entry.'
-                    if profile.identifier == 'boeing-747-400' else 'Default Pegasus presentation.')
         details.set(f'ATC  {profile.atc.label}\nAOC  {profile.aoc.label}\n'
-                    f'{coverage}\nSimulator aircraft / adapter  {aircraft_label(cdu)}\n'
+                    f'{profile.coverage}\nSimulator aircraft / adapter  {aircraft_label(cdu)}\n'
                     'Presentation selection does not install a native aircraft adapter.')
         save.configure(state='normal' if editor.dirty else 'disabled')
         if editor.issue:

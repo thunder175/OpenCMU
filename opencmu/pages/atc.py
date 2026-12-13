@@ -10,8 +10,7 @@ from ..profiles.base import menu_action, render_menu_items
 from ..profiles.boeing import PEGASUS_ATC
 from ..services.structured_atc import RequestReply, live_request_body, normalize_request
 
-REQUEST_KEYS = {1: 'ALTITUDE', 2: 'SPEED', 4: 'ROUTE', 7: 'VOICE'}
-REQUEST_PAGES = {kind: f'{kind} REQUEST' for kind in (*REQUEST_KEYS.values(), 'OFFSET')}
+REQUEST_PAGES = {kind: f'{kind} REQUEST' for kind in ('ALTITUDE', 'SPEED', 'OFFSET', 'ROUTE', 'VOICE')}
 ENTRY_SCREENS = frozenset((*REQUEST_PAGES.values(), 'REQUEST ENTRY'))
 REQUEST_FIELDS = {'ALTITUDE': 'ALTITUDE / FL', 'SPEED': 'SPEED / MACH', 'ROUTE': 'ROUTE'}
 
@@ -199,18 +198,18 @@ class ATCPages:
                 c.scratch = ''
             elif code == 7 and live_sim and self.request_entry:
                 self.verify_request(c)
-            elif code == 3:
-                self.go(REQUEST_PAGES['OFFSET'])
-            elif code in REQUEST_KEYS and self.request_available and (not live_sim or REQUEST_KEYS[code] in svc.request_kinds):
-                kind = REQUEST_KEYS[code]
-                if kind != self.request_kind or self.request_session != svc.session_id:
-                    self.clear_request()
-                self.request_kind = kind
-                self.request_session = svc.session_id
-                if kind != 'VOICE' and c.scratch and self.valid_request_entry(c.scratch):
-                    self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
-                    self.normalize_entry()
-                self.go(REQUEST_PAGES[kind])
+            else:
+                kind = menu_action(self.layout.requests, code, self.request_capabilities())
+                if kind and kind != 'OFFSET':
+                    if kind != self.request_kind or self.request_session != svc.session_id:
+                        self.clear_request()
+                    self.request_kind = kind
+                    self.request_session = svc.session_id
+                    if kind != 'VOICE' and c.scratch and self.valid_request_entry(c.scratch):
+                        self.request_entry = c.transfer(self.request_entry, self.valid_request_entry)
+                        self.normalize_entry()
+                if kind:
+                    self.go(REQUEST_PAGES[kind])
         elif s == REQUEST_PAGES['OFFSET']:
             if code == 6:
                 self.go('REQUEST')
@@ -384,6 +383,13 @@ class ATCPages:
                 self.request_seen.clear()
                 self.go('VERIFY REQUEST')
 
+    def request_capabilities(self):
+        if not self.request_available:
+            return ()
+        if getattr(self.service, 'live_sim', False):
+            return self.service.request_kinds
+        return ('ALTITUDE', 'SPEED', 'ROUTE', 'VOICE')
+
     def index_menu(self):
         service = self.service
         capabilities = []
@@ -529,13 +535,9 @@ class ATCPages:
                 f.pair(5, svc.station or '----', f'{len(svc.pending)} PENDING', 1)
         elif s == 'REQUEST':
             f.heading('ATC REQUEST')
-            if self.request_available:
-                f.pair(2, '<ALTITUDE', '' if live_sim else 'VOICE CONTACT>')
-                f.pair(4, '<SPEED')
-                f.pair(8, '<ROUTE REQUEST')
-            else:
+            render_menu_items(f, self.layout.requests, self.request_capabilities())
+            if not self.request_available:
                 f.put(7, 'REQUESTS UNAVAILABLE', size=1)
-            f.pair(6, '<OFFSET INOP')
             if self.request_entry:
                 f.pair(10, '<ERASE REQUEST', self.request_entry[:10])
                 if live_sim and self.request_available and not c.scratch:

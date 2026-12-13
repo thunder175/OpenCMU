@@ -669,5 +669,43 @@ def exercise_maintenance_and_history_windows():
     print('MAINTENANCE AND FLIGHT HISTORY GUI PASS')
 
 
+def exercise_avionics_profile_configuration():
+    import json
+    from tkinter import ttk
+    from opencmu.interfaces.profile_dialog import open_profile_dialog
+    from opencmu.profiles.registry import BOEING_747
+    from tools.build_page_atlas import text_rows
+
+    with tempfile.TemporaryDirectory() as folder:
+        settings = Path(folder)
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        app = Emulator(tk.Tk(), loop, settings, configuration_only=True)
+        try:
+            dialog = open_profile_dialog(app.root, settings, app.cdu)
+            panel = dialog.winfo_children()[0]
+            choices = next(child for child in panel.winfo_children() if isinstance(child, ttk.Combobox))
+            choices.current(1)
+            choices.event_generate('<<ComboboxSelected>>')
+            app.root.update()
+            controls = panel.winfo_children()[-1]
+            next(child for child in controls.winfo_children() if child.cget('text') == 'Save').invoke()
+            assert app.session.presentation.identifier != BOEING_747.identifier
+        finally:
+            app.close()
+        app = Emulator(tk.Tk(), loop, settings)
+        try:
+            assert app.session.presentation is BOEING_747 and not app.live
+            app.session.menu()
+            app.key(2)
+            assert 'FMC COMM' in text_rows(json.loads(app.session.render())['Data'])[0]
+            app.key(9)
+            assert app.cdu.screen == 'TELEX'
+        finally:
+            app.close()
+            loop.close()
+    print('AVIONICS PROFILE CONFIGURATION AND RESTART GUI PASS')
+
+
 if __name__=='__main__':
-    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates(); exercise_telemetry_fixtures(); exercise_standalone_offline_flight_record(); exercise_maintenance_and_history_windows()
+    exercise(False); exercise(True); exercise_integrated(); exercise_atc(); exercise_mock_atc(); exercise_protocol_lab(); exercise_live_simulation(); exercise_response_validation(); exercise_offline_config(); exercise_development_startup_and_fixtures(); exercise_archive_desktop(); exercise_frame_updates(); exercise_telemetry_fixtures(); exercise_standalone_offline_flight_record(); exercise_maintenance_and_history_windows(); exercise_avionics_profile_configuration()
