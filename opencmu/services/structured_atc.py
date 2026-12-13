@@ -3,17 +3,25 @@ from dataclasses import dataclass
 import re
 
 
-def normalize_request(kind, value):
+def normalize_request(kind, value, *, flight_level=False):
     """Return a normalized simulator entry or None for an invalid field."""
     if not isinstance(value, str):
         return None
     value = ' '.join(value.upper().split())
     if kind == 'ALTITUDE':
+        if flight_level:
+            if re.fullmatch(r'[0-9]{3}', value):
+                value = 'FL' + value
+            elif re.fullmatch(r'[0-9]{3}00', value):
+                value = 'FL' + value[:3]
         if re.fullmatch(r'FL[0-9]{3}', value) and 180 <= int(value[2:]) <= 450:
             return value
-        if re.fullmatch(r'[0-9]{4,5}', value) and 1000 <= int(value) <= 45000 and int(value) % 100 == 0:
+        if not flight_level and re.fullmatch(r'[0-9]{4,5}', value) and 1000 <= int(value) <= 45000 and int(value) % 100 == 0:
             return f'{int(value)} FT'
     elif kind == 'SPEED':
+        if value.startswith('.'):
+            value = 'M' + value
+        value = value.removesuffix(' KT')
         if re.fullmatch(r'[0-9]{3}', value) and 100 <= int(value) <= 400:
             return f'{int(value)} KT'
         if re.fullmatch(r'M\.[0-9]{2}', value) and 40 <= int(value[2:]) <= 95:
@@ -27,21 +35,42 @@ def normalize_request(kind, value):
     return None
 
 
-LIVE_REQUEST_KINDS = frozenset(('ALTITUDE', 'SPEED', 'ROUTE'))
+@dataclass(frozen=True)
+class MessageElement:
+    identifier: str
+    family: str
+    input_field: str
+    template: str
+    response_attribute: str
+    correlation: str
+    evidence: str
+
+    def compose(self, entry):
+        value = normalize_request(self.family, entry, flight_level=self.family == 'ALTITUDE')
+        if not value or self.family == 'ROUTE' and ' ' in value:
+            return None
+        if self.family == 'SPEED' and value.endswith(' KT'):
+            value = value.removesuffix(' KT') + 'K'
+        return self.template.format(value=value)
+
+
+REQUEST_ELEMENTS = {
+    element.family: element for element in (
+        MessageElement('DM6', 'ALTITUDE', 'flight level', 'REQUEST {value}', 'Y', 'MRN',
+                       'FlyByWire, Italy proxy and December 12 operator flight'),
+        MessageElement('DM18', 'SPEED', 'knots or Mach', 'REQUEST {value}', 'Y', 'MRN',
+                       'FlyByWire and Italy proxy formats, offline verification'),
+        MessageElement('DM22', 'ROUTE', 'single direct-to fix', 'REQUEST DIRECT TO {value}', 'Y', 'MRN',
+                       'FlyByWire and Italy proxy formats, offline verification'),
+    )
+}
+LIVE_REQUEST_KINDS = frozenset(REQUEST_ELEMENTS)
 
 
 def live_request_body(kind, entry):
-    """Build only the independently corroborated pilot request forms."""
-    value = normalize_request(kind, entry)
-    if not value:
-        return None
-    if kind == 'ALTITUDE' and value.startswith('FL'):
-        return f'REQUEST {value}'
-    if kind == 'SPEED':
-        return 'REQUEST ' + (value if value.startswith('M.') else value.removesuffix(' KT') + 'K')
-    if kind == 'ROUTE' and ' ' not in value:
-        return f'REQUEST DIRECT TO {value}'
-    return None
+    """Build only individually verified simulator request elements."""
+    element = REQUEST_ELEMENTS.get(kind)
+    return element.compose(entry) if element else None
 
 
 @dataclass(frozen=True, eq=False)

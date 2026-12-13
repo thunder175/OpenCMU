@@ -1,11 +1,13 @@
 """Opt-in Hoppie CPDLC for flight simulation and offline protocol fixtures.
 For flight simulation only. Facility transfers use explicit simulation protocol messages.
 """
+import asyncio
 from dataclasses import dataclass
 from hashlib import sha256
 
 from .atc_log import ATCLog
 from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
+from .cpdlc_history import LiveHistory
 from .hoppie import CALL
 from .cpdlc_handoff import HANDOFF_TIMEOUT, Handoff, handoff_destination, valid_facility
 from .structured_atc import LIVE_REQUEST_KINDS, RequestDraft, live_request_body
@@ -65,7 +67,7 @@ class LiveATC(ATCLog):
     network_atc = True
     require_review = True
 
-    def __init__(self, link, *, validation_peers=()):
+    def __init__(self, link, *, validation_peers=(), history_path=None):
         super().__init__()
         self.live_sim = not validation_peers
         if self.live_sim and link.mode != 'live':
@@ -91,6 +93,17 @@ class LiveATC(ATCLog):
         self.service_availability = 'UNKNOWN'
         self.refs={}; self.seen={}; self.next_min=1; self.logon_id=None
         self.duplicates=0; self.rejected=0; self.inflight=False
+        self.history = LiveHistory(history_path) if self.live_sim and history_path is not None else None
+        self.wire_history = {}
+        self.history_save = None
+        if self.history:
+            for message, station, wire in self.history.read():
+                self.archive.append(message)
+                self.session_stations[message.session] = station
+                if wire:
+                    self.wire_history[message.ident] = wire
+            self.session_id = max(message.session for message in self.archive) + 1 if self.archive else 0
+            self.next_id = max((message.ident for message in self.archive), default=0) + 1
         link.cpdlc_handler=self
 
     def _journal_state(self, event, previous, outcome):
@@ -102,6 +115,7 @@ class LiveATC(ATCLog):
         self.state = state
         if previous != state:
             self._journal_state('session_state', previous, state)
+            self.save()
 
     def _set_service(self, state):
         previous = self.service_availability
@@ -120,7 +134,39 @@ class LiveATC(ATCLog):
                                 min=packet.min if packet else None, mrn=packet.mrn if packet else None)
         return False
 
+    @property
+    def storage_error(self):
+        return bool(self.history and self.history.error)
+
+    def save(self):
+        if not self.history or self.history_save is not None:
+            return
+        try:
+            self.history_save = asyncio.get_running_loop().call_soon(self.flush_history)
+        except RuntimeError:
+            self.flush_history()
+
+    def flush_history(self):
+        self.history_save = None
+        if self.history:
+            self.history.write(self.archive + self.messages, self.session_stations, self.wire_history)
+
+    def related_message(self, message):
+        packet = self.wire_history.get(message.ident)
+        if packet is None:
+            return None
+        for other in self.archive + self.messages:
+            if other.session != message.session or other.direction == message.direction:
+                continue
+            wire = self.wire_history.get(other.ident)
+            if wire is not None and (packet[1] == wire[0] or wire[1] == packet[0]):
+                return other
+        return None
+
     def _journal_message(self, message, packet=None, *, review=False):
+        if packet is not None and self.live_sim:
+            self.wire_history[message.ident] = (packet.min, packet.mrn, packet.ra, packet.body)
+            self.save()
         if self.link.journal is None:
             return
         fields = {}
@@ -139,7 +185,7 @@ class LiveATC(ATCLog):
         return message
 
     @classmethod
-    def from_config(cls, link, config=None):
+    def from_config(cls, link, config=None, *, history_path=None):
         """Compose an explicitly enabled live simulation profile."""
         if config is None:
             config = link.config.get('experimental_atc', {})
@@ -151,7 +197,7 @@ class LiveATC(ATCLog):
         if link.mode != 'live':
             raise ValueError('Live Simulation requires live ACARS mode')
         if profile == 'live-sim' and not {'peer', 'peers', 'peer_consent'}.intersection(config):
-            return cls(link)
+            return cls(link, history_path=history_path)
         raise ValueError('Select live-sim for authorized CPDLC or local for local ATC')
 
     @classmethod
@@ -710,6 +756,7 @@ class LiveATC(ATCLog):
             self.log_changed()
 
     def log_changed(self):
+        self.save()
         if len(self.archive) + len(self.messages) <= REVIEWED_HISTORY:
             return
         self._log_changes += 1
@@ -737,6 +784,7 @@ class LiveATC(ATCLog):
                           if message.ident not in discarded}
         for ident in discarded:
             self.refs.pop(ident, None)
+            self.wire_history.pop(ident, None)
         retained_sessions = {message.session for message in self.archive} | {self.session_id}
         self.session_stations = {session: station for session, station in self.session_stations.items()
                                  if session in retained_sessions}

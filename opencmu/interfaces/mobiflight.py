@@ -64,7 +64,7 @@ class DisplayState:
         atc_service = None
         if captain:
             try:
-                atc_service = LiveATC.from_config(self.link)
+                atc_service = LiveATC.from_config(self.link, history_path=self.link.root / 'cpdlc_hardware_history.json')
             except ValueError as exc:
                 LOG.warning("Live Simulation CPDLC disabled: %s", exc)
         self.session = Session(

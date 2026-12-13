@@ -104,6 +104,34 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
         await self.logon('ENO6')
         self.assertEqual(self.atc.current_authority, 'ENO6')
 
+    async def test_history_reopens_read_only_with_session_correlations(self):
+        from opencmu.services.cpdlc_history import LiveHistory
+
+        path = self.link.root / 'history-fixture.json'
+        self.atc.history = LiveHistory(path)
+        await self.logon('ENO6')
+        self.atc.flush_history()
+        restored = LiveATC(self.link, history_path=path)
+        self.assertFalse(restored.active)
+        self.assertFalse(restored.unread)
+        tx, rx = restored.archive
+        self.assertIs(restored.related_message(tx), rx)
+        self.assertIs(restored.related_message(rx), tx)
+        self.assertEqual(restored.wire_history[rx.ident], (10, 1, 'NE', 'LOGON ACCEPTED'))
+        self.assertEqual(restored.session_stations[rx.session], 'ENO6')
+        self.assertFalse(restored.response_choices(rx))
+        self.assertFalse(restored.receive(self.link.active, 'ENO6', '/data2/11//NE/HANDOVER EDGN'))
+
+    def test_normalized_live_altitude_and_mach_values(self):
+        from opencmu.services.structured_atc import live_request_body, normalize_request
+
+        for value in ('410', 'FL410', '41000'):
+            self.assertEqual(live_request_body('ALTITUDE', value), 'REQUEST FL410')
+        self.assertEqual(normalize_request('ALTITUDE', '41000'), '41000 FT')
+        self.assertIsNone(live_request_body('ALTITUDE', '41050'))
+        for value in ('.80', 'M.80'):
+            self.assertEqual(live_request_body('SPEED', value), 'REQUEST M.80')
+
     async def test_automatic_transfer_without_atc_page_and_correlated_acceptance(self):
         await self.logon()
         self.session.select(2)

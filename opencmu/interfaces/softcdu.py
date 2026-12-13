@@ -98,7 +98,7 @@ class Emulator:
         if self.lab:
             service = self.lab.make_protocol_lab(self.link)
         elif live:
-            service = LiveATC(self.link)
+            service = LiveATC(self.link, history_path=self.settings_root / 'cpdlc_softcdu_history.json')
         elif protocol_lab:
             service = ProtocolLabATC(other_records=self.link.receive, structured_requests=True)
         elif mock_atc:
