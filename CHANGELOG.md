@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.2a Alpha
+
+- FCOM-informed ATC index and dedicated request-family pages.
+- Graphical maintenance and read-only retrieval of completed and incomplete flight records.
+- Coalesced CPDLC history persistence and focused runtime profiling.
+
+## 0.9.2 Alpha
+
+- Alphanumeric ATS facilities, stronger OOOI continuity and completed-flight history.
+- Shared request catalog, normalized live altitude and Mach entries and read-only CPDLC history.
+- SoftCDU settings and sanitized diagnostics export, plus Windows integration verification and reversible mapping repair.
+
 ## 0.9.1c alpha — TELEX usability
 
 - Reply directly from eligible ACARS message reviews. The reply copies the sender's address, confirms before replacing unsent text and returns to the original review page.

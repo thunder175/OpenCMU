@@ -48,3 +48,5 @@ desktop_preferences.json
 weather-diagnostics.jsonl*
 current_flight.json
 current_flight.lock
+
+flight_history/

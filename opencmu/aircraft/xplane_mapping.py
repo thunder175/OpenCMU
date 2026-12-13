@@ -115,8 +115,6 @@ def normalize(raw, specs=NATIVE | LANDING):
     values = {}
     count = raw.get('engine_count')
     for field, value in raw.items():
-        if field in ('flight_clock', 'uptime'):
-            continue
         if field in ('aircraft_id', 'icao_type'):
             values[field] = text_field(field, value)
         elif field in FLAGS:

@@ -555,9 +555,11 @@ def build_pages():
         pages.append(capture(session, 'ATC', 'UPLINK', 'live simulation'))
         session.key(11)
         pages.append(capture(session, 'ATC', 'VERIFY RESPONSE', 'live simulation'))
+        atc.go('INDEX')
+        pages.append(capture(session, 'ATC', 'INDEX', 'live categories and INOP functions'))
         atc.go('REQUEST')
         pages.append(capture(session, 'ATC', 'REQUEST', 'live simulation'))
-        for key, kind, entry in ((1, 'ALTITUDE', 'FL350'), (2, 'SPEED', 'M.78'), (4, 'ROUTE', 'ARTIP')):
+        for key, kind, entry in ((1, 'ALTITUDE', '41000'), (2, 'SPEED', '.80'), (4, 'ROUTE', 'ARTIP')):
             session.key(key)
             c.scratch = entry
             session.key(1)
@@ -565,7 +567,11 @@ def build_pages():
             session.key(11)
             pages.append(capture(session, 'ATC', 'VERIFY REQUEST', 'live simulation ' + kind.lower()))
             session.key(6)
-        live.receive('PAC42', 'SIMA', '/data2/22//NE/HANDOVER @SIMB@')
+        atc.go('REQUEST')
+        session.key(3)
+        pages.append(capture(session, 'ATC', 'OFFSET REQUEST', 'offset inoperative'))
+        session.key(6)
+        live.receive('PAC42', 'SIMA', '/data2/22//NE/HANDOVER @ENO6@')
         atc.go('LOGON')
         pages.append(capture(session, 'ATC', 'LOGON', 'transfer pending with source dialogue'))
         session.key(7)
@@ -580,7 +586,7 @@ def build_pages():
             done(True)  # A synthetic relay result. Nothing reaches the exchange.
             link.busy = False
         pages.append(capture(session, 'ATC', 'LOGON', 'transfer awaiting next facility'))
-        live.receive('PAC42', 'SIMB', f'/data2/23/{live.logon_id}/NE/LOGON ACCEPTED')
+        live.receive('PAC42', 'ENO6', f'/data2/23/{live.logon_id}/NE/LOGON ACCEPTED')
         pages.append(capture(session, 'ATC', 'LOGON', 'transfer complete'))
         logon = LiveATC.from_config(link, {'profile': 'live-sim'})
         atc.service = logon

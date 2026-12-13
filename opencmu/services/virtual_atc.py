@@ -7,7 +7,7 @@ import re
 import tempfile
 from .atc_interface import Message
 from .atc_log import ATCLog
-from .structured_atc import RequestDraft, RequestReply, normalize_request
+from .structured_atc import DraftElement, RequestDraft, RequestReply, normalize_request
 
 SCENARIOS = {
     'basic': ('SIMULATOR TEST MESSAGE. CONFIRM RECEIPT OF THIS LOCAL TEST. THIS MESSAGE IS NOT A CLEARANCE.', True),
@@ -103,7 +103,7 @@ class VirtualATC(ATCLog):
     def prepare_request(self, kind, entry):
         if not self.request_ready or normalize_request(kind, entry) is None:
             return None
-        self._request_draft = RequestDraft(self.session_id, kind, entry)
+        self._request_draft = RequestDraft(self.session_id, (DraftElement(kind, entry),))
         return self._request_draft
 
     def submit_request(self, draft):

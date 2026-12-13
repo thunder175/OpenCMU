@@ -37,7 +37,7 @@ class FlightLog:
                     commands[10] = ('RESUME', lambda: self.lifecycle.resume(self.telemetry.snapshot()))
         elif c.page == 1 and leg:
             for index, name in enumerate(EVENTS):
-                if name in leg.events or (not leg.complete and index == len(leg.events)):
+                if name in leg.events or not leg.complete or leg.phase == Phase.COMPLETE:
                     commands[index + 1] = (name, lambda name=name: self.lifecycle.manual(name, c.scratch))
         elif c.page == 3 and leg and self.progress and 'PENDING' in leg.reports.values():
             commands[11] = ('CANCEL PENDING', self.progress.cancel_pending)
@@ -87,7 +87,10 @@ class FlightLog:
         storage_issue = self.store.status if self.store and self.store.status != 'ACTIVE' else ''
         frame.heading(TITLES[page], f'{page+1}/{len(TITLES)}')
         if page == 0:
-            frame.put(1, self.lifecycle.phase, size=1)
+            phase = self.lifecycle.phase
+            if leg and leg.complete and leg.archive_status == 'INCOMPLETE':
+                phase = Phase.CLOSED
+            frame.put(1, phase, size=1)
             if leg:
                 frame.pair(2, leg.flight, f'{leg.origin}-{leg.destination}')
                 frame.pair(3, 'EVENT UTC', 'FUEL LB', size=1)
@@ -115,7 +118,8 @@ class FlightLog:
                 observed = review[1] if review and review[0] == name else None
                 stamp = utc_text(event.at if event else observed, precise=True)
                 frame.pair(index * 2, f'{left}{name:<3} {stamp}', event.method if event else
-                           'CHECK' if observed is not None else '')
+                           'CHECK' if observed is not None else
+                           'MISSING' if leg and any(key in leg.events for key in EVENTS[index:]) else '')
             frame.put(10, 'ENTER HHMM[SS]Z', size=1)
         elif page == 2:
             if leg:

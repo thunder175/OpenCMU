@@ -84,7 +84,8 @@ class Progress:
             event = record.events.get(name)
             if event and name not in self.seen:
                 self.seen.add(name)
-                eligible = (event.method == 'AUTO' and self.authorized and self.link.mode == 'live'
+                eligible = (event.method == 'AUTO' and len(prefix(record, name)) == EVENTS.index(name) + 1
+                            and self.authorized and self.link.mode == 'live'
                             and not record.ofp_mismatch and record.report_recipient in ('', self.policy.recipient)
                             and CALL.fullmatch(record.flight) and self.policy.recipient != record.flight
                             and self.store is not None and self.store.owner is not None)

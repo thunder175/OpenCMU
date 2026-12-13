@@ -1,4 +1,4 @@
-"""One atomically replaced flight record per private OpenCMU profile."""
+"""Atomic current and completed-leg records for the private profile."""
 import asyncio
 from dataclasses import asdict
 import json
@@ -17,7 +17,8 @@ REPORT_STATES = ('PENDING', 'SENDING', 'RELAYED', 'REJECTED', 'UNCERTAIN', 'SUPP
 
 def decode(raw):
     data = json.loads(raw)
-    if data.pop('version') != 1:
+    version = data.pop('version')
+    if version not in (1, 2):
         raise ValueError('Unknown flight record')
     record = FlightRecord(**data)
     if (not re.fullmatch('[0-9a-f]{32}', record.identifier)
@@ -27,12 +28,15 @@ def decode(raw):
             or not re.fullmatch(r'[A-Z0-9]{0,8}', record.ofp_flight)
             or not isinstance(record.aircraft, str) or len(record.aircraft) > 256
             or type(record.complete) is not bool or not isinstance(record.events, dict)
-            or set(record.events) != set(EVENTS[:len(record.events)])
+            or set(record.events) - set(EVENTS)
+            or version == 1 and set(record.events) != set(EVENTS[:len(record.events)])
             or not isinstance(record.reports, dict)
             or any(key not in EVENTS or value not in REPORT_STATES for key, value in record.reports.items())):
         raise ValueError('Invalid flight record')
     events = {}
-    for name in EVENTS[:len(record.events)]:
+    for name in EVENTS:
+        if name not in record.events:
+            continue
         event = Event(**record.events[name])
         if (not number(event.at, -86400, 1e9)
                 or event.confirmed is not None and not number(event.confirmed, event.at, 1e9)
@@ -64,10 +68,30 @@ def decode(raw):
     return record
 
 
+def encode(record):
+    return json.dumps({'version': 2, **asdict(record)}, ensure_ascii=True).encode()
+
+
+def archived_flight(root, identifier):
+    if not re.fullmatch('[0-9a-f]{32}', identifier):
+        raise ValueError('Invalid leg identifier')
+    path = Path(root) / 'flight_history' / (identifier + '.json')
+    with path.open('rb') as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError('Flight record too large')
+    record = decode(raw)
+    if record.identifier != identifier or not record.complete:
+        raise ValueError('Invalid archived flight')
+    return record
+
+
 class FlightStore:
-    def __init__(self, root, wake=lambda: None):
+    def __init__(self, root, wake=lambda: None, *, journal=None):
         self.path = Path(root) / 'current_flight.json'
+        self.history = self.path.parent / 'flight_history'
         self.wake = wake
+        self.journal = journal
         self.status = 'ACTIVE'
         self.owner = self.pending = self.task = self.record = None
         self.write_count = 0
@@ -95,7 +119,7 @@ class FlightStore:
     def update(self, record):
         if not self.owner or self.status == 'CHECK FLIGHT RECORD':
             return
-        self.pending = json.dumps({'version': 1, **asdict(record)}, ensure_ascii=True).encode()
+        self.pending = encode(record)
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -104,17 +128,28 @@ class FlightStore:
         if self.task is None or self.task.done():
             self.task = loop.create_task(self._save())
 
-    def _write(self, wire):
+    def archive(self, record):
+        if not self.owner or self.status == 'CHECK FLIGHT RECORD':
+            raise ValueError('HISTORY UNAVAILABLE')
+        try:
+            self.history.mkdir(exist_ok=True)
+            self._write(encode(record), self.history / (record.identifier + '.json'))
+        except OSError as error:
+            self._result('HISTORY SAVE FAILED')
+            raise ValueError('HISTORY SAVE FAILED') from error
+
+    def _write(self, wire, path=None):
+        path = self.path if path is None else path
         temp = None
         if len(wire) > MAX_BYTES:
             raise OSError('Flight record too large')
         try:
-            with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as stream:
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
                 temp = Path(stream.name)
                 stream.write(wire)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temp, self.path)
+            os.replace(temp, path)
         finally:
             if temp is not None:
                 temp.unlink(missing_ok=True)
@@ -123,6 +158,8 @@ class FlightStore:
         if status == 'ACTIVE':
             self.write_count += 1
         if self.status != status:
+            if status.endswith('FAILED') and self.journal:
+                self.journal('oooi', 'persistence_failure', outcome=status, throttle=True)
             self.status = status
             self.wake()
 

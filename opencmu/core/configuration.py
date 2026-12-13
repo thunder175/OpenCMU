@@ -116,3 +116,37 @@ def save_settings_section(root, previous, name, values, *, remove=()):
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)
+
+
+def save_hoppie_code(root, value):
+    """Update the private credential file without exposing its value to CDU state."""
+    value = value.strip()
+    if not value or len(value) > 256 or not value.isascii() or not value.isprintable():
+        raise ValueError('Invalid Hoppie logon code')
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / 'credentials.json'
+    try:
+        original = path.read_bytes()
+    except FileNotFoundError:
+        original = None
+    data = json.loads(original.decode('utf-8-sig')) if original is not None else {}
+    if not isinstance(data, dict):
+        raise ValueError('Check private credentials file')
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=root, delete=False) as stream:
+            temp = Path(stream.name)
+            json.dump({**data, 'hoppie_code': value}, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            latest = path.read_bytes()
+        except FileNotFoundError:
+            latest = None
+        if latest != original:
+            raise ValueError('Credential file changed')
+        os.replace(temp, path)
+    finally:
+        if temp:
+            temp.unlink(missing_ok=True)

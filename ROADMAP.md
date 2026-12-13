@@ -32,7 +32,7 @@ Initial baseline: v0.7.4b alpha. Priorities, not delivery commitments.
 | v0.9.0 | Read-only native-first aircraft telemetry and shared diagnostics |
 | v0.9.1 | Shared gate-to-gate OOOI, current-leg recovery, CDU review and authorized airline progress. FlightFactor, physical CDU and live dispatch acceptance pending |
 | v0.9.1b | TELEX completion, ACARS menu availability, first-run settings and event packaging |
-| v0.9.2 | Flight log and fuel reporting. Evaluate bounded landing summaries and observed peaks |
+| v0.9.2 | Stabilize accepted live workflows, preserve flight and CPDLC history, improve maintenance and CDU presentation |
 | v0.9.3 | Automated airline reporting |
 | v0.9.4 | Expanded hardware integration |
 | v0.9.5 | Comprehensive efficiency and endurance testing after telemetry and automated airline workflows. Reassess communications journal retention and long-duration replay capacity |

@@ -107,3 +107,27 @@ recipient. A restarted session still suppresses unsent reports.
 `RELAYED` indicates that Hoppie acknowledged relay acceptance. Dispatch
 receipt and interpretation require operator validation. Unsupported, rejected,
 or uncertain attempts require review and have no automatic retry.
+
+
+## v0.9.2 recovery and flight history
+
+After a short outage the detector may automatically rebind when aircraft and
+mapping are unchanged, both native runtime clocks advance plausibly, simulator
+UTC and ground state agree, and valid positions support continuity. The detector
+requires a fresh transition after a gap, except when its existing ON or IN
+candidate can be corroborated across the shorter arrival window. Reload,
+reposition, replay, clock discontinuity and uncertain evidence require manual
+recovery. A hardware CDU bridge interruption does not rebase native telemetry.
+
+Flight Log marks previously skipped events MISSING. For example, observed takeoff
+can record OFF after a missed OUT. Add missing times in Event Times when known.
+Totals are calculated only when their endpoint events exist. Automatic dispatch
+does not send an incomplete event prefix.
+
+At the next leg, the owning profile archives the completed current record
+under its unique ID before replacing it. Flight History lists and retrieves
+these files independently of the current leg. Optional
+`oooi.enhanced_diagnostics` enables additional detector state and candidate
+indications in the existing bounded communications journal. Initialization,
+capture, recovery, completion and persistence errors are logged as lifecycle
+events. Routine telemetry samples are excluded.

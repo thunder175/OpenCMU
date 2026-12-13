@@ -241,6 +241,44 @@ class DetectionTests(unittest.TestCase):
         event = self.lifecycle.record.events['OUT']
         self.assertEqual(event.confirmed - event.at, 24)
 
+    def test_capture_without_out_and_manual_backfill(self):
+        self.feed()
+        self.feed(4, on_ground=False, ground_speed_kt=150)
+        self.assertEqual(tuple(self.lifecycle.record.events), ('OFF',))
+        self.feed(6, on_ground=True, ground_speed_kt=25)
+        self.assertEqual(tuple(self.lifecycle.record.events), ('OFF', 'ON'))
+        self.assertIsNone(self.lifecycle.record.elapsed('OUT', 'IN'))
+        self.lifecycle.manual('OUT', '235940')
+        self.assertEqual(tuple(self.lifecycle.record.events), ('OUT', 'OFF', 'ON'))
+
+    def test_observed_taxi_and_shutdown_can_capture_in_without_on(self):
+        self.fly()
+        self.now += 5
+        self.feed(8, on_ground=True, ground_speed_kt=20, parking_brake=0)
+        self.assertNotIn('ON', self.lifecycle.record.events)
+        self.feed(2, ground_speed_kt=0, parking_brake=1, engine_running=(True, False))
+        self.assertNotIn('IN', self.lifecycle.record.events)
+        self.feed(6, beacon_on=False, engine_running=(False, False))
+        self.assertIn('IN', self.lifecycle.record.events)
+        self.assertNotIn('ON', self.lifecycle.record.events)
+        self.assertIsNone(self.lifecycle.record.elapsed('OFF', 'ON'))
+
+    def test_reconnect_checks_identity_clocks_and_position(self):
+        self.land()
+        self.feed(1, uptime=100, flight_clock=88)
+        self.store.reset(State.DISCONNECTED)
+        self.lifecycle.observe(self.store.snapshot())
+        self.store.reset(State.CONNECTING, new_context=True)
+        self.lifecycle.observe(self.store.snapshot())
+        self.feed(1, uptime=101, flight_clock=89)
+        self.assertFalse(self.lifecycle.suspended)
+        self.store.reset(State.DISCONNECTED)
+        self.lifecycle.observe(self.store.snapshot())
+        self.store.reset(State.CONNECTING, new_context=True)
+        self.lifecycle.observe(self.store.snapshot())
+        self.feed(1, uptime=1, flight_clock=1)
+        self.assertTrue(self.lifecycle.suspended)
+
     def test_airborne_initialization(self):
         self.feed(10, on_ground=False, ground_speed_kt=170)
         self.feed(10, on_ground=True, ground_speed_kt=60)
@@ -304,6 +342,70 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             resumed.start('SIM456', 'KPDX', 'KSEA')
             self.assertFalse(resumed.suspended)
             await recovered.close()
+
+    async def test_archive_preserves_each_completed_leg_with_reused_identity(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from opencmu.services.flight_store import FlightStore, archived_flight
+
+        with TemporaryDirectory() as root:
+            store = FlightStore(root)
+            flight = Detector(on_record=store.update, archive=store.archive)
+            identifiers = []
+            for _ in range(3):
+                flight.start('SIM123', 'KSEA', 'KPDX')
+                identifiers.append(flight.record.identifier)
+                flight.manual('OFF', '235940Z')
+                flight.manual('ON', '000010Z')
+                flight.manual('IN', '000100Z')
+                flight.finish()
+            await store.close()
+            self.assertEqual(len(list((Path(root) / 'flight_history').glob('*.json'))), 2)
+            earlier = archived_flight(root, identifiers[0])
+            self.assertTrue(earlier.complete)
+            self.assertNotIn('OUT', earlier.events)
+            self.assertEqual(earlier.elapsed('OFF', 'ON'), 30)
+            self.assertEqual(FlightStore(root).record.identifier, identifiers[-1])
+
+    async def test_closed_partial_leg_archives_and_is_readable(self):
+        from tempfile import TemporaryDirectory
+        from opencmu.interfaces.maintenance import historical_records, history_detail
+        from opencmu.services.flight_store import FlightStore
+
+        with TemporaryDirectory() as root:
+            store = FlightStore(root)
+            flight = Detector(on_record=store.update, archive=store.archive)
+            flight.start('SIM123', 'KSEA', 'KPDX')
+            identifier = flight.record.identifier
+            flight.manual('OUT', '235940Z')
+            flight.close_incomplete()
+            flight.start('SIM123', 'KSEA', 'KPDX')
+            await store.close()
+            [record] = historical_records(root)
+            self.assertEqual(record.identifier, identifier)
+            self.assertEqual(record.archive_status, 'INCOMPLETE')
+            self.assertEqual(record.elapsed('OUT', 'IN'), None)
+            self.assertIn('ON   MISSING', history_detail(record))
+
+    async def test_reads_version_one_then_writes_version_two(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from opencmu.services.flight_store import FlightStore
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / 'current_flight.json'
+            new = Detector()
+            new.start('SIM123', 'KSEA', 'KPDX')
+            from opencmu.services.flight_store import encode
+            original = json.loads(encode(new.record))
+            original['version'] = 1
+            path.write_text(json.dumps(original))
+            store = FlightStore(root)
+            self.assertEqual(store.record.identifier, new.record.identifier)
+            store.update(store.record)
+            await store.close()
+            self.assertEqual(json.loads(path.read_text())['version'], 2)
 
     async def test_recovery_rejects_another_aircraft(self):
         flight = Detector()

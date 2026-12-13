@@ -182,3 +182,18 @@ class PackagingTests(unittest.TestCase):
                                check=True, capture_output=True, timeout=10)
             self.assertEqual(json.loads((new_profile/'config.json').read_text()), {'mode': 'demo'})
             self.assertEqual((old_profile/'config.json').read_bytes(), previous)
+
+
+class DiagnosticPrivacyTests(unittest.TestCase):
+    def test_summary_uses_only_allowlisted_fields(self):
+        from types import SimpleNamespace
+        from opencmu.interfaces.softcdu import Emulator
+        from opencmu.services.telemetry.model import NullTelemetry
+
+        stub = SimpleNamespace(live=True, link=SimpleNamespace(active='PRIVATECALL', _credential='SECRET'),
+                               session=SimpleNamespace(telemetry=NullTelemetry(), flight_store=None))
+        summary = Emulator.diagnostic_summary(stub)
+        self.assertTrue(summary['connected'])
+        self.assertEqual(summary['telemetry_state'], 'DISABLED')
+        self.assertNotIn('SECRET', repr(summary))
+        self.assertNotIn('PRIVATECALL', repr(summary))

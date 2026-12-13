@@ -25,8 +25,8 @@ class PageAtlasTests(unittest.TestCase):
 
     def test_live_simulation_request_confirmations_are_searchable(self):
         expected = {
-            'live simulation altitude': 'REQUEST FL350',
-            'live simulation speed': 'REQUEST M.78',
+            'live simulation altitude': 'REQUEST FL410',
+            'live simulation speed': 'REQUEST M.80',
             'live simulation route': 'REQUEST DIRECT TO ARTIP',
         }
         for state, request in expected.items():
@@ -57,9 +57,9 @@ class PageAtlasTests(unittest.TestCase):
 
     def test_transfer_shows_current_and_next_authority_until_correlated_acceptance(self):
         states = {
-            'transfer pending with source dialogue': ('SIMA', 'SIMB', 'TRANSFER PENDING'),
-            'transfer awaiting next facility': ('', 'SIMB', 'TRANSFER PENDING'),
-            'transfer complete': ('SIMB', '', 'TRANSFER COMPLETE'),
+            'transfer pending with source dialogue': ('SIMA', 'ENO6', 'TRANSFER PENDING'),
+            'transfer awaiting next facility': ('', 'ENO6', 'TRANSFER PENDING'),
+            'transfer complete': ('ENO6', '', 'TRANSFER COMPLETE'),
         }
         for state, (current, target, status) in states.items():
             with self.subTest(state=state):

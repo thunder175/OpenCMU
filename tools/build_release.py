@@ -38,11 +38,12 @@ def main(output_dir=None):
         for name in ('PAGE_FIDELITY.md', 'AIRLINE_PROFILE.md', 'WEATHER_PROVIDERS.md', 'HOPPIE_ICD.md', 'V089_ASSESSMENT.md', 'COMMS_JOURNAL.md',
                      'TELEMETRY_ICD.md', 'TELEMETRY_ACCEPTANCE.md', 'V090_ASSESSMENT.md',
                      'OOOI.md', 'V091_ASSESSMENT.md', 'V091B_ASSESSMENT.md', 'V091C_ASSESSMENT.md',
-                     'EVENT_QUICK_START.md'):
+                     'EVENT_QUICK_START.md', 'CPDLC_INTEROPERABILITY.md', 'V092_ASSESSMENT.md', 'V092_BURNDOWN.md'):
             include(ROOT / 'docs' / name)
         for path in sorted((ROOT / 'docs' / 'profiles').glob('*.json')):
             include(path)
-        include(ROOT / 'tools' / 'airline_profile.py')
+        for tool in ('airline_profile.py', 'integration.py', 'flight_history.py'):
+            include(ROOT / 'tools' / tool)
         atlas = html_atlas(build_pages())
         (out.parent / 'opencmu-page-atlas.html').write_text(atlas, encoding='utf-8', newline='\n')
         include(ROOT / 'docs/opencmu-page-atlas.html', content=atlas)

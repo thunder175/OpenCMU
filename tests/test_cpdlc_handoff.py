@@ -82,6 +82,91 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
     def text(self):
         return ''.join(cell[0] if cell else ' ' for cell in json.loads(self.session.render())['Data'])
 
+    async def test_alphanumeric_station_entry_and_authorized_transfer(self):
+        from opencmu.services.cpdlc_handoff import handoff_destination
+
+        for station in ('ENO6', 'EDGN', 'EDYB', 'LONC', 'KUSA'):
+            self.assertTrue(self.atc.valid_station(station))
+        for station in ('DEMO', 'ENO', 'ENO66', 'EN-6', 'ENＯ6', 'ENı6'):
+            self.assertFalse(self.atc.valid_station(station))
+            self.assertIsNone(handoff_destination('HANDOVER ' + station))
+        for command in ('HANDOVER ENO6', 'HANDOVER @ENO6', 'HANDOVER @ENO6@'):
+            self.assertEqual(handoff_destination(command), 'ENO6')
+        await self.logon('EDGN')
+        await self.poll(('EDYB', '/data2/11//NE/HANDOVER ENO6'))
+        self.assertFalse(self.atc.handoff_pending)
+        await self.poll(('EDGN', '/data2/12//NE/HANDOVER @ENO6@'))
+        self.assertEqual(self.atc.next_authority, 'ENO6')
+        await self.poll(('ENO6', '/data2/20/3/NE/LOGON ACCEPTED'))
+        self.assertEqual(self.atc.current_authority, 'ENO6')
+
+    async def test_manual_alphanumeric_logon_acceptance(self):
+        await self.logon('ENO6')
+        self.assertEqual(self.atc.current_authority, 'ENO6')
+
+    async def test_history_reopens_read_only_with_session_correlations(self):
+        from opencmu.services.cpdlc_history import LiveHistory
+
+        path = self.link.root / 'history-fixture.json'
+        self.atc.history = LiveHistory(path)
+        await self.logon('ENO6')
+        await self.atc.flush_history()
+        restored = LiveATC(self.link, history_path=path)
+        self.assertFalse(restored.active)
+        self.assertFalse(restored.unread)
+        tx, rx = restored.archive
+        self.assertIs(restored.related_message(tx), rx)
+        self.assertIs(restored.related_message(rx), tx)
+        self.assertEqual(restored.wire_history[rx.ident], (10, 1, 'NE', 'LOGON ACCEPTED'))
+        self.assertEqual(restored.session_stations[rx.session], 'ENO6')
+        self.assertFalse(restored.response_choices(rx))
+        self.assertFalse(restored.receive(self.link.active, 'ENO6', '/data2/11//NE/HANDOVER EDGN'))
+
+    def test_multipage_offline_draft_requires_review_and_cannot_send_live(self):
+        from opencmu.core.cdu import CDU
+        from opencmu.services.structured_atc import DraftElement, RequestDraft
+        from opencmu.services.virtual_atc import VirtualATC
+        from tests.test_core import Fake
+
+        demo = VirtualATC(structured_requests=True)
+        demo.connect('DEMO', 'SIM123')
+        cdu = CDU(Fake(), atc_service=demo)
+        cdu.select(1)
+        elements = (DraftElement('ALTITUDE', 'FL410'),) * 7
+        draft = RequestDraft(demo.session_id, elements)
+        self.assertIsNone(RequestDraft(demo.session_id, elements, live=True).body)
+        demo._request_draft = cdu.atc.request_draft = draft
+        cdu.atc.request_session = demo.session_id
+        cdu.atc.go('VERIFY REQUEST')
+        cdu.key(29)
+        cdu.render()
+        cdu.key(11)
+        self.assertEqual(cdu.notice, 'REVIEW ALL PAGES')
+        cdu.key(28)
+        cdu.render()
+        cdu.key(29)
+        cdu.render()
+        cdu.key(11)
+        self.assertEqual(demo.messages[-1].body.count('FL410'), 7)
+
+    def test_normalized_live_altitude_and_mach_values(self):
+        from opencmu.services.structured_atc import live_request_body, normalize_request
+
+        for value in ('410', 'FL410', '41000'):
+            self.assertEqual(live_request_body('ALTITUDE', value), 'REQUEST FL410')
+        self.assertEqual(normalize_request('ALTITUDE', '41000'), '41000 FT')
+        self.assertIsNone(live_request_body('ALTITUDE', '41050'))
+        for value in ('.80', 'M.80'):
+            self.assertEqual(live_request_body('SPEED', value), 'REQUEST M.80')
+
+    async def test_unsolicited_advisory_remains_inert_and_keeps_sender(self):
+        await self.logon('EDGN')
+        await self.poll(('BELUX', '/data2/21//NE/ADVISORY EXERCISE'))
+        self.assertEqual(self.atc.current_authority, 'EDGN')
+        self.assertFalse(self.atc.handoff_pending)
+        self.assertEqual(self.link.dispatcher.held[-1]['peer'], 'BELUX')
+        self.assertFalse(self.atc.pending)
+
     async def test_automatic_transfer_without_atc_page_and_correlated_acceptance(self):
         await self.logon()
         self.session.select(2)
