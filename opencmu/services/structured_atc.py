@@ -44,6 +44,8 @@ class MessageElement:
     response_attribute: str
     correlation: str
     evidence: str
+    status: str = 'LIVE'
+    compatible_elements: tuple[str, ...] = ()
 
     def compose(self, entry):
         value = normalize_request(self.family, entry, flight_level=self.family == 'ALTITUDE')
@@ -73,20 +75,31 @@ def live_request_body(kind, entry):
     return element.compose(entry) if element else None
 
 
+@dataclass(frozen=True)
+class DraftElement:
+    kind: str
+    entry: str
+
+    def fixture_body(self):
+        value = normalize_request(self.kind, self.entry)
+        label = 'VOICE CONTACT' if self.kind == 'VOICE' else self.kind
+        return f'REQUEST {label} {value}'.rstrip()
+
+
 @dataclass(frozen=True, eq=False)
 class RequestDraft:
     session: int
-    kind: str
-    entry: str
+    elements: tuple[DraftElement, ...]
     live: bool = False
 
     @property
     def body(self):
         if self.live:
-            return live_request_body(self.kind, self.entry)
-        value = normalize_request(self.kind, self.entry)
-        label = 'VOICE CONTACT' if self.kind == 'VOICE' else self.kind
-        return f'REQUEST {label} {value}'.rstrip()
+            if len(self.elements) != 1:
+                return None
+            element = self.elements[0]
+            return live_request_body(element.kind, element.entry)
+        return '\n'.join(element.fixture_body() for element in self.elements)
 
 
 @dataclass(frozen=True)

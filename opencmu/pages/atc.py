@@ -473,7 +473,7 @@ class ATCPages:
                 for row, label in ((2, 'EMERGENCY INOP'), (4, 'REPORTS INOP'), (6, 'POSITION INOP'),
                                    (8, 'EXPECT INOP'), (10, 'CLEARANCE INOP')):
                     f.pair(row, '', label, size=1)
-                f.pair(11, 'VOICE INOP', 'FREE TEXT INOP', size=1)
+                f.pair(11, 'VOICE INOP', 'TEXT INOP', size=1)
             if getattr(svc, 'storage_error', False): f.put(4,'LOG STORAGE ERROR',size=1)
             if svc.unread: f.put(3,'NEW MSG IN LOG',size=1)
             if validation:

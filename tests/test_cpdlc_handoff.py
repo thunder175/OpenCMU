@@ -132,6 +132,14 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
         for value in ('.80', 'M.80'):
             self.assertEqual(live_request_body('SPEED', value), 'REQUEST M.80')
 
+    async def test_unsolicited_advisory_remains_inert_and_keeps_sender(self):
+        await self.logon('EDGN')
+        await self.poll(('BELUX', '/data2/21//NE/ADVISORY EXERCISE'))
+        self.assertEqual(self.atc.current_authority, 'EDGN')
+        self.assertFalse(self.atc.handoff_pending)
+        self.assertEqual(self.link.dispatcher.held[-1]['peer'], 'BELUX')
+        self.assertFalse(self.atc.pending)
+
     async def test_automatic_transfer_without_atc_page_and_correlated_acceptance(self):
         await self.logon()
         self.session.select(2)

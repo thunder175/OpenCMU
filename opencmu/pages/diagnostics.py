@@ -75,6 +75,8 @@ def render_details(c, frame, hardware_status):
             ('LAST UPLINK MIN', '----' if minimum is None else str(minimum)),
             ('DUPLICATES / REJECTED', f'{getattr(service, "duplicates", 0)} / {getattr(service, "rejected", 0)}'),
             ('CURRENT LINK ERROR', error),
+            ('QUARANTINED CPDLC', str(sum(row.get('kind') == 'CPDLC' for row in
+                                          getattr(getattr(link, 'dispatcher', None), 'held', ())))),
         )
         transfer = getattr(service, 'handoff', None)
         if transfer:

@@ -105,6 +105,22 @@ def registered_xplane(base):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def packaged_components():
+    root = Path(__file__).resolve().parents[1]
+    return {
+        'OpenCMU FlightFactor adapter': (root / OPENCMU, root / 'hardware' / 'mobiflight' / OPENCMU),
+        'OpenCMU Python runtime': (root / 'opencmu' / 'interfaces' / 'mobiflight.py',),
+        'FlyWithLua OpenCMU': (root / 'OpenCMU.lua', root / 'hardware' / 'flywithlua' / 'OpenCMU.lua'),
+    }
+
+
+def component_status(label, path, references):
+    if not path.is_file():
+        return 'MISSING'
+    reference = next((candidate for candidate in references.get(label, ()) if candidate.is_file()), None)
+    return 'DIFFERS FROM PACKAGE' if reference and path.read_bytes() != reference.read_bytes() else 'FOUND'
+
+
 def main():
     local = Path(os.environ.get('LOCALAPPDATA', Path.home()))
     parser = argparse.ArgumentParser(description=__doc__)
@@ -120,8 +136,9 @@ def main():
     target = files['MobiFlight associations']
     try:
         if args.action == 'verify':
+            references = packaged_components()
             for label, path in files.items():
-                print(label, 'FOUND' if path.is_file() else 'MISSING')
+                print(label, component_status(label, path, references))
             _, _, selected = mappings(target)
             for plane, row in selected.items():
                 print(plane, row['ScriptName'])

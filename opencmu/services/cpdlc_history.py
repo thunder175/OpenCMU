@@ -37,10 +37,11 @@ class LiveHistory:
                     raise ValueError('invalid message')
                 ids.add(message.ident)
                 message.unread = message.response_required = False
-                if message.status in ('PENDING', 'QUEUED', 'OPEN', 'REVIEWED', 'STANDBY', 'REPLY OPEN'):
-                    message.status = 'ARCHIVED'
                 wire = item['wire']
-                if wire is not None and (not isinstance(wire, list) or len(wire) != 4):
+                if wire is not None and (not isinstance(wire, list) or len(wire) != 4
+                                         or type(wire[0]) is not int
+                                         or wire[1] is not None and type(wire[1]) is not int
+                                         or not isinstance(wire[2], str) or not isinstance(wire[3], str)):
                     raise ValueError('invalid wire record')
                 rows.append((message, item['station'], tuple(wire) if wire else None))
             return rows

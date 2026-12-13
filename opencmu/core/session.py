@@ -25,14 +25,14 @@ class Session:
         self.link = link if link is not None else Link(wake,**options)
         root = profile_root or getattr(self.link, "root", None)
         self.settings = read_settings(root) if root is not None else {}
-        self.flight_store = FlightStore(record_root, self.oooi_changed, journal=self.link.journal_event) if record_root is not None else None
+        self.flight_store = FlightStore(record_root, self.oooi_changed, journal=getattr(self.link, 'journal_event', None)) if record_root is not None else None
         self.wake = wake
         self.lifecycle_observers = [self.oooi_changed]
         settings = self.settings.get('oooi')
         self.progress = None
         if lifecycle_owner is None:
             self.lifecycle = Detector(self.notify_lifecycle, on_record=self.record_changed, rules=Rules.load(settings), archive=self.flight_store.archive if self.flight_store else None,
-                                      journal=self.link.journal_event,
+                                      journal=getattr(self.link, 'journal_event', None),
                                       enhanced=isinstance(settings, dict) and settings.get('enhanced_diagnostics') is True)
             if self.flight_store:
                 self.lifecycle.recover(self.flight_store.record)

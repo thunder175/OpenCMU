@@ -10,7 +10,7 @@ from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_
 from .cpdlc_history import LiveHistory
 from .hoppie import CALL
 from .cpdlc_handoff import HANDOFF_TIMEOUT, Handoff, handoff_destination, valid_facility
-from .structured_atc import LIVE_REQUEST_KINDS, RequestDraft, live_request_body
+from .structured_atc import LIVE_REQUEST_KINDS, DraftElement, RequestDraft, live_request_body
 import re
 from time import monotonic
 
@@ -305,7 +305,7 @@ class LiveATC(ATCLog):
 
     def prepare_request(self, kind, entry):
         if self.request_available and live_request_body(kind, entry):
-            self._request_draft = RequestDraft(self.session_id, kind, entry, live=True)
+            self._request_draft = RequestDraft(self.session_id, (DraftElement(kind, entry),), live=True)
             return self._request_draft
         return None
 

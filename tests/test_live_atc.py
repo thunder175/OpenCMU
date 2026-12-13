@@ -55,7 +55,7 @@ class LiveTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.svc.confirm_peer_closed())
         self.assertEqual(self.link.submit('disconnect'), '')
     async def test_invalid_reply_and_isolation(self):
-        self.assertFalse(self.svc.connect('BAD9','TEST1')); self.assertFalse(self.svc.connect('SIMA','WRONG'))
+        self.assertFalse(self.svc.connect('BA-9','TEST1')); self.assertFalse(self.svc.connect('SIMA','WRONG'))
         self.assertTrue(self.svc.connect('SIMA','TEST1')); await self.transmit()
         self.link.receive([('OTHER','cpdlc','/data2/1/1/NE/LOGON ACCEPTED'),('SIMA','cpdlc','/data2/2/99/NE/LOGON ACCEPTED')]); self.assertFalse(self.svc.active); self.assertEqual(len(self.link.dispatcher.held),2)
         self.link.receive([('SIMA','cpdlc','/data2/3/1/NE/LOGON REJECTED')]); self.assertEqual(self.svc.state,'LOGON REJECTED')
