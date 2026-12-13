@@ -14,7 +14,7 @@ All layouts use original OpenCMU text and rendering. Green values and prompts, s
 | ATC LOG and archive | Pegasus 17-51 and OpenCMU extension | Right LSKs select the rendered entry. Each small header gives UTC, direction and status. Each large data row gives the first 21 characters and a right-LSK review prompt. RX/TX use the shared character set in place of arrow glyphs. Archive headers add the facility or date. Existing simulation status terms preserve distinctions such as relay delivery, uncertainty and confirmed pilot actions. Erasing, printing and automatic SEND status conversion are deferred. |
 | ATC UPLINK / DOWNLINK | Pegasus 17-21, 17-22 and 17-37 | UTC heading, message body and page count. On the final reviewed page, eligible live replies use 4L for STANDBY, 5L for a negative reply and 5R for a positive reply. The label names the reply and opens a verification page. 6R opens the log. RELATED MSG follows a retained same-session MIN/MRN counterpart. Unsupported FMC loading, printing and armed reports are omitted. |
 | VERIFY RESPONSE | Pegasus 17-25 | 5R confirms the reviewed action, 6L cancels. OpenCMU confirms supported responses with the ATS unit and local message ID. Diagnostic details report the latest uplink MIN. Reject reasons and free-text replies are omitted. |
-| ATC REQUEST and request entry | Pegasus 17-30, 17-31, 17-32, 17-34 | Altitude 1L, speed 2L and route 4L. The shared draft groups request elements. Individual live elements use normalized flight-level, IAS, Mach and single-fix entry. Offset is shown INOP. Verification pages cover every displayed offline draft page. No offset, procedures, aircraft performance, reasons or combined message elements. |
+| ATC REQUEST and request entry | Pegasus 17-30, 17-31, 17-32, 17-34 | Altitude 1L, speed 2L and route 4L. The shared draft groups request elements. Individual live elements use normalized flight-level, IAS, Mach and single-fix entry. Live offset is shown INOP. Verification pages cover every displayed offline draft page. No live offset, procedures, performance reasons or combined elements. |
 | Voice request | Pegasus 17-28, 17-29 | OpenCMU keeps its 1R shortcut on the request menu and an offline entry/verify step. Pegasus accesses voice from the INDEX. |
 | VERIFY ATC REQUEST | Pegasus 17-36 | Request review with SEND at 5R and return at 6L. Live Simulation displays the flight and station with the supported wire text. Offline fixtures retain their synthetic request forms. |
 | VERIFY LOGON, END VERIFY, PEER CLOSED, SESSION RESET, LAB RESET | OpenCMU extensions | Explicit verification, cancellation and separate peer-reconciliation paths. RESET appears when a locked session has a recovery condition or a dialogue prevents ordinary closure. CONFIG → DIAGNOSTICS → ATC RECOVERY deliberately exposes local reset when eligible, including with diagnostic mode off. RESET requires explicit review and separate remote reconciliation. It sends no LOGOFF. |
@@ -75,3 +75,33 @@ The [combined atlas](opencmu-page-atlas.html) filters by profile. See the
 [747 comparison](747_PROFILE_COMPARISON.md) and [proposed Collins requirements](737_COLLINS_REQUIREMENTS.md).
 
 The [747 rendered-page review](747_PROFILE_COMPARISON.md) places clearance and voice at 4R and 5R, with live index 3R and 6R empty. Both FMC COMM pages show the current link at 6R. These changes apply only to the 747 layout.
+
+## 0.9.4 offline Boeing pages
+
+Rendered cross-checks used the [manifest](REFERENCE_MANIFEST.md) 767 Rev 24
+5.45.13, .18 and .28 and 747 5.33.14, .17–18, .24 and .45. Both show
+altitude at 1L, cruise climb and route heading on their respective 1R,
+expectation speed at 4L and higher/lower/route at 2R–4R. Offset takes
+side plus distance at 1L. Weather at 4R selects deviation on OFFSET,
+while weather on CLIMB is a separate reason. Explicit 2L/3L climb and
+descent choices avoid inferring intent from missing aircraft state.
+Unsupported step, performance and separation actions are omitted.
+
+The [offline guide](V094_ASSESSMENT.md) records the actual keys.
+As of 0.9.4a the four Local ATC entry pages use only 6R verification. Live, legacy mock/lab and voice forms use 5R. Verification
+still uses 5R SEND. The fixture banner occupies row 11, so page count
+uses the preceding row. A populated draft blocks NEXT/PREV until erased
+or reviewed. The fixture index preserves TEST CASES at 3L and uses 4R
+for REPORT. Confirmations require manual values and never auto-send.
+The existing live presentation and native integration limits still apply.
+
+## 0.9.4a offset entry
+
+Rendered D6-30151-400 5.33.13 and 5.33.17 (excerpt 16 and 20) show
+1–99 NM and permit a distance alone. D632T001-56GEFF Rev 24 5.45.12
+and 5.45.16 (PDF 676 and 680) describe 0–99 NM with an either-side
+option. OpenCMU deliberately uses a common 1–99 NM range and requires
+explicit L or R for both DM15 and DM27. The input adapter retains
+zero-padded entries such as L020 and canonical L20NM. The numeric limit
+applies before formatting distance and side in the local message. It
+does not describe the relay or controller parser limit.

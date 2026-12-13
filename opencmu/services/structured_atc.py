@@ -1,5 +1,7 @@
 """Structured CPDLC request values for local fixtures and live simulation."""
 from dataclasses import dataclass
+from enum import Enum
+from types import MappingProxyType
 import re
 
 
@@ -9,6 +11,8 @@ def normalize_request(kind, value, *, flight_level=False):
         return None
     value = ' '.join(value.upper().split())
     if kind == 'ALTITUDE':
+        if not flight_level and re.fullmatch('[0-9]+ FT', value):
+            value = value.removesuffix(' FT')
         if flight_level:
             if re.fullmatch(r'[0-9]{3}', value):
                 value = 'FL' + value
@@ -35,42 +39,95 @@ def normalize_request(kind, value, *, flight_level=False):
     return None
 
 
+class Field(Enum):
+    LEVEL = 'flight level'
+    SPEED = 'IAS or Mach'
+    FIX = 'single fix'
+    HEADING = 'degrees'
+    OFFSET = 'side and distance in NM'
+    NONE = 'no entry'
+
+    def normalize(self, entry):
+        if not isinstance(entry, str) or not entry.isascii() or not entry.isprintable():
+            return None
+        value = entry.strip().upper()
+        if self is Field.LEVEL:
+            return normalize_request('ALTITUDE', value, flight_level=True)
+        if self is Field.SPEED:
+            return normalize_request('SPEED', value)
+        if self is Field.FIX:
+            fix = normalize_request('ROUTE', value)
+            return fix if fix and ' ' not in fix else None
+        if self is Field.HEADING and re.fullmatch(r'[0-9]{1,3}', value) and int(value) <= 360:
+            return value.zfill(3)
+        if self is Field.OFFSET:
+            match = re.fullmatch(r'([LR])([0-9]{1,3})(?:NM)?', value)
+            if match and 1 <= int(match[2]) <= 99:
+                return f'{match[1]}{int(match[2])}NM'
+        if self is Field.NONE and not value:
+            return ''
+        return None
+
+
 @dataclass(frozen=True)
 class MessageElement:
     identifier: str
     family: str
-    input_field: str
+    field: Field
     template: str
-    response_attribute: str
-    correlation: str
     evidence: str
-    status: str = 'LIVE'
+    live: bool = False
+    response_attribute: str = 'Y'
+    correlation: str = 'MRN'
     compatible_elements: tuple[str, ...] = ()
 
     def compose(self, entry):
-        value = normalize_request(self.family, entry, flight_level=self.family == 'ALTITUDE')
-        if not value or self.family == 'ROUTE' and ' ' in value:
+        value = self.field.normalize(entry)
+        if value is None:
             return None
-        if self.family == 'SPEED' and value.endswith(' KT'):
+        if self.field is Field.OFFSET:
+            side = 'LEFT' if value[0] == 'L' else 'RIGHT'
+            value = f'{value[1:]} {side}'
+        elif self.field is Field.SPEED and value.endswith(' KT'):
             value = value.removesuffix(' KT') + 'K'
         return self.template.format(value=value)
 
 
-REQUEST_ELEMENTS = {
-    element.family: element for element in (
-        MessageElement('DM6', 'ALTITUDE', 'flight level', 'REQUEST {value}', 'Y', 'MRN',
-                       'FlyByWire, Italy proxy and December 12 operator flight'),
-        MessageElement('DM18', 'SPEED', 'knots or Mach', 'REQUEST {value}', 'Y', 'MRN',
-                       'FlyByWire and Italy proxy formats, offline verification'),
-        MessageElement('DM22', 'ROUTE', 'single direct-to fix', 'REQUEST DIRECT TO {value}', 'Y', 'MRN',
-                       'FlyByWire and Italy proxy formats, offline verification'),
-    )
-}
+# Only explicitly authorized single elements can enter the live compiler.
+_ELEMENTS = (
+    MessageElement('DM6', 'ALTITUDE', Field.LEVEL, 'REQUEST {value}',
+                   'Italy proxy and December 12 operator flight', live=True),
+    MessageElement('DM18', 'SPEED', Field.SPEED, 'REQUEST {value}',
+                   'Legacy OpenCMU IAS/Mach fixtures, peer-dependent', live=True),
+    MessageElement('DM22', 'ROUTE', Field.FIX, 'REQUEST DIRECT TO {value}',
+                   'FlyByWire and Italy proxy formats', live=True),
+    MessageElement('DM8', 'ALTITUDE', Field.LEVEL, 'REQUEST CRUISE CLIMB TO {value}', 'vatSys template'),
+    MessageElement('DM9', 'ALTITUDE', Field.LEVEL, 'REQUEST CLIMB TO {value}', 'vatSys parser test',
+                   compatible_elements=('DM65',)),
+    MessageElement('DM10', 'ALTITUDE', Field.LEVEL, 'REQUEST DESCENT TO {value}', 'vatSys parser test'),
+    MessageElement('DM70', 'ROUTE', Field.HEADING, 'REQUEST HEADING {value}', 'TopSky class and vatSys template'),
+    MessageElement('DM15', 'OFFSET', Field.OFFSET, 'REQUEST OFFSET {value} OF ROUTE', 'vatSys parser test'),
+    MessageElement('DM27', 'OFFSET', Field.OFFSET, 'REQUEST WEATHER DEVIATION UP TO {value} OF ROUTE',
+                   'vatSys template'),
+    MessageElement('DM65', 'REASON', Field.NONE, 'DUE TO WEATHER', 'vatSys DM9 combination test',
+                   response_attribute='N', correlation='PARENT'),
+    MessageElement('DM49', 'EXPECT', Field.SPEED, 'WHEN CAN WE EXPECT {value}', 'vatSys template'),
+    MessageElement('DM51', 'EXPECT', Field.NONE, 'WHEN CAN WE EXPECT BACK ON ROUTE', 'vatSys template'),
+    MessageElement('DM52', 'EXPECT', Field.NONE, 'WHEN CAN WE EXPECT LOWER ALTITUDE', 'vatSys template'),
+    MessageElement('DM53', 'EXPECT', Field.NONE, 'WHEN CAN WE EXPECT HIGHER ALTITUDE', 'vatSys template'),
+    MessageElement('DM54', 'EXPECT', Field.LEVEL, 'WHEN CAN WE EXPECT CRUISE CLIMB TO {value}', 'vatSys template'),
+    MessageElement('DM32', 'REPORT', Field.LEVEL, 'PRESENT ALTITUDE {value}', 'vatSys template',
+                   response_attribute='N', correlation='UPLINK'),
+    MessageElement('DM34', 'REPORT', Field.SPEED, 'PRESENT SPEED {value}', 'vatSys template',
+                   response_attribute='N', correlation='UPLINK'),
+)
+CATALOG = MappingProxyType({item.identifier: item for item in _ELEMENTS})
+REQUEST_ELEMENTS = MappingProxyType({item.family: item for item in CATALOG.values() if item.live})
 LIVE_REQUEST_KINDS = frozenset(REQUEST_ELEMENTS)
 
 
 def live_request_body(kind, entry):
-    """Build only individually verified simulator request elements."""
+    """The family API deliberately excludes arbitrary IDs and combinations."""
     element = REQUEST_ELEMENTS.get(kind)
     return element.compose(entry) if element else None
 
@@ -81,7 +138,11 @@ class DraftElement:
     entry: str
 
     def fixture_body(self):
+        if self.kind in CATALOG:
+            return CATALOG[self.kind].compose(self.entry)
         value = normalize_request(self.kind, self.entry)
+        if value is None:
+            return None
         label = 'VOICE CONTACT' if self.kind == 'VOICE' else self.kind
         return f'REQUEST {label} {value}'.rstrip()
 
@@ -91,6 +152,8 @@ class RequestDraft:
     session: int
     elements: tuple[DraftElement, ...]
     live: bool = False
+    context: tuple = ()
+    report_ref: int | None = None
 
     @property
     def body(self):
@@ -99,7 +162,17 @@ class RequestDraft:
                 return None
             element = self.elements[0]
             return live_request_body(element.kind, element.entry)
-        return '\n'.join(element.fixture_body() for element in self.elements)
+        # Preserve legacy synthetic pagination fixtures. Catalog combinations
+        # must have an explicitly compatible primary and exactly one suffix.
+        if any(element.kind in CATALOG for element in self.elements):
+            first = CATALOG.get(self.elements[0].kind)
+            if first is None or first.live or first.correlation == 'PARENT':
+                return None
+            if len(self.elements) > 1 and (len(self.elements) != 2 or
+                                           self.elements[1].kind not in first.compatible_elements):
+                return None
+        parts = [element.fixture_body() for element in self.elements]
+        return '\n'.join(parts) if parts and all(parts) else None
 
 
 @dataclass(frozen=True)

@@ -1,8 +1,11 @@
 # OpenCMU v0.9.4 Alpha — Expanded CPDLC Functionality
 
-Proposal for simulation only. Increase Boeing FANS coverage on both
-presentations. Approval of cleanup, scope and merge precedes implementation.
-Start from reconciled main. Use the [burndown](V094_BURNDOWN.md),
+Implementation authorized from PR #33 merge 0f46247. The 747, 757 and
+767 share this increment. [Candidate status](V094_ASSESSMENT.md) separates
+offline coverage from remaining gates. v0.9.5 evaluates ADS-C and oceanic
+communications subject to endpoint evidence. Collins remains optional in
+v0.9.6 and outside the v1.0 prerequisites. The following assessment records
+the starting architecture and intended direction. Use the [burndown](V094_BURNDOWN.md),
 [gap matrix](CPDLC_FUNCTIONAL_GAPS.md) and [page concepts](V094_PAGES.md).
 
 ## Architecture and debt assessment
@@ -22,7 +25,7 @@ Physical acceptance remains open. These are proposed work boundaries.
 | Maintainability improvement | OOOI recovery and current-record migration belong to the flight service. Exercise legacy records, interrupted telemetry, replay, incomplete legs and context changes without altering OOOI to supply reports. Keep unknown profile fallback, restart staging and concurrent-save protection for any new settings. |
 | Future enhancement | Lua bridge leases and physical key routing need independent PFP-4 checks. Keep device input separate from dialogue state. Multiple terminals require arbitration of outstanding confirmations before sharing one engine. |
 
-## Proposed delivery order
+## Delivery order and evidence gates
 
 1. Freeze DM6/18/22 packets and negative fixtures. Add the typed descriptor seam and test normalization twice for idempotence. Compare both profiles at the transport boundary. Preserve the current single-element live guard.
 2. Prototype standalone climb/descent and heading offline first. They need pilot inputs only. Level variants have parser test examples and heading has explicit TopSky class evidence. Resolve IAS units before changing existing behavior. Research offsets and weather next. Keep block, conditional, voice and free text gated. Test a single ordered reason pair in isolation following the [ICD](HOPPIE_ICD.md).
@@ -44,3 +47,16 @@ and identity at confirmation. AOC uses airline policy, destination, consent
 and its own formatter. ATC uses active authority, CPDLC policy and the
 selected dialogue. Never cross-send or infer ADS-C or network surveillance.
 No new telemetry subscriptions are justified by this assessment.
+
+
+## G26–27 disposition
+
+Hold DM48. The reviewed server treats the position report parameter as
+broad text, while TopSky 2.2 excludes the class. Neither provides a verified
+field schema. A manually entered position without time, provenance and
+the applicable route context risks an incomplete report. Require explicit
+selection of reported fix and time, next point and estimate, ensuing fix,
+and level when required by the eventual peer schema. Test UTC rollover,
+invalid coordinates, stale/replayed samples and route changes before any
+submission path. Never infer actual sequencing from a planned route.
+No ADS-C or automatic position path is included.

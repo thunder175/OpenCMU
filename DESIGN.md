@@ -1,6 +1,21 @@
-# OpenCMU design history through v0.9.3
+# OpenCMU design history through v0.9.4
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
+
+## v0.9.4 shared Boeing scope
+
+747/757/767 FANS, company communications and cockpit usability drive the
+design. One typed catalog indexes stable DM identifiers. Its explicit live
+subset retains the established family interface. Only VirtualATC prepares
+the expanded synthetic elements. Both layouts share request entry and
+verification. Synthetic report obligations belong to the active local
+service and disappear at session close. Review state stays terminal-local.
+No new worker, subscription, persistence writer or aircraft coupling is needed.
+
+v0.9.5 evaluates ADS-C and oceanic communications. Network contracts require
+independent endpoint evidence. Local simulations, manual position reports
+and network surveillance have distinct lifecycles and indications. Optional
+v0.9.6 Collins work retains the profile boundary without gating v1.0.
 
 ## Reference implementation
 

@@ -147,12 +147,12 @@ class StructuredRequestTests(unittest.TestCase):
         cdu.scratch = 'FL999'
         session.key(1)
         self.assertEqual(cdu.notice, 'INVALID ENTRY')
-        session.key(11)
+        session.key(12)
         self.assertEqual(pages.screen, 'ALTITUDE REQUEST')
         self.assertEqual(len(service.messages), 1)
         cdu.scratch = 'FL320'
         session.key(1)
-        session.key(11)
+        session.key(12)
         self.assertEqual(row(session.render(), 0).strip(), 'VERIFY ATC REQUEST')
         session.key(6)
         session.key(11)
@@ -161,7 +161,8 @@ class StructuredRequestTests(unittest.TestCase):
         session.key(4)
         cdu.scratch = 'DCT ABC'
         session.key(1)
-        session.key(11)
+        session.key(12)
+        self.assertIn('SEND>', row(session.render(), 10))
         session.key(11)
         self.assertEqual(pages.screen, 'LOG')
         session.key(11)

@@ -5,12 +5,13 @@ import asyncio
 from dataclasses import dataclass, replace
 from hashlib import sha256
 
+from .atc_interface import RequestCapabilities
 from .atc_log import ATCLog
 from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
 from .cpdlc_history import MAX_ROWS, LiveHistory
 from .hoppie import CALL
 from .cpdlc_handoff import HANDOFF_TIMEOUT, Handoff, handoff_destination, valid_facility
-from .structured_atc import LIVE_REQUEST_KINDS, DraftElement, RequestDraft, live_request_body
+from .structured_atc import LIVE_REQUEST_KINDS, REQUEST_ELEMENTS, DraftElement, RequestDraft
 import re
 from time import monotonic
 
@@ -70,6 +71,8 @@ class LiveATC(ATCLog):
     def __init__(self, link, *, validation_peers=(), history_path=None):
         super().__init__()
         self.live_sim = not validation_peers
+        self.capabilities = RequestCapabilities(live_transmission=self.live_sim,
+                                                protocol_dialogue=bool(validation_peers))
         if self.live_sim and link.mode != 'live':
             raise ValueError('Live Simulation requires a live link')
         self.handoff = None
@@ -317,7 +320,8 @@ class LiveATC(ATCLog):
 
     @property
     def request_available(self):
-        return (self.live_sim and self.active and self.state == 'LOGON ACCEPTED' and self.online
+        return (self.capabilities.live_transmission and self.live_sim and self.active
+                and self.state == 'LOGON ACCEPTED' and self.online
                 and not self.uncertain and not self.inflight and self._request_service_available()
                 and not self.handoff_pending and not self.pending_request and self.next_min < MAX_MESSAGE_ID)
 
@@ -325,15 +329,26 @@ class LiveATC(ATCLog):
     def request_kinds(self):
         return LIVE_REQUEST_KINDS
 
+    def request_context(self):
+        return self.peer, self.flight, self.connection_generation, self.link.connection_epoch
+
     def prepare_request(self, kind, entry):
-        if self.request_available and live_request_body(kind, entry):
-            self._request_draft = RequestDraft(self.session_id, (DraftElement(kind, entry),), live=True)
-            return self._request_draft
-        return None
+        self._request_draft = None
+        spec = REQUEST_ELEMENTS.get(kind)
+        if spec and self.request_available:
+            value = spec.field.normalize(entry)
+            if value:
+                self._request_draft = RequestDraft(self.session_id, (DraftElement(kind, value),),
+                                                   live=True, context=self.request_context())
+        return self._request_draft
+
+    def can_submit_request(self, draft):
+        return (self.request_ready and draft is not None and draft is self._request_draft
+                and draft.session == self.session_id and draft.context == self.request_context()
+                and draft.live and bool(draft.body))
 
     def submit_request(self, draft):
-        if (not self.request_ready or draft is None or draft is not self._request_draft
-                or draft.session != self.session_id):
+        if not self.can_submit_request(draft):
             return False
         min_id = self.next_min
         message = None
@@ -349,7 +364,8 @@ class LiveATC(ATCLog):
                 message.status = 'UNCERTAIN' if ok is False else 'NOT SENT'
             self._journal_message(message, packet)
 
-        if not self._send('Y', draft.body, None, complete, guard=permitted):
+        spec = REQUEST_ELEMENTS[draft.elements[0].kind]
+        if not self._send(spec.response_attribute, draft.body, None, complete, guard=permitted):
             return False
         self._request_draft = None
         message = self.record('TX', draft.body, status='QUEUED', unread=False, response_required=False)

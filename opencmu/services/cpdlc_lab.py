@@ -4,12 +4,15 @@ is parsed by the same parser used by ACARS. Termination control is a lab-only
 fixture until the external protocol is verified.
 """
 import re
+from .atc_interface import RequestCapabilities
 from .virtual_atc import VirtualATC, SCENARIOS
 from .cpdlc_codec import Packet, encode, decode, CodecError, NO_RESPONSE, RESPONSES, response_wire_text
 from .hoppie import parse_response, ProtocolError
 
 class ProtocolLabATC(VirtualATC):
     protocol_lab=True
+    capabilities = RequestCapabilities(local_structured=True, protocol_dialogue=True)
+
     def __init__(self, other_records=None, *, structured_requests=False):
         super().__init__(structured_requests=structured_requests)
         self.other_records=other_records
@@ -22,7 +25,7 @@ class ProtocolLabATC(VirtualATC):
     def locked(self): return self.state not in ('OFF','REJECTED','CLOSED')
 
     def send(self, ra, body, mrn=None):
-        if not self.online or self.uncertain:
+        if not self.capabilities.protocol_dialogue or not self.online or self.uncertain:
             self.error='LAB LINK DOWN' if not self.online else 'DELIVERY UNKNOWN'; return None
         p=Packet(self.out_id,mrn,ra,body); self.out_id+=1
         self.wire.append(('TX',self.station,encode(p)))

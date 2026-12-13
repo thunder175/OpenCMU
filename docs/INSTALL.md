@@ -1,4 +1,6 @@
-# Installation — v0.9.3 alpha
+# Installation — v0.9.4a alpha
+
+See the [offline CPDLC walkthrough](V094_ASSESSMENT.md) for both Boeing presentations.
 
 ## Desktop quick start
 

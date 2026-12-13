@@ -139,6 +139,15 @@ def exercise_atc():
             assert app.cdu.atc.selected.body == 'SIM REQUEST ACCEPTED'
             assert app.msg.cget('fg') != '#ffc45b'
             app.key(12); app.key(6)
+            app.key(2); app.key(1); app.key(2)
+            typechars('380'); app.key(1); app.key(10); app.key(12)
+            assert app.cdu.atc.request_draft.body == 'REQUEST CLIMB TO FL380\nDUE TO WEATHER'
+            app.key(11); app.key(6); app.key(8); app.key(10); app.key(12)
+            assert app.cdu.atc.request_draft.body == 'WHEN CAN WE EXPECT BACK ON ROUTE'
+            app.key(6); app.key(6); app.key(3); app.key(4); app.key(10); app.key(1)
+            typechars('350'); app.key(1); app.key(12); app.key(11)
+            assert app.cdu.atc.service.messages[-1].body == 'PRESENT ALTITUDE FL350'
+            app.key(6)
             app.key(5); app.key(7); app.key(11); assert not app.cdu.atc.service.active
             assert not app.link.active
         finally:

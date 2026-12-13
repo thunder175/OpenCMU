@@ -22,7 +22,12 @@ LIVE_INDEX = (
     MenuItem(11, '', None, unavailable='VOICE INOP'),
     MenuItem(6, 'ARCHIVE', 'ARCHIVE'),
 )
+FIXTURE_DIALOGUES = (
+    MenuItem(8, 'EXPECT', 'EXPECT', 'FIXTURE REQUEST'),
+    MenuItem(10, 'REPORT', 'REPORT', 'LOCAL REPORT'),
+)
 FIXTURE_INDEX = (
+    *FIXTURE_DIALOGUES,
     MenuItem(1, 'ARCHIVE', 'ARCHIVE'),
     MenuItem(2, 'REQUEST', 'REQUEST', 'REQUEST'),
     MenuItem(4, 'LOG', 'CURRENT'),
@@ -31,11 +36,13 @@ FIXTURE_INDEX = (
     MenuItem(3, 'TEST CASES', 'TEST SCENARIOS', 'LOCAL ACTIVE'),
     MenuItem(9, 'FREE TEXT', 'FREE TEXT', 'LOCAL ACTIVE'),
 )
-REQUEST_MENU = (
+BOEING_REQUESTS = (
     MenuItem(1, 'ALTITUDE', 'ALTITUDE', 'ALTITUDE'),
     MenuItem(2, 'SPEED', 'SPEED', 'SPEED'),
     MenuItem(3, 'OFFSET INOP', 'OFFSET'),
     MenuItem(4, 'ROUTE REQUEST', 'ROUTE', 'ROUTE'),
+)
+REQUEST_MENU = (*BOEING_REQUESTS,
     MenuItem(7, 'VOICE CONTACT', 'VOICE', 'VOICE'),
 )
 PEGASUS_ATC = ATCLayout('boeing-fans-pegasus', 'PEGASUS', LIVE_INDEX, FIXTURE_INDEX,

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.4a Alpha candidate
+
+- Limit shared local offsets and deviations to L/R 1–99 NM. Keep expanded composition, queries and reports in Local ATC.
+- Align verification keys with their labels and show unresolved reports independently of unread messages.
+- Preserve live request formats and document independent IAS parser results.
+
+## 0.9.4 Alpha candidate
+
+- Preserve live packets and bind prepared requests to their reviewed connection and peer.
+- Add shared offline climb, descent, cruise climb, heading, offset, weather deviation and climb with weather. Add expectation and requested present altitude/speed fixtures with explicit review.
+- Update both profile atlases and [candidate guide](docs/V094_ASSESSMENT.md). Keep new elements offline.
+- Prioritize 747/757/767. Schedule ADS-C feasibility for 0.9.5 and optional Collins for 0.9.6.
+
 ## 0.9.3 Alpha
 
 - Align 747 live ATC INDEX clearance and voice with 4R and 5R. Show actual FMC COMM status at 6R on both pages. See the [operator checks](docs/V093_ACCEPTANCE.md).

@@ -1,5 +1,11 @@
 # Roadmap
 
+Primary families are Boeing 747, 757 and 767. Favor operational completeness,
+FANS and FMC COMM fidelity, airline datalink, verified native integration
+and usable physical controls on those aircraft. Keep the
+[Collins assessment](docs/737_COLLINS_REQUIREMENTS.md) and profile extension
+points. Optional 737NG work is outside the v1.0 prerequisites.
+
 Initial baseline: v0.7.4b alpha. Updated for the v0.9.3 baseline and the December 13, 2026 planning discussion. Milestones are priorities, not delivery commitments. Historical entries describe their original scope, not current acceptance status.
 
 | Milestone | Objective |
@@ -36,9 +42,9 @@ Initial baseline: v0.7.4b alpha. Updated for the v0.9.3 baseline and the Decembe
 | v0.9.2 | Alphanumeric ATS facilities, OOOI continuity, shared request catalog, flight and CPDLC history, settings and Windows integration checks |
 | v0.9.2a | FCOM-informed ATC pages, maintenance presentation, flight history and persistence/performance refinements. PR #30 merged; physical acceptance pending |
 | v0.9.3 | Modular avionics presentation registry: Pegasus default and 747-400 profile, common communications services. PR #31 merged; offline verification recorded, physical and independent live acceptance pending |
-| v0.9.4 (planned) | Expand the shared CPDLC message catalog, with priority on oceanic pilot requests, manual reports and controller-requested reports; verify protocol and field sources before enabling |
-| v0.9.5 (planned) | Collins 737NG ACARS presentation profile, subject to suitable reference documentation |
-| v0.9.6 (planned) | ADS-C feasibility and oceanic interoperability; implement contract reporting only where the simulation protocol and ground endpoint are independently verified |
+| v0.9.4 Alpha | Expanded CPDLC functionality. Shared catalog, offline requests, expectation queries and reports. [Candidate boundaries](docs/V094_ASSESSMENT.md) |
+| v0.9.5 (planned) | ADS-C feasibility and oceanic communications. Scope depends on actual simulator endpoints and interoperability evidence |
+| v0.9.6 (optional) | Collins 737NG ACARS presentation subject to references and resources |
 | v1.0 | Stable public release following licensing, documentation, installation, performance and interoperability review |
 
 ## Cross-cutting backlog and release gates
@@ -54,8 +60,8 @@ Keep the offline regression profiles. Aircraft actions and additional hardware s
 
 ## Oceanic datalink follow-on
 
-- v0.9.4: prioritize manual and requested position reports, revised estimates, Mach and level requests, weather deviations, route amendments and level reports. Existing supported requests should be regression-tested rather than reimplemented. RCL/oceanic entry tooling requires a separate protocol and regional-procedure review.
-- v0.9.6: distinguish network-provided surveillance from an actual ADS-C contract. A CPDLC logon does not establish ADS-C reporting. Determine whether the relay and ground software support periodic, demand, event and cancellation contracts before committing to live implementation. Keep unsupported functions inert; no unsolicited reports or simulated ACTIVE indication in live mode.
+- v0.9.4 assesses manual position reporting and multiple elements. Revised estimates, fuller route revisions, conditional requests and regional clearances retain their evidence gates.
+- v0.9.5 must distinguish four cases. A network ADS-C contract requires independent endpoint evidence for negotiation, periodic, demand or event reporting and cancellation. Local reporting simulations must be marked offline. Manual CPDLC reports are crew-initiated messages. Network position surveillance is independent of both. Neither a logon nor surveillance establishes a contract. If no compatible endpoint is verified, document feasibility limits and keep any simulation local.
 - Use the shared read-only telemetry and communications engine; keep aircraft-specific presentation separate. Validate fresh position/time and any required navigation fields, omit unavailable data only where the protocol permits, and prevent duplicate or stale reports. Preserve pacing, bounded history, authority isolation and manual recovery.
 - Independently validate staffed CPDLC exchanges, report handling, facility handoffs and termination with cooperating simulation peers. Validate ADS-C with a compatible test endpoint if available. Keep voice available and never represent offline fixtures as live acceptance.
 

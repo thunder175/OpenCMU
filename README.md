@@ -4,7 +4,9 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**Alpha version v0.9.3 (merged baseline).** Source is MIT-licensed. See [PR #31](https://github.com/thunder175/OpenCMU/pull/31) for automated verification and outstanding acceptance items; this is not a declaration of a stable release.
+**v0.9.4a Alpha review candidate.** Source is MIT-licensed. See the
+[offline guide and acceptance limits](docs/V094_ASSESSMENT.md).
+The primary aircraft families are Boeing 747, 757 and 767.
 
 ## Capabilities and status
 
@@ -18,8 +20,9 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | Structured PAC loadsheets | Flight and edition checks, complete summary review, explicit acceptance, and read-only OFP comparison |
 | FlightFactor 757/767 captain PFP-4 integration via MobiFlight and FlyWithLua | 767 native display, keys and enhanced MENU user tested |
 | Local ATC and mock transport / protocol lab | User tested |
-| Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU, plus offline mock and protocol-lab fixtures |
-| Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Initial KUSA logon and unavailable controller service observed live on SoftCDU and FF767/PFP-4. Staffed two-way exchanges pending |
+| Expanded Boeing CPDLC | Local ATC only for directed levels, heading, offset, weather deviation, climb plus weather, expectation queries and local present-value reports. No new live formats |
+| Structured ATC altitude, speed, route and voice requests | DEMO on SoftCDU and the captain CDU. Legacy structured requests in Mock ATC and Protocol Lab are local records only |
+| Live Simulation CPDLC | Selectable Hoppie facilities including KUSA. Pilot-confirmed logon, supported replies, flight-level and speed requests, single-fix direct requests, logoff and read-only session archive. Verified offline. Initial KUSA logon and unavailable controller service observed live on SoftCDU and FF767/PFP-4. Staffed KUSA acceptance pending |
 | Automated CPDLC facility transfer | Exact Hoppie HANDOVER command, source dialogue completion and correlated target logon. Verified offline. Independent live acceptance pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | X-Plane 12 native telemetry | Opt-in read-only acquisition and shared engineering diagnostics. Offline verified. FlightFactor and physical acceptance pending |
@@ -27,7 +30,7 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 | Hoppie airline progress | Cumulative updates to an explicitly authorized simulation dispatch recipient. Relay and duplicate handling verified offline. Live dispatch compatibility pending |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
 | Modular avionics presentation | Pegasus default and selectable 747-400 profile in the v0.9.3 baseline. Shared services; offline profile parity verified. Physical acceptance pending |
-| Oceanic position reports and ADS-C | Native position-report and ADS controls are not implemented for live use in v0.9.3. Expanded CPDLC reports and ADS-C feasibility are planned separately; network surveillance does not imply an OpenCMU ADS-C contract |
+| Oceanic position reports and ADS-C | Native position-report and ADS controls are not implemented for live use in v0.9.4. Expanded CPDLC reports and ADS-C feasibility are planned separately; network surveillance does not imply an OpenCMU ADS-C contract |
 
 ## Quick start
 

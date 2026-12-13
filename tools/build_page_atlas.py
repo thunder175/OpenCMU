@@ -37,6 +37,7 @@ from opencmu.services.cpdlc_lab import ProtocolLabATC
 from opencmu.services.hoppie import Link
 from opencmu.services.live_atc import LiveATC
 from opencmu.services.simbrief import normalize_ofp
+from opencmu.services.mock_atc import MockNetworkATC
 from opencmu.services.virtual_atc import VirtualATC
 from opencmu.services.weather.fixtures import FixtureWeather
 from opencmu.services.weather.manager import Outcome
@@ -53,7 +54,7 @@ ATC_REFERENCES = {
     'UPLINK': ('17-21, 17-22, 17-37', 'UTC heading and pagination. Eligible Live Simulation replies use 4L standby, 5L negative and 5R positive.'),
     'VERIFY RESPONSE': ('17-25', 'Explicit confirmation. Simulated response categories and peer reference are OpenCMU-specific.'),
     'REQUEST': ('17-30', 'Altitude 1L, speed 2L and route 4L. Voice is available in offline fixtures.'),
-    'ALTITUDE': ('17-31', 'One value at 1L; no position-derived climb/descent or combined reasons.'),
+    'ALTITUDE': ('17-31', 'Local explicit direction and climb with weather. No inferred direction.'),
     'SPEED': ('17-32', 'One IAS or Mach entry at 1L. OpenCMU validates the entry.'),
     'ROUTE': ('17-34', 'Live Simulation accepts one direct fix. Offline fixtures accept a synthetic route.'),
     'VOICE': ('17-28, 17-29', 'Voice action uses an offline request entry before verification.'),
@@ -574,6 +575,73 @@ def build_pages(presentation=PEGASUS):
                     pages.append(capture(session, 'ATC', name, 'populated', variant=kind))
                 continue
             pages.append(capture(session, 'ATC', name))
+        atc.service = local
+        atc.clear_request()
+        for label, keys, value, field in (
+                ('climb with weather', (1, 2, 10), '380', 1),
+                ('descent', (1, 3), 'FL260', 1),
+                ('cruise climb', (1, 7), '410', 1),
+                ('heading', (4,), '90', 7),
+                ('lateral offset', (3,), 'L20', 1),
+                ('weather deviation', (3, 10), 'R15', 1)):
+            atc.go('REQUEST')
+            for key in keys:
+                session.key(key)
+            pages.append(capture(session, 'ATC', atc.screen, 'offline empty ' + label))
+            c.scratch = value
+            session.key(field)
+            pages.append(capture(session, 'ATC', atc.screen, 'offline ' + label))
+            session.key(12)
+            pages.append(capture(session, 'ATC', atc.screen, 'offline ' + label))
+            session.key(6)
+        atc.go('INDEX')
+        session.key(8)
+        pages.append(capture(session, 'ATC', 'EXPECT', 'empty'))
+        for key, value, label in ((1, '380', 'cruise climb'), (4, '.80', 'speed'),
+                                  (8, '', 'higher'), (9, '', 'lower'), (10, '', 'back on route')):
+            c.scratch = value
+            session.key(key)
+            pages.append(capture(session, 'ATC', atc.screen, label))
+            session.key(12)
+            pages.append(capture(session, 'ATC', atc.screen, 'expect ' + label))
+            session.key(6)
+        session.key(6)
+        session.key(10)
+        pages.append(capture(session, 'ATC', atc.screen, 'empty'))
+        session.key(6)
+        for key in (4, 5):
+            session.key(3)
+            session.key(key)
+        session.key(10)
+        for index, entry in ((1, '350'), (2, '.80')):
+            pages.append(capture(session, 'ATC', atc.screen, 'pending before ' + entry))
+            session.key(index)
+            pages.append(capture(session, 'ATC', atc.screen, 'manual before ' + entry))
+            c.scratch = entry
+            session.key(1)
+            session.key(12)
+            pages.append(capture(session, 'ATC', atc.screen, 'manual report ' + entry))
+            session.key(6)
+        atc.clear_request()
+        atc.go('INDEX')
+        for message in local.unread:
+            local.mark_read(message)
+        pages.append(capture(session, 'ATC', 'INDEX', 'read with two reports due'))
+        mock = MockNetworkATC(structured_requests=True)
+        mock.connect('DEMO', 'PAC42')
+        for name, service in (('mock', mock), ('protocol lab', lab)):
+            atc.service = service
+            atc.go('INDEX')
+            pages.append(capture(session, 'ATC', 'INDEX', name))
+            session.key(2)
+            pages.append(capture(session, 'ATC', 'REQUEST', name))
+            session.key(1)
+            c.scratch = 'FL310'
+            session.key(1)
+            pages.append(capture(session, 'ATC', atc.screen, name))
+            session.key(11)
+            pages.append(capture(session, 'ATC', atc.screen, name + ' local record'))
+            session.key(6)
         atc.service = local
         atc.log_scope = 'ARCHIVE'
         atc.go('LOG')
