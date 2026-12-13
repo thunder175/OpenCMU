@@ -6,7 +6,7 @@ and usable physical controls on those aircraft. Keep the
 [Collins assessment](docs/737_COLLINS_REQUIREMENTS.md) and profile extension
 points. Optional 737NG work is outside the v1.0 prerequisites.
 
-Initial baseline: v0.7.4b alpha. Updated for the v0.9.3 baseline and the December 13, 2026 planning discussion. Milestones are priorities, not delivery commitments. Historical entries describe their original scope, not current acceptance status.
+Initial baseline: v0.7.4b alpha. Updated for the v0.9.4a baseline and the December 13, 2026 planning discussion. Milestones are priorities, not delivery commitments. Historical entries describe their original scope, not current acceptance status.
 
 | Milestone | Objective |
 |---|---|
@@ -42,8 +42,8 @@ Initial baseline: v0.7.4b alpha. Updated for the v0.9.3 baseline and the Decembe
 | v0.9.2 | Alphanumeric ATS facilities, OOOI continuity, shared request catalog, flight and CPDLC history, settings and Windows integration checks |
 | v0.9.2a | FCOM-informed ATC pages, maintenance presentation, flight history and persistence/performance refinements. PR #30 merged; physical acceptance pending |
 | v0.9.3 | Modular avionics presentation registry: Pegasus default and 747-400 profile, common communications services. PR #31 merged; offline verification recorded, physical and independent live acceptance pending |
-| v0.9.4 Alpha | Expanded CPDLC functionality. Shared catalog, offline requests, expectation queries and reports. [Candidate boundaries](docs/V094_ASSESSMENT.md) |
-| v0.9.5 (planned) | ADS-C feasibility and oceanic communications. Scope depends on actual simulator endpoints and interoperability evidence |
+| v0.9.4a Alpha | Accepted development baseline at 39b6579. Expanded CPDLC functionality. Shared catalog, offline requests, expectation queries and reports. [Baseline and open checks](docs/V094_ASSESSMENT.md) |
+| v0.9.5 Alpha (proposed) | [Oceanic Communications and ADS-C Feasibility](docs/V095_DEVELOPMENT_PLAN.md). Planning only. Scope depends on actual simulator endpoints and interoperability evidence |
 | v0.9.6 (optional) | Collins 737NG ACARS presentation subject to references and resources |
 | v1.0 | Stable public release following licensing, documentation, installation, performance and interoperability review |
 
@@ -60,7 +60,7 @@ Keep the offline regression profiles. Aircraft actions and additional hardware s
 
 ## Oceanic datalink follow-on
 
-- v0.9.4 assesses manual position reporting and multiple elements. Revised estimates, fuller route revisions, conditional requests and regional clearances retain their evidence gates.
+- v0.9.4 assessed manual position reporting and multiple elements. Revised estimates, fuller route revisions, conditional requests and regional clearances retain their evidence gates.
 - v0.9.5 must distinguish four cases. A network ADS-C contract requires independent endpoint evidence for negotiation, periodic, demand or event reporting and cancellation. Local reporting simulations must be marked offline. Manual CPDLC reports are crew-initiated messages. Network position surveillance is independent of both. Neither a logon nor surveillance establishes a contract. If no compatible endpoint is verified, document feasibility limits and keep any simulation local.
 - Use the shared read-only telemetry and communications engine; keep aircraft-specific presentation separate. Validate fresh position/time and any required navigation fields, omit unavailable data only where the protocol permits, and prevent duplicate or stale reports. Preserve pacing, bounded history, authority isolation and manual recovery.
 - Independently validate staffed CPDLC exchanges, report handling, facility handoffs and termination with cooperating simulation peers. Validate ADS-C with a compatible test endpoint if available. Keep voice available and never represent offline fixtures as live acceptance.
@@ -110,3 +110,8 @@ research targets. No new live capability is committed.
 | D8 | ADS-C contracts and interoperability | Verified endpoint, lifecycle and cancellation. Manual CPDLC reports and network surveillance remain independent |
 | D9 | Oceanic entry and departure clearance | Regional workflows and protocol evidence |
 | D10 | Endurance and retention | Long replay, bounded journal and measured performance |
+| D11 | Offset redraw on dynamic capability revocation | Low priority [defensive test](docs/V094_BURNDOWN.md#baseline-disposition) |
+| D12 | IAS interoperability | Retain K. 250KT is a candidate for corroborated peer tests only |
+| D13 | Manual position, passing reports and revised estimates | [Field provenance](docs/POSITION_DATA_REQUIREMENTS.md), DM48 schema and separate dialogue evidence |
+| D14 | Native route predictions and waypoint events | FlightFactor and Sparky build-specific read-only validation |
+| D15 | ADS emergency, simultaneous contracts across authorities and company reporting | Separate permissions, installation evidence and lifecycle trials |
