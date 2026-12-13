@@ -55,3 +55,18 @@ whether optional landing capture was enabled.
    outgoing Hoppie record with displayed relay state. Repeat with reports disabled
    and confirm local OOOI continues. Record dispatch receipt separately from
    relay acknowledgement. [Network use and reporting](HOPPIE_ICD.md#airline-flight-progress)
+
+## December 12, 2026 group flight
+
+The operator reported extended FF757/PFP-4 operation with native FMC
+coexistence, two-way ACARS TELEX, persistent recent recipients, METAR, and
+load control connectivity. Staffed CPDLC covered logon, altitude request,
+clearance, MIN/MRN correlation, WILCO, dialogue closure, EDGN → EDYB transfer,
+controller termination, and logon timeout and recovery. Native telemetry
+reconnected automatically. A full automatic OUT/OFF/ON/IN sequence, fuel and
+duration calculations, and landing observations were observed.
+
+Full automatic dispatch reporting and completed records across subsequent legs
+still need equivalent live acceptance. The cause of earlier missing OOOI events
+is unconfirmed. ENO6 was rejected at entry on v0.9.1c. A successful network logon
+to ENO6 still needs operator verification.

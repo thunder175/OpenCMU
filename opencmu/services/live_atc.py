@@ -7,7 +7,7 @@ from hashlib import sha256
 from .atc_log import ATCLog
 from .cpdlc_codec import Packet, encode, decode, CodecError, MAX_MESSAGE_ID, NO_RESPONSE, RESPONSES, response_wire_text
 from .hoppie import CALL
-from .cpdlc_handoff import HANDOFF_TIMEOUT, Handoff, handoff_destination
+from .cpdlc_handoff import HANDOFF_TIMEOUT, Handoff, handoff_destination, valid_facility
 from .structured_atc import LIVE_REQUEST_KINDS, RequestDraft, live_request_body
 import re
 from time import monotonic
@@ -165,7 +165,7 @@ class LiveATC(ATCLog):
     def valid_station(self, value):
         if self.response_validation:
             return value in self.validation_peers
-        return re.fullmatch(r'[A-Z]{4}', value) is not None and value != 'DEMO'
+        return valid_facility(value)
 
     @property
     def can_start(self):

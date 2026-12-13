@@ -82,6 +82,28 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
     def text(self):
         return ''.join(cell[0] if cell else ' ' for cell in json.loads(self.session.render())['Data'])
 
+    async def test_alphanumeric_station_entry_and_authorized_transfer(self):
+        from opencmu.services.cpdlc_handoff import handoff_destination
+
+        for station in ('ENO6', 'EDGN', 'EDYB', 'LONC', 'KUSA'):
+            self.assertTrue(self.atc.valid_station(station))
+        for station in ('DEMO', 'ENO', 'ENO66', 'EN-6', 'ENＯ6'):
+            self.assertFalse(self.atc.valid_station(station))
+            self.assertIsNone(handoff_destination('HANDOVER ' + station))
+        for command in ('HANDOVER ENO6', 'HANDOVER @ENO6', 'HANDOVER @ENO6@'):
+            self.assertEqual(handoff_destination(command), 'ENO6')
+        await self.logon('EDGN')
+        await self.poll(('EDYB', '/data2/11//NE/HANDOVER ENO6'))
+        self.assertFalse(self.atc.handoff_pending)
+        await self.poll(('EDGN', '/data2/12//NE/HANDOVER @ENO6@'))
+        self.assertEqual(self.atc.next_authority, 'ENO6')
+        await self.poll(('ENO6', '/data2/20/3/NE/LOGON ACCEPTED'))
+        self.assertEqual(self.atc.current_authority, 'ENO6')
+
+    async def test_manual_alphanumeric_logon_acceptance(self):
+        await self.logon('ENO6')
+        self.assertEqual(self.atc.current_authority, 'ENO6')
+
     async def test_automatic_transfer_without_atc_page_and_correlated_acceptance(self):
         await self.logon()
         self.session.select(2)
