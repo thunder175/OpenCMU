@@ -121,3 +121,14 @@ performance or hardware compatibility. Earlier compressed telemetry results
 remain [historical evidence](V093_ASSESSMENT.md). No changes to sampling,
 persistence scheduling or polling were needed. See the candidate PR for
 hosted checks and the exact build revision.
+
+## Development baseline accepted on 2026-12-13
+
+[PR #34](https://github.com/thunder175/OpenCMU/pull/34) had four successful
+hosted checks at c7ade4cacdbea7ead27994685e6142ef0d0f5416. Discovery passed
+377 tests again before merge. Main and checkpoint/v0.9.4a-alpha were verified
+at 39b6579fa697cacb48e666d3ac15411e4f1a0a9f with the same Git tree as the
+reviewed candidate, 241562ba8373f6a7a0b1b6acbb8af765be63305c.
+[Main CI passed](https://github.com/thunder175/OpenCMU/actions/runs/49169154170).
+Earlier checkpoints remain unchanged. Application version stays 0.9.4a.
+No release or operational sign-off. All acceptance work above remains open.

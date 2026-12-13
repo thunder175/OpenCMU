@@ -18,3 +18,18 @@ element has passed peer or operator acceptance.
 
 See the [candidate assessment](V094_ASSESSMENT.md) for checks and owner
 acceptance. Optional Collins work remains separate from v1.0.
+
+## Baseline disposition
+
+[Development baseline accepted](V094_ASSESSMENT.md#development-baseline-accepted-on-2026-12-13).
+Retain all physical, simulator, airline and independent peer gates.
+
+- Low priority defensive follow-up D11. If expanded composition is revoked
+  while DM15/DM27 remains selected and legacy requests remain available,
+  the entry renderer may fall through to the legacy field lookup for OFFSET.
+  No reproduced operational failure. In a future test revoke the capability
+  between key and redraw on both profiles. Require an unavailable frame,
+  working return, invalidated review and no submission. No patch scheduled.
+- D12. Keep live IAS K. Test 250KT with independent peers only after
+  authorization. The [parser matrix](CPDLC_INTEROPERABILITY.md) establishes
+  no approved substitute. Preserve golden bytes and prohibit alternate retries.
