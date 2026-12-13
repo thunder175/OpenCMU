@@ -2,6 +2,12 @@
 
 OpenCMU uses Hoppie for flight simulation datalink. The relay carries messages independently of the aircraft simulation, through a single serialized worker shared by ACARS, Hoppie weather and CPDLC.
 
+## Capability boundary: ADS-C (planned)
+
+The current implementation supports the documented ACARS and CPDLC workflows; it does not establish ADS-C contracts or generate automatic ADS-C reports. A successful CPDLC logon, controller instruction to monitor CPDLC, or network surveillance coverage is not evidence of an ADS-C contract. Manual CPDLC position reports are a separate message-catalog enhancement.
+
+Before enabling live ADS-C, corroborate the relay message format, compatible ground endpoints, contract lifecycle, report fields, timing, cancellation and authorization with independent simulation evidence. Reuse the single paced worker and fresh telemetry snapshots; do not send unsolicited reports, infer contract acceptance, or display fictitious active contract status. If interoperability cannot be demonstrated, retain offline-only fixtures and document the limitation. See [roadmap](../ROADMAP.md#oceanic-datalink-follow-on).
+
 ## Documented relay behavior
 
 - The Hoppie technical reference describes the `connect.html` interface and the `logon`, `from`, `to`, `type` and `packet` fields. The logon code is private. `ping` checks the link without registering the station online. `poll` retrieves waiting messages. The queue can retain messages for up to 24 hours, depending on traffic volume. [Hoppie technical reference](https://www.hoppie.nl/acars/system/tech.html)
