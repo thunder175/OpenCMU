@@ -251,6 +251,18 @@ class DetectionTests(unittest.TestCase):
         self.lifecycle.manual('OUT', '235940')
         self.assertEqual(tuple(self.lifecycle.record.events), ('OUT', 'OFF', 'ON'))
 
+    def test_observed_taxi_and_shutdown_can_capture_in_without_on(self):
+        self.fly()
+        self.now += 5
+        self.feed(8, on_ground=True, ground_speed_kt=20, parking_brake=0)
+        self.assertNotIn('ON', self.lifecycle.record.events)
+        self.feed(2, ground_speed_kt=0, parking_brake=1, engine_running=(True, False))
+        self.assertNotIn('IN', self.lifecycle.record.events)
+        self.feed(6, beacon_on=False, engine_running=(False, False))
+        self.assertIn('IN', self.lifecycle.record.events)
+        self.assertNotIn('ON', self.lifecycle.record.events)
+        self.assertIsNone(self.lifecycle.record.elapsed('OFF', 'ON'))
+
     def test_reconnect_checks_identity_clocks_and_position(self):
         self.land()
         self.feed(1, uptime=100, flight_clock=88)

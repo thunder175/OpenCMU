@@ -14,7 +14,7 @@ operator checks.
 | Work | Status and remaining verification |
 | --- | --- |
 | Issue #29 | Shared facility validation and ENO6 logon and transfer fixtures pass. Live ENO6 acceptance pending. |
-| OOOI continuity and events | Short continuity proof, independent OFF/ON detection and manual backfill. Simulated clock resets and missing OUT covered. Validate native flight clocks and recovery across an actual FF757/767 run. |
+| OOOI continuity and events | Short continuity proof, independent arrival and departure event detection and manual backfill. Simulated clock resets and missing OUT covered. Validate native flight clocks and recovery across an actual FF757/767 run. |
 | OOOI history and diagnostics | Version 1 to 2 migration, atomic rollover history, CLI retrieval and bounded journal events implemented. Verify multileg persistence and live dispatch with the operator. |
 | MobiFlight | Published 757/767 association schema validated. Explicit repair, byte-preserving backup and rollback pass fixtures. Runtime verification detects missing or different core files. Actual installed Windows acceptance remains pending. |
 | Configuration | SoftCDU supports masked Hoppie setup, telemetry switches and sanitized export. SimBrief and airline configuration remain available through shared CONFIG. Physical credential entry and generalized installer remain deferred. |

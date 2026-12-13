@@ -231,8 +231,8 @@ class Detector(Lifecycle):
         self.arrival_sample = self.interruption = None
 
     def interrupt_arrival(self):
-        if self.candidate and (self.event_kind == 'ON' or self.phase in (Phase.AIRBORNE, Phase.TAXI_IN)):
-            name = 'IN' if self.phase == Phase.TAXI_IN else 'ON'
+        if self.candidate and (self.event_kind in ('ON', 'IN') or self.phase in (Phase.AIRBORNE, Phase.TAXI_IN)):
+            name = 'IN' if self.event_kind == 'IN' or self.phase == Phase.TAXI_IN else 'ON'
             self.arrival_for_review = name, self.candidate.event.at
         self.new_segment()
 
@@ -255,7 +255,7 @@ class Detector(Lifecycle):
             return False
         east = ((lon - old_lon + 180) % 360 - 180) * cos(radians((lat + old_lat) / 2))
         motion = 0.0
-        if self.phase == Phase.TAXI_IN:
+        if self.event_kind == 'IN' or self.phase == Phase.TAXI_IN:
             brake = snapshot.value('parking_brake')
             if (snapshot.value('ground_speed_kt') > STOPPED
                     or (self.rules.in_brake and (brake is None or brake < .95))):
@@ -414,11 +414,18 @@ class Detector(Lifecycle):
         if self.phase in (Phase.PREFLIGHT, Phase.TAXI_OUT):
             self._departure(snapshot, speed, previous_ground, landing_window)
         elif self.phase == Phase.AIRBORNE:
-            self._on(snapshot, speed, previous_ground, landing_window)
+            if self.event_kind == 'IN' and not self.ground:
+                self.event_kind = None
+                self.taxi_observed = False
+                self.candidate = self.confirming_in = None
+            if self.event_kind == 'IN':
+                self._in(snapshot, speed)
+            else:
+                self._on(snapshot, speed, previous_ground, landing_window)
         else:
             self._in(snapshot, speed)
         self.arrival_sample = (snapshot if self.candidate and self.ground
-                               and (self.event_kind == 'ON' or self.phase in (Phase.AIRBORNE, Phase.TAXI_IN)) else None)
+                               and (self.event_kind in ('ON', 'IN') or self.phase in (Phase.AIRBORNE, Phase.TAXI_IN)) else None)
 
     def _departure(self, snapshot, speed, previous_ground, landing_window):
         if not self.ground:
@@ -503,6 +510,12 @@ class Detector(Lifecycle):
             self._observe_taxi(snapshot, speed)
             self.detected('ON', self.utc)
         elif self.candidate is None:
+            if self.phase == Phase.AIRBORNE and speed <= TAXI_IN_SPEED:
+                self._observe_taxi(snapshot, speed)
+                if self.taxi_observed and speed <= STOPPED:
+                    self.event_kind = 'IN'
+                    self._in(snapshot, speed)
+                    return
             self._status('REVIEW ON TIME' if self.arrival_for_review else 'LANDING NOT OBSERVED')
 
     def touchdown(self, event, landing_window):
