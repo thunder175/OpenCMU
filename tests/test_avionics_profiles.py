@@ -105,6 +105,18 @@ class ProfileSettingsTests(unittest.TestCase):
         self.assertTrue(all(not page.audit and len(page.cells) == 336 for page in pages))
         self.assertTrue(all(page.profile == BOEING_747.identifier for page in pages))
 
+    def test_747_home_status_tracks_link_at_6r_on_both_pages(self):
+        with TemporaryDirectory() as directory:
+            app = Session(lambda: None, root=directory, exchange=no_exchange, presentation=BOEING_747)
+            app.select(2)
+            for status in ('STANDBY', 'LINK READY'):
+                app.cdu.link.status = status
+                rows = text_rows(json.loads(app.render())['Data'])
+                self.assertIn('OFFLINE FIXTURE', rows[9])
+                self.assertTrue(rows[11].endswith('DATA LINK'))
+                self.assertEqual(rows[12].strip(), status)
+                app.key(29)
+
     def test_747_live_index_has_reference_positions_and_inert_unavailable_keys(self):
         with TemporaryDirectory() as directory:
             link = Link(lambda: None, root=directory, exchange=no_exchange, credential='MOCK')
@@ -115,10 +127,14 @@ class ProfileSettingsTests(unittest.TestCase):
             app.cdu.atc.go('INDEX')
             rows = text_rows(json.loads(app.render())['Data'])
             self.assertIn('EMERG INOP', rows[2])
-            self.assertIn('CLRNC INOP', rows[6])
-            self.assertIn('VOICE INOP', rows[8])
-            self.assertIn('PRINT LOG INOP', rows[12])
-            for code in (1, 3, 6, 7, 8, 9, 10, 12):
+            self.assertTrue(rows[2].endswith('POS RPT INOP'))
+            self.assertTrue(rows[4].endswith('EXPECT INOP'))
+            self.assertEqual(rows[6].strip(), 'REPORT INOP')
+            self.assertTrue(rows[8].endswith('CLRNC INOP'))
+            self.assertIn('LOGON/STATUS', rows[10])
+            self.assertTrue(rows[10].endswith('VOICE INOP'))
+            self.assertEqual(rows[12].strip(), 'PRINT LOG INOP')
+            for code in (1, 3, 6, 7, 8, 9, 10, 11, 12):
                 app.key(code)
                 self.assertEqual(app.cdu.atc.screen, 'INDEX')
                 self.assertFalse(link.busy)
