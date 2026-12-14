@@ -585,6 +585,8 @@ def build_pages(presentation=PEGASUS):
                 continue
             pages.append(capture(session, 'ATC', name))
         atc.service = local
+        # The OOOI pages above captured a finished leg. Start a distinct exercise.
+        leg.start('PAC42', 'KORD', 'KJFK')
         atc.clear_request()
         for label, keys, value, field in (
                 ('climb with weather', (1, 2, 10), '380', 1),

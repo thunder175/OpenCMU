@@ -11,10 +11,6 @@ def available(service):
     return service.capabilities.local_oceanic and service.oceanic_ready
 
 
-def leg_id(c):
-    return getattr(getattr(c.lifecycle, 'record', None), 'identifier', None)
-
-
 def observe(c):
     svc = c.atc.service
     return Position(c.telemetry.snapshot(), svc.periodic.clock())
@@ -27,7 +23,7 @@ class OceanicPages:
 
     def open(self, c, screen):
         svc = c.atc.service
-        self.owner = svc.oceanic_owner(observe(c), leg_id(c))
+        self.owner = svc.oceanic_owner(observe(c))
         self.manual.clear()
         self.review = self.confirm = None
         svc.cancel_position()
@@ -37,7 +33,7 @@ class OceanicPages:
         svc = c.atc.service
         if available(svc):
             pos = observe(c)
-            if self.owner == svc.oceanic_owner(pos, leg_id(c)):
+            if self.owner == svc.oceanic_owner(pos):
                 return pos
         self.confirm = None
         self.owner = None
@@ -59,7 +55,7 @@ class OceanicPages:
             return
         if screen == 'ADS LAB':
             lab = svc.periodic
-            lab.tick(svc.oceanic_owner(pos, leg_id(c)), pos.snapshot)
+            lab.tick(svc.oceanic_owner(pos), pos.snapshot)
             if c.scratch or self.confirm != (lab.state, lab.serial, bool(lab.sample(pos))):
                 return
             if code == 7 and lab.state == 'OFF':
@@ -72,7 +68,7 @@ class OceanicPages:
             return
         if screen == 'VERIFY POS':
             if code == 11 and self.confirm is self.review and self.review and not c.scratch:
-                if svc.submit_position(self.review, pos, leg_id(c)):
+                if svc.submit_position(self.review, pos):
                     atc.go('INDEX')
                     c.notice = 'LOCAL POSITION RECORDED'
                 else:
@@ -81,7 +77,7 @@ class OceanicPages:
             return
         current = atc.layout.report_current_altitude
         if code == 12 and not c.scratch:
-            self.review = svc.review_position(pos, leg_id(c), current, self.manual)
+            self.review = svc.review_position(pos, current, self.manual)
             if self.review:
                 self.confirm = None
                 atc.go('VERIFY POS')

@@ -172,3 +172,68 @@ class LocalOceanic(unittest.TestCase):
         self.svc.capabilities = original
         self.press(11)
         self.assertEqual(len(self.svc.messages), 1)
+
+    def activate(self):
+        self.c.atc.go('INDEX')
+        self.press(5)
+        self.press(10)
+        self.press(7)
+        self.assertIn('ACTIVE', self.press(11))
+        self.press(6)
+        self.press(6)
+
+    def test_completed_and_incomplete_legs_end_reviews_and_contracts(self):
+        from opencmu.services.oooi import Event
+        for normal in (True, False):
+            with self.subTest(normal=normal):
+                self.start()
+                lifecycle = self.app.lifecycle
+                lifecycle.start('TEST1', 'KSEA', 'KPDX')
+                self.activate()
+                serial = self.svc.periodic.serial
+                self.fill()
+                self.assertIn('RECORD>', self.press(12))
+                review = self.c.atc.oceanic.review
+                if normal:
+                    for i, name in enumerate(('OUT', 'OFF', 'ON', 'IN')):
+                        lifecycle.capture(name, Event(100+i, None, 'MAN', 'CDU'))
+                    self.assertEqual(self.svc.periodic.state, 'OFF')
+                    lifecycle.finish()
+                else:
+                    lifecycle.close_incomplete()
+                self.assertTrue(lifecycle.record.complete)
+                self.assertEqual(self.svc.periodic.state, 'OFF')
+                self.assertIsNone(self.svc.periodic.deadline)
+                self.assertIsNone(self.svc._position_review)
+                self.assertIn('CONTEXT CHANGED', self.press(11))
+                self.c.atc.go('INDEX')
+                self.assertNotIn('POS RPT>', self.press(7))
+                self.assertNotIn('ADS LAB>', self.press(5))
+                self.press(10)
+                self.assertEqual(self.c.atc.screen, 'LOGON')
+                self.now += 20
+                self.app.update_oceanic()
+                self.assertIsNone(self.svc.periodic.last)
+                lifecycle.start('TEST1', 'KPDX', 'KSEA')
+                self.assertEqual(self.svc.periodic.state, 'OFF')
+                self.activate()
+                self.assertGreater(self.svc.periodic.serial, serial)
+                self.assertNotEqual(review.context, self.svc.periodic.owner)
+                self.assertEqual(len(self.svc.messages), 1)
+
+    def test_standalone_to_leg_and_restored_closed_record(self):
+        self.start()
+        self.activate()
+        self.app.lifecycle.start('TEST1', 'KSEA', 'KPDX')
+        self.assertEqual(self.svc.periodic.state, 'OFF')
+        self.activate()
+        self.app.lifecycle.close_incomplete()
+        restored = VirtualATC(structured_requests=True)
+        restored.connect('DEMO', 'TEST1')
+        app = Session(lambda: None, root=self.root, lifecycle_owner=self.app,
+                      atc_service=restored, exchange=self.exchange)
+        self.assertFalse(restored.oceanic_ready)
+        self.assertEqual(restored.periodic.state, 'OFF')
+        app.lifecycle.start('TEST1', 'KPDX', 'KSEA')
+        self.assertTrue(restored.oceanic_ready)
+        self.assertEqual(restored.periodic.state, 'OFF')

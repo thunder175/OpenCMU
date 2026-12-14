@@ -80,6 +80,14 @@ class Session:
                        progress=self.progress, presentation=self.presentation, native_adapter=native_adapter, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 
+        self.sync_oceanic_leg()
+
+    def sync_oceanic_leg(self):
+        service = self.cdu.atc.service
+        if getattr(service, 'periodic', None) is not None:
+            return service.sync_leg(self.lifecycle.record)
+        return False
+
     def record_changed(self, record):
         if self.progress:
             self.progress.consider(record)
@@ -94,7 +102,10 @@ class Session:
 
     def oooi_changed(self):
         cdu = getattr(self, 'cdu', None)
-        if cdu is not None and cdu.screen == 'FLIGHT LOG':
+        if cdu is None:
+            return
+        leg_changed = self.sync_oceanic_leg()
+        if cdu.screen == 'FLIGHT LOG' or (leg_changed and cdu.mode == 1):
             self.wake()
 
     def observe_telemetry(self):
@@ -110,7 +121,7 @@ class Session:
         service = cdu.atc.service
         lab = getattr(service, 'periodic', None)
         if lab and lab.state != 'OFF':
-            service.update_contract(snapshot or cdu.telemetry.snapshot(), oceanic.leg_id(cdu))
+            service.update_contract(snapshot or cdu.telemetry.snapshot())
         if cdu.mode == 1 and cdu.atc.screen in oceanic.SCREENS:
             self.wake()
 
@@ -118,6 +129,7 @@ class Session:
         lab = getattr(self.cdu.atc.service, 'periodic', None)
         if lab:
             lab.reset()
+            self.cdu.atc.service.cancel_position()
         if self.flight_store:
             await self.flight_store.close()
 

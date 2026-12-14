@@ -31,6 +31,8 @@ class VirtualATC(ATCLog):
         self.history_path = Path(history_path) if history_path else None
         self.storage_error = False; self._blocked = False
         self.structured_requests = structured_requests
+        self._leg_id = None
+        self._leg_ended = False
         self.periodic = PeriodicLab() if self.capabilities.local_oceanic else None
         self._position_review = None
         self._reports = {}
@@ -129,22 +131,34 @@ class VirtualATC(ATCLog):
         return [m for m in self.messages if m.session == self.session_id
                 and m.ident in self._reports and m.status == 'OPEN']
 
+    def sync_leg(self, record):
+        # No record is a standalone exercise. An ended record is never one.
+        identifier = record.identifier if record else None
+        ended = bool(record and (record.complete or 'IN' in record.events))
+        if (identifier, ended) == (self._leg_id, self._leg_ended):
+            return False
+        self._leg_id, self._leg_ended = identifier, ended
+        self.cancel_position()
+        self.periodic.reset()
+        return True
+
     @property
     def oceanic_ready(self):
-        return self.capabilities.local_oceanic and self.request_ready and self.periodic is not None
+        return (not self._leg_ended and self.capabilities.local_oceanic
+                and self.request_ready and self.periodic is not None)
 
-    def oceanic_owner(self, position, leg):
+    def oceanic_owner(self, position):
         if self.oceanic_ready:
-            return self.session_id, self.flight, self.station, leg, position.context
+            return self.session_id, self.flight, self.station, self._leg_id, position.context
 
-    def update_contract(self, snapshot, leg):
+    def update_contract(self, snapshot):
         if self.periodic:
             position = Position(snapshot, self.periodic.clock())
-            self.periodic.tick(self.oceanic_owner(position, leg), snapshot)
+            self.periodic.tick(self.oceanic_owner(position), snapshot)
 
-    def review_position(self, position, leg, current_altitude, manual):
+    def review_position(self, position, current_altitude, manual):
         self._position_review = None
-        owner = self.oceanic_owner(position, leg)
+        owner = self.oceanic_owner(position)
         if owner:
             report = compose(position, owner, current_altitude, manual)
             if report.complete:
@@ -154,9 +168,9 @@ class VirtualATC(ATCLog):
     def cancel_position(self):
         self._position_review = None
 
-    def submit_position(self, report, position, leg):
+    def submit_position(self, report, position):
         if (report is None or report is not self._position_review
-                or not report.valid(position, self.oceanic_owner(position, leg))):
+                or not report.valid(position, self.oceanic_owner(position))):
             return False
         self.cancel_position()
         self.record('TX', report.summary(), status='INFO', unread=False, response_required=False)
