@@ -1,6 +1,6 @@
-# Installation — v0.9.4a alpha
+# Installation — v0.9.5 alpha
 
-See the [offline CPDLC walkthrough](V094_ASSESSMENT.md) for both Boeing presentations.
+See the [position and periodic lab walkthrough](V095_PAGES.md) and [offline CPDLC walkthrough](V094_ASSESSMENT.md) for both Boeing presentations.
 
 ## Desktop quick start
 

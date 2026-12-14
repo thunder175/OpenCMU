@@ -4,8 +4,8 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**v0.9.4a Alpha review candidate.** Source is MIT-licensed. See the
-[offline guide and acceptance limits](docs/V094_ASSESSMENT.md).
+**v0.9.5 Alpha review candidate.** Source is MIT-licensed. See the
+[offline guide and acceptance limits](docs/V095_ASSESSMENT.md).
 The primary aircraft families are Boeing 747, 757 and 767.
 
 ## Capabilities and status
@@ -30,7 +30,7 @@ The primary aircraft families are Boeing 747, 757 and 767.
 | Hoppie airline progress | Cumulative updates to an explicitly authorized simulation dispatch recipient. Relay and duplicate handling verified offline. Live dispatch compatibility pending |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |
 | Modular avionics presentation | Pegasus default and selectable 747-400 profile in the v0.9.3 baseline. Shared services; offline profile parity verified. Physical acceptance pending |
-| Oceanic position reports and ADS-C | Native position-report and ADS controls are not implemented for live use in v0.9.4. Expanded CPDLC reports and ADS-C feasibility are planned separately; network surveillance does not imply an OpenCMU ADS-C contract |
+| Oceanic position reports and ADS-C | [Local ATC manual reports and synthetic periodic demonstration](docs/V095_PAGES.md). No network ADS-C or live position reports |
 
 ## Quick start
 

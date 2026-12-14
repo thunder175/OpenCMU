@@ -43,7 +43,7 @@ Initial baseline: v0.7.4b alpha. Updated for the v0.9.4a baseline and the Decemb
 | v0.9.2a | FCOM-informed ATC pages, maintenance presentation, flight history and persistence/performance refinements. PR #30 merged; physical acceptance pending |
 | v0.9.3 | Modular avionics presentation registry: Pegasus default and 747-400 profile, common communications services. PR #31 merged; offline verification recorded, physical and independent live acceptance pending |
 | v0.9.4a Alpha | Accepted development baseline at 39b6579. Expanded CPDLC functionality. Shared catalog, offline requests, expectation queries and reports. [Baseline and open checks](docs/V094_ASSESSMENT.md) |
-| v0.9.5 Alpha (proposed) | [Oceanic Communications and ADS-C Feasibility](docs/V095_DEVELOPMENT_PLAN.md). Planning only. Scope depends on actual simulator endpoints and interoperability evidence |
+| v0.9.5 Alpha candidate | [Oceanic Communications and ADS-C Feasibility](docs/V095_DEVELOPMENT_PLAN.md). Local manual reports and periodic lab. [Evidence](docs/V095_ASSESSMENT.md). Network support held |
 | v0.9.6 (optional) | Collins 737NG ACARS presentation subject to references and resources |
 | v1.0 | Stable public release following licensing, documentation, installation, performance and interoperability review |
 
@@ -110,7 +110,7 @@ research targets. No new live capability is committed.
 | D8 | ADS-C contracts and interoperability | Verified endpoint, lifecycle and cancellation. Manual CPDLC reports and network surveillance remain independent |
 | D9 | Oceanic entry and departure clearance | Regional workflows and protocol evidence |
 | D10 | Endurance and retention | Long replay, bounded journal and measured performance |
-| D11 | Offset redraw on dynamic capability revocation | Low priority [defensive test](docs/V094_BURNDOWN.md#baseline-disposition) |
+| D11 | Offset redraw on dynamic capability revocation | Defensive guard and test implemented in 0.9.5 |
 | D12 | IAS interoperability | Retain K. 250KT is a candidate for corroborated peer tests only |
 | D13 | Manual position, passing reports and revised estimates | [Field provenance](docs/POSITION_DATA_REQUIREMENTS.md), DM48 schema and separate dialogue evidence |
 | D14 | Native route predictions and waypoint events | FlightFactor and Sparky build-specific read-only validation |

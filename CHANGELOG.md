@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5 Alpha candidate
+
+- Add reviewed Local ATC position reports and a bounded periodic ADS-C exercise for both Boeing profiles.
+- Guard the offset page after capability loss. Preserve all live wire formats.
+- Document native and clearance limits in the [assessment](docs/V095_ASSESSMENT.md).
+
 ## 0.9.4a Alpha candidate
 
 - Limit shared local offsets and deviations to L/R 1–99 NM. Keep expanded composition, queries and reports in Local ATC.
