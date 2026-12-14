@@ -98,3 +98,28 @@ class Oceanic(unittest.TestCase):
         self.assertFalse(self.lab.accept(self.owner, 1, self.pos()))
         self.lab.tick(('DEMO', 2), self.provider.snapshot())
         self.assertEqual(self.lab.state, 'OFF')
+
+    def test_position_waypoints_and_live_fix_are_distinct(self):
+        from opencmu.services.position import Waypoint, WaypointKind
+        from opencmu.services.structured_atc import Field, live_request_body
+        self.assertEqual(Waypoint.parse('artip').kind, WaypointKind.NAMED)
+        for raw, canonical in (('46n120w', '46N120W'), ('N4730W11000', '4730N110W'),
+                               ('0000S00000E', '00S000E'), ('90N180E', '90N180E'),
+                               ('S9000W18000', '90S180W'), ('8959.9S17959.9W', '8959.9S17959.9W'),
+                               ('5120.0N00530E', '5120N00530E')):
+            with self.subTest(raw=raw):
+                point = Waypoint.parse(raw)
+                self.assertEqual(point.kind, WaypointKind.GEOGRAPHIC)
+                self.assertEqual(point.text, canonical)
+                self.assertEqual(Waypoint.parse(canonical), point)
+                self.assertIsNone(Field.FIX.normalize(raw))
+                self.assertIsNone(live_request_body('ROUTE', raw))
+                for name in ('last', 'to', 'next'):
+                    self.assertEqual(normalize(name, raw), canonical)
+        for invalid in ('', '91N180E', '90N181E', '9000.1N180W', '00S18000.1E',
+                        '4760N110W', '52N12060W', 'N50', '5020N', '52N20', 'N52W2',
+                        'N47W', '47N110', 'N47110W', '47N/110W', '47N110N', '47N110W!',
+                        '47.5N110W', '47N110W\n', '４７N110W', '47N11000.01W'):
+            self.assertIsNone(Waypoint.parse(invalid), invalid)
+        self.assertEqual(live_request_body('ROUTE', 'artip'), 'REQUEST DIRECT TO ARTIP')
+        self.assertEqual(Field.FIX.normalize('5020N'), '5020N')

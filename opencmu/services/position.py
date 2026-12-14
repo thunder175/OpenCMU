@@ -14,12 +14,62 @@ class Source(StrEnum):
     UNAVAILABLE = 'N/A'
 
 
+class WaypointKind(StrEnum):
+    NAMED = 'NAMED'
+    GEOGRAPHIC = 'GEOGRAPHIC'
+
+
+# Explicit hemispheres, degrees and optional minutes with at most one decimal.
+_LAT = r'([0-9]{2})([0-9]{2}(?:\.[0-9])?)?'
+_LON = r'([0-9]{3})([0-9]{2}(?:\.[0-9])?)?'
+_SUFFIX = re.compile(_LAT + '([NS])' + _LON + '([EW])')
+_PREFIX = re.compile('([NS])' + _LAT + '([EW])' + _LON)
+
+
+def _axis(degrees, minutes, hemisphere, limit):
+    # Integer tenths avoid rounding a point over the pole or date line.
+    whole, _, fraction = (minutes or '00').partition('.')
+    tenths = int(whole) * 10 + int(fraction or 0)
+    if tenths >= 600 or int(degrees) * 600 + tenths > limit * 600:
+        return None
+    suffix = f'{whole}.{fraction}' if tenths % 10 else whole if tenths else ''
+    return degrees + suffix + hemisphere
+
+
+@dataclass(frozen=True)
+class Waypoint:
+    kind: WaypointKind
+    text: str
+
+    @classmethod
+    def parse(cls, text):
+        if not isinstance(text, str) or not text.isascii() or not text.isprintable():
+            return None
+        text = text.strip().upper()
+        if match := _SUFFIX.fullmatch(text):
+            lat, lm, ns, lon, om, ew = match.groups()
+        elif match := _PREFIX.fullmatch(text):
+            ns, lat, lm, ew, lon, om = match.groups()
+        else:
+            # Reserve numeric-leading shorthand and partial axes for rejection.
+            if (re.fullmatch('[A-Z][A-Z0-9]{1,4}', text)
+                    and not re.match('[NSEW][0-9]', text)):
+                return cls(WaypointKind.NAMED, text)
+            return None
+        northing = _axis(lat, lm, ns, 90)
+        easting = _axis(lon, om, ew, 180)
+        if northing and easting:
+            return cls(WaypointKind.GEOGRAPHIC, northing + easting)
+        return None
+
+
 @dataclass(frozen=True)
 class Value:
     value: str | float | None = None
     source: Source = Source.UNAVAILABLE
     quality: Quality = Quality.UNAVAILABLE
     predicted: bool = False
+    waypoint_kind: WaypointKind | None = None
 
 
 EMPTY = Value()
@@ -86,6 +136,7 @@ class Position:
 REVIEW_SECONDS = 90
 
 # Local exercise requirements only. ETA and DEST are crew predictions.
+WAYPOINTS = ('last', 'to', 'next')
 REQUIRED = ('last', 'ata', 'alt', 'speed', 'to', 'eta', 'next')
 FIELDS = (*REQUIRED, 'dest', 'temp', 'wind')
 
@@ -94,8 +145,9 @@ def normalize(name, text):
     if not isinstance(text, str) or not text.isascii() or not text.isprintable():
         return None
     text = text.strip().upper()
-    if name in ('last', 'to', 'next'):
-        return Field.FIX.normalize(text)
+    if name in WAYPOINTS:
+        point = Waypoint.parse(text)
+        return point.text if point else None
     if name in ('ata', 'eta', 'dest') and re.fullmatch(r'(?:[01][0-9]|2[0-3])[0-5][0-9]Z?', text):
         return text[:4] + 'Z'
     if name == 'speed':
@@ -145,6 +197,12 @@ class Report:
 def compose(position, context, current_altitude, manual):
     values = position.defaults(current_altitude)
     for name, text in manual.items():
+        if name in WAYPOINTS:
+            point = Waypoint.parse(text)
+            if point is None:
+                raise ValueError('Invalid position waypoint')
+            values[name] = Value(point.text, Source.MANUAL, Quality.VALID, waypoint_kind=point.kind)
+            continue
         value = normalize(name, text)
         if value is None:
             raise ValueError('Invalid position field')

@@ -620,7 +620,10 @@ class ATCPages:
         if not live_sim:
             mode_label = ('OFFLINE FIXTURE' if external else 'OFFLINE PROTOCOL LAB' if lab else
                           'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
-            f.center(11, mode_label, 1)
+            if s in ('POS RPT', 'VERIFY POS'):
+                f.pair(11, 'LOCAL SIM', 'LAST FUEL INOP', 1)
+            else:
+                f.center(11, mode_label, 1)
         if s in oceanic.SCREENS:
             self.oceanic.render(c, f)
         elif s=='LOGON' and external:

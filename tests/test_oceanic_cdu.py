@@ -290,3 +290,25 @@ class LocalOceanic(unittest.TestCase):
         self.now += 55
         self.press(11)
         self.assertIn('M.78 MAN', self.svc.messages[-1].body)
+
+    def test_geographic_review_and_unavailable_fuel(self):
+        from opencmu.services.position import WaypointKind
+        for profile in PROFILES.values():
+            self.start(profile)
+            self.telemetry.values['fuel_kg'] = 98765
+            self.now += 1
+            self.fill()
+            self.assertIn('INVALID ENTRY', self.press(3, '9001N010W'))
+            self.assertIn('BRAVO*', self.frame())
+            for key, text in ((1, '4730N110W'), (3, 'N8959.9W17959.9'), (4, '46N120W')):
+                self.press(key, text)
+            for frame in (self.frame(), self.press(12)):
+                self.assertIn('8959.9N17959.9W*', frame)
+                self.assertIn('LAST FUEL INOP', frame)
+                self.assertNotIn('98765', frame)
+            entries = dict(self.c.atc.oceanic.review.entries)
+            self.assertEqual(entries['to'].waypoint_kind, WaypointKind.GEOGRAPHIC)
+            self.assertNotIn('fuel', entries)
+            self.press(11)
+            self.assertIn('TO 8959.9N17959.9W MAN', self.svc.messages[-1].body)
+            self.assertNotIn('FUEL', self.svc.messages[-1].body)

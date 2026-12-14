@@ -657,6 +657,13 @@ def build_pages(presentation=PEGASUS):
         clock[0] += 45
         pages.append(capture(session, 'ATC', atc.screen, 'expired review'))
         session.key(6)
+        for key, text in ((1, '4730N110W'), (3, 'N5259.9W12059.9'), (4, '46N120W')):
+            c.scratch = text
+            session.key(key)
+        pages.append(capture(session, 'ATC', atc.screen, 'geographic entry and unavailable historical fuel'))
+        session.key(12)
+        pages.append(capture(session, 'ATC', atc.screen, 'geographic review'))
+        session.key(6)
         session.key(6)
         session.key(5)
         pages.append(capture(session, 'ATC', atc.screen, 'local status access'))
