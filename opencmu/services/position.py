@@ -1,0 +1,145 @@
+"""Local Boeing report observations. No transport or route inference."""
+from dataclasses import dataclass
+from enum import StrEnum
+import re
+
+from .structured_atc import Field
+from .telemetry.model import FRESH_SECONDS, Quality, Snapshot, State, checked
+
+
+class Source(StrEnum):
+    OBSERVED = 'OBS'
+    DERIVED = 'CALC'
+    MANUAL = 'MAN'
+    PREDICTED = 'PRED'
+    UNAVAILABLE = 'N/A'
+
+
+@dataclass(frozen=True)
+class Value:
+    value: str | float | None = None
+    source: Source = Source.UNAVAILABLE
+    quality: Quality = Quality.UNAVAILABLE
+
+
+EMPTY = Value()
+
+
+@dataclass(frozen=True)
+class Position:
+    snapshot: Snapshot
+    now: float
+
+    @property
+    def context(self):
+        s = self.snapshot
+        return s.simulator, s.provider, s.mapping, s.generation, s.value('aircraft_id')
+
+    @property
+    def state(self):
+        s = self.snapshot
+        if s.state != State.CONNECTED:
+            return s.state
+        if s.sampled_at is None or not 0 <= self.now - s.sampled_at < FRESH_SECONDS:
+            return State.STALE
+        if s.value('paused') is not False or s.value('replay') is not False:
+            return State.UNAVAILABLE
+        return State.CONNECTED
+
+    def read(self, name):
+        r = self.snapshot.readings.get(name)
+        if not r:
+            return EMPTY  # Includes assigned/selected level, heading, track and route.
+        if r.quality != Quality.VALID:
+            return Value(quality=r.quality)
+        if self.state != State.CONNECTED:
+            return Value(quality=Quality.STALE) if self.state == State.STALE else EMPTY
+        value = checked(name, r.value, None)
+        if value is None:
+            return Value(quality=Quality.INVALID)
+        return Value(value, Source.OBSERVED, Quality.VALID)
+
+    def defaults(self, current_altitude):
+        result = {}
+        def put(name, text):
+            if value := normalize(name, text):
+                result[name] = Value(value, Source.DERIVED, Quality.VALID)
+
+        altitude = self.read('pressure_altitude_ft').value
+        if current_altitude and altitude is not None:
+            put('alt', f'FL{round(altitude / 100):03}')
+        speed = self.read('indicated_airspeed_kt').value
+        if speed is not None:
+            put('speed', str(round(speed)))
+        temp = self.read('oat_c').value
+        if temp is not None:
+            put('temp', str(round(temp)))
+        direction = self.read('wind_from_true_deg').value
+        wind = self.read('wind_speed_kt').value
+        if direction is not None and wind is not None:
+            put('wind', f'{round(direction) % 360:03}/{round(wind)}')
+        return result
+
+
+# Local exercise requirements only. ETA and DEST are crew predictions.
+REQUIRED = ('last', 'ata', 'alt', 'speed', 'to', 'eta', 'next')
+FIELDS = (*REQUIRED, 'dest', 'temp', 'wind')
+
+
+def normalize(name, text):
+    if not isinstance(text, str) or not text.isascii() or not text.isprintable():
+        return None
+    text = text.strip().upper()
+    if name in ('last', 'to', 'next'):
+        return Field.FIX.normalize(text)
+    if name in ('ata', 'eta', 'dest') and re.fullmatch(r'(?:[01][0-9]|2[0-3])[0-5][0-9]Z?', text):
+        return text[:4] + 'Z'
+    if name == 'speed':
+        return Field.SPEED.normalize(text)
+    if name == 'alt':
+        return Field.LEVEL.normalize(text)
+    if name == 'temp' and re.fullmatch(r'[+-]?[0-9]{1,3}', text) and -120 <= int(text) <= 80:
+        return str(int(text))
+    if name == 'wind' and re.fullmatch(r'[0-9]{3}/[0-9]{1,3}', text):
+        direction, speed = map(int, text.split('/'))
+        if direction <= 360 and speed <= 400:
+            return f'{direction % 360:03}/{speed:03}'
+    return None
+
+
+@dataclass(frozen=True)
+class Report:
+    context: tuple
+    current_altitude: bool
+    entries: tuple
+    sampled_at: float | None
+
+    @property
+    def complete(self):
+        return all(key in dict(self.entries) for key in REQUIRED)
+
+    def valid(self, position, context):
+        if self.context != context or not self.complete:
+            return False
+        if self.sampled_at is None:
+            return True
+        return (position.state == State.CONNECTED
+                and 0 <= position.now - self.sampled_at < FRESH_SECONDS)
+
+    def summary(self):
+        alt = 'CURRENT ALT' if self.current_altitude else 'LAST ALT'
+        return 'LOCAL POS REPORT ' + ' '.join(
+            f'{alt if key == "alt" else key.upper()} {item.value} {item.source}'
+            for key, item in self.entries)
+
+
+def compose(position, context, current_altitude, manual):
+    values = position.defaults(current_altitude)
+    for name, text in manual.items():
+        value = normalize(name, text)
+        if value is None:
+            raise ValueError('Invalid position field')
+        values[name] = Value(value, Source.MANUAL, Quality.VALID)
+    sampled = any(v.source == Source.DERIVED for v in values.values())
+    return Report(context, current_altitude, tuple((k, values[k]) for k in FIELDS if k in values),
+                  position.snapshot.sampled_at if sampled else None)
