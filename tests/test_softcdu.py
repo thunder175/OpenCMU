@@ -148,7 +148,21 @@ def exercise_atc():
             typechars('350'); app.key(1); app.key(12); app.key(11)
             assert app.cdu.atc.service.messages[-1].body == 'PRESENT ALTITUDE FL350'
             app.key(6)
-            app.key(5); app.key(7); app.key(11); assert not app.cdu.atc.service.active
+            app.key(7)
+            assert app.cdu.atc.screen == 'POS RPT'
+            for key, text in ((1,'FIX1'), (7,'2359'), (2,'350'), (8,'.80'), (3,'FIX2'), (9,'0015'), (4,'FIX3')):
+                typechars(text)
+                app.key(key)
+            app.key(12)
+            assert app.cdu.atc.screen == 'VERIFY POS'
+            app.key(11)
+            assert app.cdu.atc.service.messages[-1].body.startswith('LOCAL POS REPORT')
+            app.key(5); app.key(10)
+            assert app.cdu.atc.screen == 'ADS LAB'
+            app.key(7); app.key(11)
+            assert app.cdu.atc.service.periodic.state == 'PENDING'  # no telemetry
+            app.key(5); app.key(6)
+            app.key(7); app.key(11); assert not app.cdu.atc.service.active
             assert not app.link.active
         finally:
             app.close(); loop.run_until_complete(loop.shutdown_default_executor()); loop.close()

@@ -1,0 +1,174 @@
+"""Exercise the local CDU boundary without a network, database or simulator."""
+import json
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import Mock
+
+from opencmu.core.session import Session
+from opencmu.profiles.registry import PROFILES
+from opencmu.services.virtual_atc import VirtualATC
+from opencmu.services.cpdlc_lab import ProtocolLabATC
+from opencmu.services.mock_atc import MockNetworkATC
+from opencmu.services.live_atc import LiveATC
+from opencmu.services.telemetry.fixtures import FixtureTelemetry
+from tools.build_page_atlas import text_rows
+
+
+class LocalOceanic(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.exchange = Mock(side_effect=AssertionError('external exchange'))
+        self.addCleanup(self.exchange.assert_not_called)
+
+    def start(self, profile=None):
+        self.now = 100
+        self.telemetry = FixtureTelemetry(clock=lambda: self.now)
+        self.telemetry.choose('Cruise')
+        self.svc = VirtualATC(self.root / 'history', structured_requests=True)
+        self.svc.periodic.clock = lambda: self.now
+        self.app = Session(lambda: None, root=self.root, presentation=profile, atc_service=self.svc,
+                           telemetry=self.telemetry, exchange=self.exchange)
+        self.c = self.app.cdu
+        self.app.select(1)
+        self.assertTrue(self.svc.connect('DEMO', 'TEST1'))
+        self.c.atc.go('INDEX')
+        self.assertIn('POS RPT>', self.frame())
+
+    def frame(self):
+        return '\n'.join(text_rows(json.loads(self.app.render())['Data']))
+
+    def press(self, code, text=''):
+        self.c.scratch = text
+        self.app.key(code)
+        return self.frame()
+
+    def fill(self):
+        self.press(7)
+        for code, text in ((1, 'ALPHA'), (7, '2359'), (2, '340'), (3, 'BRAVO'), (9, '0012'), (4, 'CHARL')):
+            self.press(code, text)
+        self.assertIn('VERIFY>', self.frame())
+
+    def test_profiles_and_history(self):
+        for profile in PROFILES.values():
+            self.start(profile)
+            entry = self.press(7)
+            current = profile.identifier == 'boeing-747-400'
+            self.assertIn('CUR ALT' if current else 'LAST ALT', entry)
+            self.assertEqual('FL350' in entry, current)
+            self.assertIn('INVALID ENTRY', self.press(9, '2460'))
+            self.assertIn('FL330*', self.press(2, '330'))
+            self.assertNotIn('FL330', self.press(2, 'DELETE'))
+            self.press(6)
+            self.fill()
+            before = len(self.svc.messages)
+            self.assertIn('RECORD>', self.press(12))
+            self.assertIn('VERIFY>', self.press(6))
+            self.assertEqual(len(self.svc.messages), before)
+            self.app.key(12)
+            self.app.key(11)  # review not rendered
+            self.assertEqual(len(self.svc.messages), before)
+            self.assertIn('RECORD>', self.frame())
+            self.press(11)
+            self.assertEqual(len(self.svc.messages), before+1)
+            message = self.svc.messages[-1]
+            self.assertIn(('CURRENT' if current else 'LAST') + ' ALT FL340 MAN', message.body)
+            self.assertEqual(message.status, 'INFO')
+            restored = VirtualATC(self.root/'history', structured_requests=True)
+            self.assertEqual(restored.archive[-1].body, message.body)
+            self.assertFalse(restored.pending)
+            self.assertFalse(restored.active)
+
+    def test_expiry_and_disconnect(self):
+        self.start()
+        self.fill()
+        self.press(12)
+        self.now += 4
+        self.assertNotIn('RECORD>', self.press(11))
+        self.assertEqual(len(self.svc.messages), 1)
+        self.press(6)
+        self.press(12)
+        self.svc.disconnect()
+        self.svc.connect('DEMO', 'TEST1')
+        self.assertIn('CONTEXT CHANGED', self.press(11))
+        self.assertEqual(len(self.svc.messages), 1)
+
+    def test_contract_runs_off_page_and_never_persists(self):
+        self.start()
+        path = self.root/'history'
+        before = path.read_bytes()
+        self.assertIn('ADS LAB>', self.press(5))
+        self.assertIn('OFFER>', self.press(29))
+        self.assertIn('ACCEPT>', self.press(7))
+        self.assertIn('ACTIVE', self.press(11))
+        self.press(28)
+        self.now += 10
+        self.app.update_oceanic()
+        self.assertEqual(self.svc.periodic.count, 1)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(VirtualATC(path, structured_requests=True).periodic.state, 'OFF')
+        self.assertIn('ACTIVE', self.press(10))
+        self.assertIn('OFF', self.press(5))
+        self.press(7)
+        self.press(11)
+        self.telemetry.choose('Aircraft reload')
+        self.app.update_oceanic()
+        self.assertEqual(self.svc.periodic.state, 'OFF')
+        self.assertIn('CONTEXT CHANGED', self.frame())
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_transport_and_revocation(self):
+        self.start()
+        self.c.link.mode = "live"  # synthetic exchange stays blocked
+        for service in (MockNetworkATC(structured_requests=True), ProtocolLabATC(structured_requests=True),
+                        LiveATC(self.c.link), LiveATC(self.c.link, validation_peers=['OCMUT1'])):
+            self.c.atc.service = service
+            self.assertNotIn('POS RPT>', self.frame())
+            self.press(7)
+            self.assertEqual(self.c.atc.screen, 'INDEX')
+            self.assertFalse(service.capabilities.local_oceanic)
+        self.c.atc.service = self.svc
+        self.press(2)
+        self.press(3)
+        self.press(1, 'L20')
+        self.svc.capabilities = replace(self.svc.capabilities, expanded_requests=False)
+        self.assertIn('OFFSET INOP', self.press(12))
+        self.assertIn('ATC REQUEST', self.press(6))
+
+    def test_same_context_pause_requires_explicit_resume(self):
+        self.start()
+        self.press(5)
+        self.press(10)
+        self.press(7)
+        self.press(11)
+        lab = self.svc.periodic
+        self.telemetry.values['paused'] = True
+        self.now += 10
+        self.app.update_oceanic()
+        self.assertIn('SUSPENDED', self.frame())
+        self.telemetry.values['paused'] = False
+        self.now += 50
+        self.app.update_oceanic()
+        self.assertEqual(lab.count, 0)
+        self.assertIn('RESUME>', self.frame())
+        self.press(11)
+        self.assertEqual(lab.deadline, self.now + 10)
+        self.svc.disconnect()
+        self.now += 10
+        self.app.update_oceanic()
+        self.assertEqual(lab.state, 'OFF')
+        self.assertIsNone(lab.last)
+
+    def test_revocation_discards_position_review(self):
+        self.start()
+        self.fill()
+        self.press(12)
+        original = self.svc.capabilities
+        self.svc.capabilities = replace(original, local_oceanic=False)
+        self.assertIn('CONTEXT CHANGED', self.frame())
+        self.svc.capabilities = original
+        self.press(11)
+        self.assertEqual(len(self.svc.messages), 1)

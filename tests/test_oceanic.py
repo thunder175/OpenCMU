@@ -32,6 +32,8 @@ class Oceanic(unittest.TestCase):
         report = compose(pos, self.owner, True, dict(self.manual, alt='320'))
         self.assertIn('CURRENT ALT FL320 MAN', report.summary())
         self.assertIn('ETA 0000Z MAN', report.summary())
+        self.assertTrue(dict(report.entries)['eta'].predicted)
+        self.assertFalse(dict(report.entries)['ata'].predicted)
         self.assertTrue(report.valid(pos, self.owner))
         self.assertFalse(report.valid(pos, ('DEMO', 2)))
         self.now += 4

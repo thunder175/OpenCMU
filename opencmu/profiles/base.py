@@ -25,6 +25,7 @@ class ATCLayout:
     headings: Mapping[str, str]
     requests: tuple[MenuItem, ...]
     archive_in_log: bool = False
+    report_current_altitude: bool = False
 
 
 @dataclass(frozen=True, slots=True)

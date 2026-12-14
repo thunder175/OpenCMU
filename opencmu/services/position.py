@@ -11,7 +11,6 @@ class Source(StrEnum):
     OBSERVED = 'OBS'
     DERIVED = 'CALC'
     MANUAL = 'MAN'
-    PREDICTED = 'PRED'
     UNAVAILABLE = 'N/A'
 
 
@@ -20,6 +19,7 @@ class Value:
     value: str | float | None = None
     source: Source = Source.UNAVAILABLE
     quality: Quality = Quality.UNAVAILABLE
+    predicted: bool = False
 
 
 EMPTY = Value()
@@ -61,6 +61,7 @@ class Position:
 
     def defaults(self, current_altitude):
         result = {}
+
         def put(name, text):
             if value := normalize(name, text):
                 result[name] = Value(value, Source.DERIVED, Quality.VALID)
@@ -111,24 +112,26 @@ def normalize(name, text):
 class Report:
     context: tuple
     current_altitude: bool
-    entries: tuple
+    entries: tuple[tuple[str, Value], ...]
     sampled_at: float | None
 
     @property
     def complete(self):
-        return all(key in dict(self.entries) for key in REQUIRED)
+        return dict(self.entries).keys() >= set(REQUIRED)
 
     def valid(self, position, context):
         if self.context != context or not self.complete:
             return False
         if self.sampled_at is None:
             return True
-        return (position.state == State.CONNECTED
-                and 0 <= position.now - self.sampled_at < FRESH_SECONDS)
+        if position.state != State.CONNECTED or not 0 <= position.now - self.sampled_at < FRESH_SECONDS:
+            return False
+        defaults = position.defaults(self.current_altitude)
+        return all(name in defaults for name, value in self.entries if value.source == Source.DERIVED)
 
     def summary(self):
         alt = 'CURRENT ALT' if self.current_altitude else 'LAST ALT'
-        return 'LOCAL POS REPORT ' + ' '.join(
+        return 'LOCAL POS REPORT DEMO ' + ' '.join(
             f'{alt if key == "alt" else key.upper()} {item.value} {item.source}'
             for key, item in self.entries)
 
@@ -139,7 +142,7 @@ def compose(position, context, current_altitude, manual):
         value = normalize(name, text)
         if value is None:
             raise ValueError('Invalid position field')
-        values[name] = Value(value, Source.MANUAL, Quality.VALID)
+        values[name] = Value(value, Source.MANUAL, Quality.VALID, predicted=name in ('eta', 'dest'))
     sampled = any(v.source == Source.DERIVED for v in values.values())
     return Report(context, current_altitude, tuple((k, values[k]) for k in FIELDS if k in values),
                   position.snapshot.sampled_at if sampled else None)

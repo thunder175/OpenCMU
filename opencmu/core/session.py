@@ -1,5 +1,6 @@
 """Terminal-independent application composition."""
 from .cdu import CDU
+from ..pages import oceanic
 from .configuration import read_settings
 from ..pages.flight import FlightPages
 from ..profiles.registry import resolve_profile
@@ -98,9 +99,25 @@ class Session:
 
     def observe_telemetry(self):
         provider = self.telemetry
-        self.lifecycle.observe(provider.snapshot(), getattr(provider, 'landing_window', None))
+        snapshot = provider.snapshot()
+        self.lifecycle.observe(snapshot, getattr(provider, 'landing_window', None))
+        self.update_oceanic(snapshot)
+
+    def update_oceanic(self, snapshot=None):
+        cdu = getattr(self, 'cdu', None)
+        if cdu is None:
+            return
+        service = cdu.atc.service
+        lab = getattr(service, 'periodic', None)
+        if lab and lab.state != 'OFF':
+            service.update_contract(snapshot or cdu.telemetry.snapshot(), oceanic.leg_id(cdu))
+        if cdu.mode == 1 and cdu.atc.screen in oceanic.SCREENS:
+            self.wake()
 
     async def close(self):
+        lab = getattr(self.cdu.atc.service, 'periodic', None)
+        if lab:
+            lab.reset()
         if self.flight_store:
             await self.flight_store.close()
 

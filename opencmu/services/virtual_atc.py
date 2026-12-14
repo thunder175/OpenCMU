@@ -7,6 +7,8 @@ import re
 import tempfile
 from .atc_interface import Message, RequestCapabilities
 from .atc_log import ATCLog
+from .adsc import PeriodicLab
+from .position import Position, compose
 from .structured_atc import CATALOG, DraftElement, RequestDraft, RequestReply, normalize_request
 
 REPORTS = {'DM32': 'CONFIRM PRESENT ALTITUDE', 'DM34': 'CONFIRM PRESENT SPEED'}
@@ -22,13 +24,15 @@ SCENARIOS = {
 
 class VirtualATC(ATCLog):
     capabilities = RequestCapabilities(local_structured=True, expanded_requests=True,
-                                       expectations=True, requested_reports=True)
+                                       expectations=True, requested_reports=True, local_oceanic=True)
 
     def __init__(self, history_path=None, *, structured_requests=False):
         super().__init__()
         self.history_path = Path(history_path) if history_path else None
         self.storage_error = False; self._blocked = False
         self.structured_requests = structured_requests
+        self.periodic = PeriodicLab() if self.capabilities.local_oceanic else None
+        self._position_review = None
         self._reports = {}
         self._queries = set()
         self._load()
@@ -109,6 +113,9 @@ class VirtualATC(ATCLog):
                 and getattr(self, 'state', 'ACTIVE') == 'ACTIVE')
 
     def close_log(self, *, clear_unread=True):
+        self._position_review = None
+        if self.periodic:
+            self.periodic.reset()
         self._reports.clear()
         self._queries.clear()
         super().close_log(clear_unread=clear_unread)
@@ -121,6 +128,39 @@ class VirtualATC(ATCLog):
     def reports(self):
         return [m for m in self.messages if m.session == self.session_id
                 and m.ident in self._reports and m.status == 'OPEN']
+
+    @property
+    def oceanic_ready(self):
+        return self.capabilities.local_oceanic and self.request_ready and self.periodic is not None
+
+    def oceanic_owner(self, position, leg):
+        if self.oceanic_ready:
+            return self.session_id, self.flight, self.station, leg, position.context
+
+    def update_contract(self, snapshot, leg):
+        if self.periodic:
+            position = Position(snapshot, self.periodic.clock())
+            self.periodic.tick(self.oceanic_owner(position, leg), snapshot)
+
+    def review_position(self, position, leg, current_altitude, manual):
+        self._position_review = None
+        owner = self.oceanic_owner(position, leg)
+        if owner:
+            report = compose(position, owner, current_altitude, manual)
+            if report.complete:
+                self._position_review = report
+                return report
+
+    def cancel_position(self):
+        self._position_review = None
+
+    def submit_position(self, report, position, leg):
+        if (report is None or report is not self._position_review
+                or not report.valid(position, self.oceanic_owner(position, leg))):
+            return False
+        self.cancel_position()
+        self.record('TX', report.summary(), status='INFO', unread=False, response_required=False)
+        return True
 
     def inject_report(self, identifier):
         if not self.report_available or identifier not in REPORTS or identifier in self._reports.values():

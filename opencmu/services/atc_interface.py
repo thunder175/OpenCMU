@@ -14,6 +14,7 @@ class RequestCapabilities:
     expectations: bool = False
     requested_reports: bool = False
     live_transmission: bool = False
+    local_oceanic: bool = False
 
     def allows_fixture(self, element: MessageElement) -> bool:
         if not self.local_structured or element.live:

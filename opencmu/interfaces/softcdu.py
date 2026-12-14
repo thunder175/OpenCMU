@@ -180,6 +180,7 @@ class Emulator:
         tk.Label(footer,text=mode+'  |  F1-F6: LSK L  |  Shift+F1-F6: RSK',fg='#f5f1e7',bg='#59574e',font=('TkDefaultFont',9)).pack(side='right')
         root.bind('<KeyPress>',self.keyboard)
         root.protocol('WM_DELETE_WINDOW',self.close)
+        self.next_oceanic = 0
         self.tick()
 
     def desktop_menu(self):
@@ -400,6 +401,9 @@ class Emulator:
     def tick(self):
         if self.closed: return
         self.loop.call_soon(self.loop.stop); self.loop.run_forever()
+        if self.loop.time() >= self.next_oceanic:
+            self.next_oceanic = self.loop.time() + 1
+            self.session.update_oceanic()
         if self.dirty: self.draw()
         self.timer = self.root.after(20,self.tick)
 
