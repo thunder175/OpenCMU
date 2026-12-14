@@ -1,18 +1,18 @@
 # v0.9.5 scope review and burndown
 
 2026-12-13. [Plan](V095_DEVELOPMENT_PLAN.md) based on 39b6579.
-Planning evidence prepared. No runtime items started or accepted.
+[Offline candidate results](V095_ASSESSMENT.md). All peer and operator gates remain open.
 
 | Work | [Gaps](OCEANIC_FUNCTIONAL_GAPS.md) | Status and next evidence |
 |---|---|---|
 | B01 Baseline | All | Verified 0.9.4a tree, checkpoint and CI. [Record](V094_ASSESSMENT.md) |
-| B02 Inventory | O01–O12 | Initial reference, protocol, CDU and telemetry surveys complete. Scope approval pending |
+| B02 Inventory | O01–O12 | Initial reference, protocol, CDU and telemetry surveys complete. Offline scope authorized |
 | B03 Installation | O01, O02, O10, O11 | Open. Obtain Honeywell and applicable 757 references, exact FF757/767 and Sparky builds, permitted route data and observations |
-| B04 Manual reports | O03, O04 | Proposed offline. Need DM48 field and reply evidence, freshness cases and both profile reviews |
-| B05 Oceanic entry | O05 | External workflow only pending current regional rules, integration rights and response contract |
-| B06 Agreement lifecycle | O06, O07 | Proposed local study. Confirm peer support, clock and cancellation before network consideration |
+| B04 Manual reports | O03, O04 | Voluntary report verified locally on both profiles. DM48 grammar and requested replies open |
+| B05 Oceanic entry | O05 | [External workflow study](OCEANIC_CLEARANCE.md) only pending current regional rules, integration rights and response contract |
+| B06 Agreement lifecycle | O06, O07 | Periodic lab tested with virtual clock and cancellation. Independent ground agreement unknown |
 | B07 Demand and events | O08, O09 | Separate experiments after B06. Need one-shot, trigger, rearm and sampling evidence |
-| B08 Regression | O01–O11 | Pending future implementation. Require negative egress tests, golden frames, packet and package checks |
+| B08 Regression | O01–O11 | Offline regression, atlas, network isolation and packaging checks in assessment |
 | B09 Peer validation | O12 | Blocked on protocol evidence, consenting build and separate authorization for each exchange |
 | B10 Operator acceptance | All | Open. Record exact simulator, plugin, hardware, controller and airline configurations independently |
 

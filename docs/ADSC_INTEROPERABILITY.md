@@ -5,9 +5,9 @@ is to hold all new wire formats. No new live trials were performed.
 
 | Mechanism | Initiator and evidence | OpenCMU boundary |
 |---|---|---|
-| Manual position report | Crew initiates or replies to a specific request. Review the entire report and confirm once | DM48 candidate only. Existing local altitude and speed replies cover different elements |
+| Manual position report | Crew initiates or replies to a specific request. Review the entire report and confirm once | Local manual record only. DM48 remains unverified. Existing local altitude and speed replies cover different elements |
 | Network position surveillance | Simulator network distributes aircraft state independently of the CDU | A visible target proves neither an ADS agreement nor acceptance of any report |
-| Local contract simulation | Synthetic ground fixture and deterministic clock exercise an aircraft state machine | Proposed lab only. No worker enqueue, real address, live status or durable obligation |
+| Local contract simulation | Synthetic ground fixture and deterministic clock exercise an aircraft state machine | Implemented periodic lab only. No worker enqueue, real address, live status or durable obligation |
 | Network ADS-C | Identified ground implementation requests a contract and interprets reports and termination | Requires a documented exchange and independent traces per supported mode. No verified OpenCMU endpoint |
 
 ## Evidence ledger
@@ -40,7 +40,7 @@ is to hold all new wire formats. No new live trials were performed.
   Hoppie CPDLC compatibility. A plugin API listing confers no pilot write
   permission. Keep this workflow external. No scraping or implicit fallback.
 
-## Proposed offline contract experiments
+## Study requirements and future experiments
 
 Use one synthetic ground peer initially. Track source domain, aircraft, leg,
 peer, connection generation, contract identity and revision. Require an
@@ -86,3 +86,36 @@ local state. Keep only bounded read-only evidence. No emergency mode.
 4. Record simulator acceptance separately per aircraft and mode with
    operator consent. Never generate synthetic traffic to active controllers.
    Unknown results keep the affected mode disabled.
+
+## 0.9.5 candidate evidence by function
+
+The [historical client parser](https://github.com/quassbutreally/EasyCPDLC/blob/ffa0b38e88fe2f670002886a3943033164569466/EasyCPDLC/MainForm.cs#L889-L957),
+[submission path](https://github.com/quassbutreally/EasyCPDLC/blob/ffa0b38e88fe2f670002886a3943033164569466/EasyCPDLC/MainForm.cs#L584-L608)
+and [timer](https://github.com/quassbutreally/EasyCPDLC/blob/ffa0b38e88fe2f670002886a3943033164569466/EasyCPDLC/Contract.cs)
+were inspected as source only. Executed tests below are OpenCMU fixtures.
+No independent ground build, decoded live report or paired capture was
+verified for any row. A negative research finding does not rule out a
+private deployment.
+
+| Function | Evidence in reviewed client | Local exercise and open network question |
+|---|---|---|
+| Initiation | Incoming ADS-C branch dispatches to parser when simulator interface enabled | Synthetic DEMO offer and explicit lab acceptance. Need ground eligibility and negotiation rules |
+| Identification | Sender and interval used for cancellation | Session-local serial, flight, leg, peer, telemetry generation and identity. Need unambiguous remote ID |
+| Periodic | Integer seconds and repeating timer | One 10 s exercise schedule, first due after one period. Need limits, time basis and first-report semantics |
+| Demand and event | No matching cases in reviewed switch | Held. Require groups, identifiers, acknowledgements and trigger semantics |
+| Modification | No replacement case established | Duplicate offer blocked. Cancel before another offer. Require atomic replacement rules |
+| Cancellation | Matching timer removed | Immediate local reset. Need remote terminal outcome and late packet rules |
+| Ground acknowledgement | No positive agreement or report receipt established | No acknowledgement emulation. Need correlated ground result and timeout behavior |
+| Transport | Form submission passes a client-selected type and packet | No encoder. Confirm relay support, units, precision, date, privacy and permitted test endpoint |
+| Concurrency | List of timers, ambiguous equal intervals | One synthetic agreement. Require identity and authority limits |
+| Termination and recovery | [Shutdown path](https://github.com/quassbutreally/EasyCPDLC/blob/ffa0b38e88fe2f670002886a3943033164569466/EasyCPDLC/MainForm.cs#L1200-L1204) attempts rejection | Clear on session end and restart. Need negotiated continuity and peer reconciliation |
+
+The local implementation exercises only a subset of the experiments above.
+A missing, invalid, stale, paused or replayed observation blocks acceptance
+and suspends active reporting within a stable aircraft context. Resume is
+explicit and starts a new interval. Lost identity, new generation, changed
+leg or revoked eligibility discard the agreement. Switching a Development
+Lab scenario creates a new generation. Reopen ADS LAB after the change.
+No queue or automatic retry exists. Synthetic reports retain one sample
+in memory and a count. Neither survives cancellation. See
+[verification](V095_ASSESSMENT.md) and [navigation](V095_PAGES.md).

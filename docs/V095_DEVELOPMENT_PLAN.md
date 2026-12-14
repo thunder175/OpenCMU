@@ -1,8 +1,7 @@
 # OpenCMU v0.9.5 Alpha — Oceanic Communications and ADS-C Feasibility
 
-**Scope proposal awaiting approval.** Start from [0.9.4a](V094_ASSESSMENT.md)
-at 39b6579. Retain application version 0.9.4a. This plan authorizes no
-runtime, acquisition, configuration or network changes.
+**Offline implementation authorized.** Based on [0.9.4a](V094_ASSESSMENT.md)
+at 39b6579. See [candidate evidence](V095_ASSESSMENT.md). No new network permissions.
 
 ## Recommended decision
 
@@ -18,7 +17,7 @@ contracts. The aircraft-side periodic lead warrants investigation. No
 verified ground agreement or general oceanic clearance API is available
 to this project. No additional telemetry subscriptions are justified yet.
 
-## Proposed sequence after approval
+## Implementation sequence and gates
 
 | Stage | Work and dependency | Exit evidence |
 |---|---|---|

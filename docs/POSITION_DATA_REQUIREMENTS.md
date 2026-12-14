@@ -61,3 +61,21 @@ Recommend **zero additional subscriptions** for initial offline work.
   native discovery first, measuring sparse update and CPU cost, and proving
   loss of that field cannot disrupt existing telemetry or the CDU bridge.
   Keep disabled features free of extra acquisition. Separate approval required.
+
+## Candidate implementation
+
+[Position](../opencmu/services/position.py) retains the original immutable
+snapshot, simulator and mapping, generation, monotonic sample time and
+per-field quality. The UTC field carries seconds since midnight. Simulator
+uptime and flight clock serve transport continuity only. Observations
+include current signed coordinates, MSL and pressure altitude, speed kinds,
+vertical speed, ambient temperature and true wind. No heading, track,
+selected or assigned altitude is subscribed. None substitutes for another.
+
+The local paper exercise uses derived pressure FL on 747, indicated speed,
+temperature and wind where valid. Overrides remain manual. ETA and destination
+ETA carry a prediction flag and manual origin. No provider supplies verified
+fixes, predictions, passage times or waypoint-level history. The manual
+record excludes raw aircraft paths, coordinates and unverified fuel.
+Present coordinates and UTC are inputs to the separate in-memory periodic
+sample. See [native availability](NATIVE_FMC_DATA.md).
