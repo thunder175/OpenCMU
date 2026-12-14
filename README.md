@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**v0.9.5 Alpha review candidate.** Source is MIT-licensed. See the
+**v0.9.5a Alpha review candidate.** Source is MIT-licensed. See the
 [offline guide and acceptance limits](docs/V095_ASSESSMENT.md).
 The primary aircraft families are Boeing 747, 757 and 767.
 

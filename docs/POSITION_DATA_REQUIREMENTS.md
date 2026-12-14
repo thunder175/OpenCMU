@@ -76,6 +76,28 @@ The local paper exercise uses derived pressure FL on 747, indicated speed,
 temperature and wind where valid. Overrides remain manual. ETA and destination
 ETA carry a prediction flag and manual origin. No provider supplies verified
 fixes, predictions, passage times or waypoint-level history. The manual
-record excludes raw aircraft paths, coordinates and unverified fuel.
+record excludes raw aircraft paths, observed aircraft coordinates and
+unverified fuel. Crew-entered geographic points are manual waypoint
+data and do appear in local history. Use synthetic points only.
+
+## Review timing
+
+VERIFY starts a 90-second monotonic window for every report. This local
+limit allows time to scan six CDU rows and operate physical keys while
+bounding the age of the decision. It is provisional pending hardware
+trials. It is neither an operational deadline nor a peer requirement.
+The sample can already be just under four seconds old at freeze, so
+derived values can approach 94 seconds old at confirmation. Reverify
+sooner if the frozen observation no longer represents the intended report.
+
+Keep the original sample timestamp separate from review start. At each
+observed update and confirmation, derived inputs must remain available
+on a connected stream younger than four seconds with sample time at
+least that of the frozen source. An observed failure invalidates the
+review even if service recovers. Gaps between checks may go undetected.
+Manual-only reviews need no stream. ATA describes a past crossing and
+does not advance with the timer. Only the outstanding review in the same
+session, flight, station, leg and telemetry context can be recorded once.
+
 Present coordinates and UTC are inputs to the separate in-memory periodic
 sample. See [native availability](NATIVE_FMC_DATA.md).

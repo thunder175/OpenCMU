@@ -119,3 +119,11 @@ Lab scenario creates a new generation. Reopen ADS LAB after the change.
 No queue or automatic retry exists. Synthetic reports retain one sample
 in memory and a count. Neither survives cancellation. See
 [verification](V095_ASSESSMENT.md) and [navigation](V095_PAGES.md).
+
+## 0.9.5a leg termination
+
+The existing OOOI notification clears local offers, agreements (including
+suspended ones) and pending reviews on a leg change, IN or incomplete
+closure. A retained closed record blocks new activity. No record permits
+standalone DEMO. Restart never restores an agreement. There is no network
+termination packet, new worker or change to periodic scheduling.

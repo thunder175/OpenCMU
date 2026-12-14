@@ -7,8 +7,8 @@ live acceptance for the proposed function.
 | ID | Baseline evidence | Candidate results and follow-up | Remaining blocker |
 |---|---|---|---|
 | O01 | [Current position](POSITION_DATA_REQUIREMENTS.md) available in fixtures | Validity and interruption tests pass | Build-specific values, clock and freshness |
-| O02 G24 | No verified waypoint sequencing | Crew entries only. [Native matrix](NATIVE_FMC_DATA.md) | Native route and crossing history |
-| O03 G26 | POS RPT inactive, DM48 partial parser lead | Local review, cancel, history and record verified | Field order, precision, mandatory groups and controller decode |
+| O02 G24 | No verified waypoint sequencing | Manual names and explicit coordinates only. Historical fuel unavailable. [Native matrix](NATIVE_FMC_DATA.md) | Native route and crossing history |
+| O03 G26 | POS RPT inactive, DM48 partial parser lead | Bounded frozen local review, cancel, history and record verified | Field order, precision, mandatory groups and controller decode |
 | O04 G20/G24 | Local altitude and speed obligations | Separate requested position reply, replay and cancellation | Uplink support and reference rules |
 | O05 G30 | Clearance inactive | [Regional concept only](OCEANIC_CLEARANCE.md) | Service rules, addressed endpoint and authorization |
 | O06 G29 | No contract service | Synthetic offer, acceptance, identity and cancellation verified | Agreement grammar and build |

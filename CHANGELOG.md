@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5a Alpha candidate
+
+- Clear DEMO agreements and pending reviews at leg end. Keep standalone exercises available.
+- Freeze position reviews for up to 90 seconds while checking telemetry health separately.
+- Accept explicit geographic points and show unavailable historical fuel on both Boeing profiles.
+
 ## 0.9.5 Alpha candidate
 
 - Add reviewed Local ATC position reports and a bounded periodic ADS-C exercise for both Boeing profiles.

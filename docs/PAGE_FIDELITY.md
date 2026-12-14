@@ -128,3 +128,18 @@ Both simulations use a dedicated local status view via 4R or NEXT, preserving
 logon controls and authority indications. Local offer, acceptance, suspension
 and cancellation exercise a synthetic peer only. No emergency selection,
 ARM or external connection indication. Live layouts remain unchanged.
+
+## 0.9.5a position entry and review
+
+Rechecked the 747 5.33.42–44 and 767 5.45.30–32 references above,
+including the rendered entry diagrams. Both describe defined geographic
+points for TO and NEXT. The [common grammar](V095_PAGES.md) also permits
+manual LAST for simulation in the absence of sequenced history. Prefix
+and suffix normalization is local. A maximum 15-character point plus
+manual marker leaves room for the opposing time on both profiles.
+
+LAST FUEL INOP appears on entry and review. The reference quantity at
+passage requires the lesser of calculated and totalizer fuel. Current
+kilograms cannot establish either historical reading. Leave the field
+unselectable and omit it from history until units and passage provenance
+are verified. The countdown and manual source markers are local aids.

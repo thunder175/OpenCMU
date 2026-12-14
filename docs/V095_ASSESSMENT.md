@@ -1,4 +1,4 @@
-# OpenCMU 0.9.5 Alpha candidate assessment
+# OpenCMU 0.9.5a Alpha candidate assessment
 
 Simulation only. [0.9.4a checkpoint](V094_ASSESSMENT.md) at 39b6579.
 Both Boeing profiles share a [manual position exercise](V095_PAGES.md)
@@ -9,7 +9,56 @@ native route loading, company send, emergency or clearance action.
 See the [burndown](V095_BURNDOWN.md), [gaps](OCEANIC_FUNCTIONAL_GAPS.md),
 [native matrix](NATIVE_FMC_DATA.md) and [clearance study](OCEANIC_CLEARANCE.md).
 
-## Offline verification
+## Independent review corrections
+
+The original 0.9.5 candidate remains at checkpoint/v0.9.5-alpha
+(80f9c66). The corrections retain one communications service, the
+existing scheduler and the live catalog. [Timing and provenance](POSITION_DATA_REQUIREMENTS.md#review-timing)
+and [display deviations](PAGE_FIDELITY.md#095a-position-entry-and-review)
+describe the offline limits.
+
+- Reproduce the [CDU walkthrough](V095_PAGES.md) on each profile.
+  Accept a contract, start a review and end the leg by IN or incomplete
+  closure. Confirm no active contract, deadline or RECORD action remains.
+  Repeat with the same callsign on another leg. Restart without restoring
+  a contract and exercise standalone DEMO without a flight record.
+- Check the countdown with healthy changing speed, then interrupt telemetry
+  and restore it. Require new verification. Check expiry at 90 seconds,
+  manual overrides, cancel, session loss and aircraft context changes.
+  Verify geographic extremes and malformed entries. Confirm LAST FUEL
+  INOP even with current fuel present. Inspect the manual history entry.
+- Local discovery passed 387 tests at the checkpoint and 394 after correction,
+  including OOOI, flight history and isolation tests. All 16 SoftCDU groups
+  under Xvfb and the Lua 5.4 router mock passed. The same four live packet
+  goldens passed on both revisions. Live direct-to validation is unchanged.
+- Audited 281 Pegasus and 284 747 frames at 24 × 14 including the delayed
+  review and geographic entry and review. All 24 live ATC frames per
+  profile matched the checkpoint cell for cell. No previous state removed.
+
+### Compressed flights
+
+One run per revision of `python -m tools.benchmark_oooi --repeats 1`
+with the two revisions running concurrently. One 28-field subscription,
+one discovery and zero external requests per flight. Wire and record
+counts match across revisions. Times below are checkpoint → correction.
+
+| Hours | Frames | Wire bytes | Record writes / bytes | CPU seconds | CDU p95 ms |
+|---|---:|---:|---:|---:|---:|
+| 2.5 | 9,001 | 849,679 | 6 / 870 | 14.61 → 13.23 | 0.583 → 0.544 |
+| 12 | 43,201 | 4,230,299 | 5 / 884 | 64.64 → 63.80 | 0.415 → 0.512 |
+
+The 12-hour p95 increased by about 0.10 ms in this pair. These runs
+cannot establish hardware timing or a trend. With concurrent benchmarks
+the corrected active periodic passes took 5.346 and 5.391 CPU seconds.
+Repeating `python -m tools.benchmark_oceanic` sequentially produced
+4.648 and 4.505 seconds at checkpoint and 4.504 and 4.577 after correction.
+Each active hour produced 360 samples, inactive hours zero. All passes
+used one 28-field subscription and made zero periodic ATC history writes.
+Peak traced memory in the active passes was at most 44.7 KiB.
+See the draft PR for the packaged checksum and hosted checks. The
+[remaining acceptance work](#acceptance-remaining) applies to 0.9.5a.
+
+## Archived 0.9.5 offline verification
 
 Use the isolated environment and [commands](DEVELOPMENT.md). Baseline
 discovery passed 377 tests. Candidate discovery passed 387. Both runs

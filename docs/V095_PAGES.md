@@ -20,8 +20,21 @@ without a prior uplink. No live DM48 or company send exists.
 | 5 | Optional ambient °C, e.g. -49 | Optional true wind in degrees/kt, e.g. 250/032 |
 | 6 | ATC INDEX, abandon entry | VERIFY when complete and scratchpad clear |
 
-Use two to five ASCII letters or digits with at least one letter for each
-fix. There is no database lookup or validation of route order. Times are
+For LAST, TO or NEXT enter a name or an explicit geographic point.
+Names use 2–5 ASCII letters or digits starting with a letter. Avoid
+N, S, E or W followed by a digit and numeric-leading shorthand. These
+are reserved to avoid interpreting partial coordinates as names.
+There is no database lookup or validation of route order.
+
+Enter latitude then longitude without spaces. Use two and three degree
+digits respectively. Either axis may include two minute digits with an
+optional tenth. Use both prefixes (N4730W110) or both suffixes (4730N110W).
+Minutes must be below 60. At 90° or 180° only zero minutes are allowed.
+Review uses uppercase suffixes and omits redundant zeros, for example
+n5200.0w12000 becomes 52N120W. LAST FUEL INOP means that no historical
+fuel is recorded. Current fuel is never substituted.
+
+Times are
 HHMM optionally suffixed Z. They do not establish dates. Local FL180–450,
 100–400 kt or Mach .40–.95 use catalog validators. Temperature range is
 −120 to +80, wind 000–360 and 0–400 kt. These are simulator limits.
@@ -30,12 +43,19 @@ the LSK removes an override and restores a usable default if available.
 
 The heading reports snapshot health. FRESH describes the stream, individual
 fields may still be missing. With no telemetry enter all required fields
-manually. Verify freezes displayed values. Any included calculated value
-ties review to the four-second sample window. On expiry use 6L and verify
-again. Review the flight, DEMO destination and all values. Select 5R RECORD
+manually. VERIFY freezes displayed values for up to 90 seconds. Watch
+the remaining seconds beside DEMO. Calculated fields still require a
+healthy stream and valid source fields throughout review. New readings
+never change the frozen numbers. After expiry or interruption, use 6L
+and verify again. See [timing limits](POSITION_DATA_REQUIREMENTS.md#review-timing). Review the flight, DEMO destination and all values. Select 5R RECORD
 once to create a local informational downlink. Check ATC LOG at 4L.
 6L cancels review and keeps entries. Context changes require starting over.
 The existing local history policy applies. No contract is created.
+
+A standalone DEMO needs no flight record. Starting a leg clears the
+standalone exercise. IN or incomplete closure ends the exercise even
+if the record stays on display. Start a new leg and make a new offer
+or report, including when reusing the callsign.
 
 ## Periodic demonstration
 
