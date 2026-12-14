@@ -652,7 +652,9 @@ def build_pages(presentation=PEGASUS):
         pages.append(capture(session, 'ATC', atc.screen, 'manual crossing and estimates'))
         session.key(12)
         pages.append(capture(session, 'ATC', atc.screen, 'local review'))
-        clock[0] += 5
+        clock[0] += 45
+        pages.append(capture(session, 'ATC', atc.screen, 'frozen midway through review'))
+        clock[0] += 45
         pages.append(capture(session, 'ATC', atc.screen, 'expired review'))
         session.key(6)
         session.key(6)

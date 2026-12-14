@@ -151,10 +151,14 @@ class VirtualATC(ATCLog):
         if self.oceanic_ready:
             return self.session_id, self.flight, self.station, self._leg_id, position.context
 
-    def update_contract(self, snapshot):
-        if self.periodic:
-            position = Position(snapshot, self.periodic.clock())
-            self.periodic.tick(self.oceanic_owner(position), snapshot)
+    @property
+    def oceanic_pending(self):
+        return self.periodic is not None and (self.periodic.owner is not None or self._position_review is not None)
+
+    def update_oceanic(self, snapshot):
+        position = Position(snapshot, self.periodic.clock())
+        self.periodic.tick(self.oceanic_owner(position), snapshot)
+        self.can_record_position(self._position_review, position)
 
     def review_position(self, position, current_altitude, manual):
         self._position_review = None
@@ -168,9 +172,17 @@ class VirtualATC(ATCLog):
     def cancel_position(self):
         self._position_review = None
 
+    def can_record_position(self, report, position):
+        if report is None or report is not self._position_review:
+            return False
+        if not report.valid(position, self.oceanic_owner(position)):
+            # Recovery must never re-arm an interrupted or expired review.
+            self.cancel_position()
+            return False
+        return True
+
     def submit_position(self, report, position):
-        if (report is None or report is not self._position_review
-                or not report.valid(position, self.oceanic_owner(position))):
+        if not self.can_record_position(report, position):
             return False
         self.cancel_position()
         self.record('TX', report.summary(), status='INFO', unread=False, response_required=False)

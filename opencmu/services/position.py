@@ -82,6 +82,9 @@ class Position:
         return result
 
 
+# Time to inspect a frozen local draft. Input health still uses FRESH_SECONDS.
+REVIEW_SECONDS = 90
+
 # Local exercise requirements only. ETA and DEST are crew predictions.
 REQUIRED = ('last', 'ata', 'alt', 'speed', 'to', 'eta', 'next')
 FIELDS = (*REQUIRED, 'dest', 'temp', 'wind')
@@ -114,6 +117,7 @@ class Report:
     current_altitude: bool
     entries: tuple[tuple[str, Value], ...]
     sampled_at: float | None
+    frozen_at: float
 
     @property
     def complete(self):
@@ -122,9 +126,11 @@ class Report:
     def valid(self, position, context):
         if self.context != context or not self.complete:
             return False
+        if not 0 <= position.now - self.frozen_at < REVIEW_SECONDS:
+            return False
         if self.sampled_at is None:
             return True
-        if position.state != State.CONNECTED or not 0 <= position.now - self.sampled_at < FRESH_SECONDS:
+        if position.state != State.CONNECTED or position.snapshot.sampled_at < self.sampled_at:
             return False
         defaults = position.defaults(self.current_altitude)
         return all(name in defaults for name, value in self.entries if value.source == Source.DERIVED)
@@ -145,4 +151,4 @@ def compose(position, context, current_altitude, manual):
         values[name] = Value(value, Source.MANUAL, Quality.VALID, predicted=name in ('eta', 'dest'))
     sampled = any(v.source == Source.DERIVED for v in values.values())
     return Report(context, current_altitude, tuple((k, values[k]) for k in FIELDS if k in values),
-                  position.snapshot.sampled_at if sampled else None)
+                  position.snapshot.sampled_at if sampled else None, position.now)

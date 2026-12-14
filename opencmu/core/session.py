@@ -119,9 +119,8 @@ class Session:
         if cdu is None:
             return
         service = cdu.atc.service
-        lab = getattr(service, 'periodic', None)
-        if lab and lab.state != 'OFF':
-            service.update_contract(snapshot or cdu.telemetry.snapshot())
+        if getattr(service, 'oceanic_pending', False):
+            service.update_oceanic(snapshot or cdu.telemetry.snapshot())
         if cdu.mode == 1 and cdu.atc.screen in oceanic.SCREENS:
             self.wake()
 

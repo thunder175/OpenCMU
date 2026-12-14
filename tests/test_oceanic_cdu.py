@@ -46,10 +46,12 @@ class LocalOceanic(unittest.TestCase):
         self.app.key(code)
         return self.frame()
 
-    def fill(self):
+    def fill(self, speed=None):
         self.press(7)
         for code, text in ((1, 'ALPHA'), (7, '2359'), (2, '340'), (3, 'BRAVO'), (9, '0012'), (4, 'CHARL')):
             self.press(code, text)
+        if speed:
+            self.press(8, speed)
         self.assertIn('VERIFY>', self.frame())
 
     def test_profiles_and_history(self):
@@ -86,7 +88,9 @@ class LocalOceanic(unittest.TestCase):
         self.start()
         self.fill()
         self.press(12)
-        self.now += 4
+        self.now += 89
+        self.assertIn('RECORD>', self.frame())
+        self.now += 1
         self.assertNotIn('RECORD>', self.press(11))
         self.assertEqual(len(self.svc.messages), 1)
         self.press(6)
@@ -237,3 +241,52 @@ class LocalOceanic(unittest.TestCase):
         app.lifecycle.start('TEST1', 'KPDX', 'KSEA')
         self.assertTrue(restored.oceanic_ready)
         self.assertEqual(restored.periodic.state, 'OFF')
+
+    def test_frozen_values_survive_realistic_review_delay(self):
+        self.start()
+        self.fill()
+        first = self.press(12)
+        self.assertIn('290 KT', first)
+        self.telemetry.values['indicated_airspeed_kt'] = 310
+        self.now += 45
+        self.app.update_oceanic()
+        self.assertIn('290 KT', self.frame())
+        self.assertNotIn('310 KT', self.frame())
+        self.press(11)
+        body = self.svc.messages[-1].body
+        self.assertIn('290 KT CALC', body)
+        self.assertIn('ATA 2359Z MAN', body)
+
+    def test_interrupted_review_needs_new_verification_even_after_recovery(self):
+        self.start()
+        self.fill()
+        self.press(12)
+        self.telemetry.values['wind_speed_kt'] = -1
+        self.now += 1
+        self.app.update_oceanic()
+        self.telemetry.values['wind_speed_kt'] = 25
+        self.now += 1
+        self.app.update_oceanic()
+        self.assertNotIn('RECORD>', self.press(11))
+        self.assertEqual(len(self.svc.messages), 1)
+        self.press(6)
+        self.assertIn('RECORD>', self.press(12))
+        self.telemetry.values['paused'] = True
+        self.now += 1
+        self.assertNotIn('RECORD>', self.frame())
+        self.telemetry.values['paused'] = False
+        self.now += 1
+        self.assertNotIn('RECORD>', self.frame())
+
+    def test_manual_only_needs_no_stream_but_review_still_expires(self):
+        self.start()
+        self.telemetry.choose('Disconnected')
+        self.fill(speed='.78')
+        self.assertIn('RECORD>', self.press(12))
+        self.now += 90
+        self.assertNotIn('RECORD>', self.press(11))
+        self.assertIn('2359Z*', self.press(6))
+        self.press(12)
+        self.now += 55
+        self.press(11)
+        self.assertIn('M.78 MAN', self.svc.messages[-1].body)

@@ -1,5 +1,5 @@
 """Terminal-local entry, frozen review and DEMO contract controls."""
-from ..services.position import Position, Source, compose, normalize
+from ..services.position import REVIEW_SECONDS, Position, Source, compose, normalize
 from ..services.telemetry.model import State
 
 SCREENS = ('POS RPT', 'VERIFY POS', 'ADS LAB')
@@ -129,11 +129,12 @@ class OceanicPages:
         if verifying:
             f.heading('VERIFY POS RPT', atc.service.flight)
             f.pair(9, 'TEMP ' + show('temp'), 'WIND ' + show('wind'), 1)
-            if not report.valid(pos, self.owner):
+            if not atc.service.can_record_position(report, pos):
                 f.center(10, 'EXPIRED - REVERIFY')
             elif not c.scratch:
                 self.confirm = report
-                f.pair(10, 'DEMO *MAN', 'RECORD>')
+                remaining = REVIEW_SECONDS - int(pos.now - report.frozen_at)
+                f.pair(10, f'DEMO *MAN {remaining}S', 'RECORD>')
             f.pair(12, '<CANCEL')
         else:
             f.pair(9, ' TEMP C', 'WIND TRUE/KT ', 1)

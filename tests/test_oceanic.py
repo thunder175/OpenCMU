@@ -37,6 +37,9 @@ class Oceanic(unittest.TestCase):
         self.assertTrue(report.valid(pos, self.owner))
         self.assertFalse(report.valid(pos, ('DEMO', 2)))
         self.now += 4
+        self.assertFalse(report.valid(Position(pos.snapshot, self.now), self.owner))
+        self.assertTrue(report.valid(self.pos(), self.owner))
+        self.now += 86
         self.assertFalse(report.valid(self.pos(), self.owner))
 
     def test_missing_and_invalid(self):
