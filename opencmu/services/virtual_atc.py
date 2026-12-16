@@ -7,6 +7,8 @@ import re
 import tempfile
 from .atc_interface import Message, RequestCapabilities
 from .atc_log import ATCLog
+from .adsc import PeriodicLab
+from .position import Position, compose
 from .structured_atc import CATALOG, DraftElement, RequestDraft, RequestReply, normalize_request
 
 REPORTS = {'DM32': 'CONFIRM PRESENT ALTITUDE', 'DM34': 'CONFIRM PRESENT SPEED'}
@@ -22,13 +24,17 @@ SCENARIOS = {
 
 class VirtualATC(ATCLog):
     capabilities = RequestCapabilities(local_structured=True, expanded_requests=True,
-                                       expectations=True, requested_reports=True)
+                                       expectations=True, requested_reports=True, local_oceanic=True)
 
     def __init__(self, history_path=None, *, structured_requests=False):
         super().__init__()
         self.history_path = Path(history_path) if history_path else None
         self.storage_error = False; self._blocked = False
         self.structured_requests = structured_requests
+        self._leg_id = None
+        self._leg_ended = False
+        self.periodic = PeriodicLab() if self.capabilities.local_oceanic else None
+        self._position_review = None
         self._reports = {}
         self._queries = set()
         self._load()
@@ -109,6 +115,9 @@ class VirtualATC(ATCLog):
                 and getattr(self, 'state', 'ACTIVE') == 'ACTIVE')
 
     def close_log(self, *, clear_unread=True):
+        self._position_review = None
+        if self.periodic:
+            self.periodic.reset()
         self._reports.clear()
         self._queries.clear()
         super().close_log(clear_unread=clear_unread)
@@ -121,6 +130,63 @@ class VirtualATC(ATCLog):
     def reports(self):
         return [m for m in self.messages if m.session == self.session_id
                 and m.ident in self._reports and m.status == 'OPEN']
+
+    def sync_leg(self, record):
+        # No record is a standalone exercise. An ended record is never one.
+        identifier = record.identifier if record else None
+        ended = bool(record and (record.complete or 'IN' in record.events))
+        if (identifier, ended) == (self._leg_id, self._leg_ended):
+            return False
+        self._leg_id, self._leg_ended = identifier, ended
+        self.cancel_position()
+        self.periodic.reset()
+        return True
+
+    @property
+    def oceanic_ready(self):
+        return (not self._leg_ended and self.capabilities.local_oceanic
+                and self.request_ready and self.periodic is not None)
+
+    def oceanic_owner(self, position):
+        if self.oceanic_ready:
+            return self.session_id, self.flight, self.station, self._leg_id, position.context
+
+    @property
+    def oceanic_pending(self):
+        return self.periodic is not None and (self.periodic.owner is not None or self._position_review is not None)
+
+    def update_oceanic(self, snapshot):
+        position = Position(snapshot, self.periodic.clock())
+        self.periodic.tick(self.oceanic_owner(position), snapshot)
+        self.can_record_position(self._position_review, position)
+
+    def review_position(self, position, current_altitude, manual):
+        self._position_review = None
+        owner = self.oceanic_owner(position)
+        if owner:
+            report = compose(position, owner, current_altitude, manual)
+            if report.complete:
+                self._position_review = report
+                return report
+
+    def cancel_position(self):
+        self._position_review = None
+
+    def can_record_position(self, report, position):
+        if report is None or report is not self._position_review:
+            return False
+        if not report.valid(position, self.oceanic_owner(position)):
+            # Recovery must never re-arm an interrupted or expired review.
+            self.cancel_position()
+            return False
+        return True
+
+    def submit_position(self, report, position):
+        if not self.can_record_position(report, position):
+            return False
+        self.cancel_position()
+        self.record('TX', report.summary(), status='INFO', unread=False, response_required=False)
+        return True
 
     def inject_report(self, identifier):
         if not self.report_available or identifier not in REPORTS or identifier in self._reports.values():

@@ -1,6 +1,14 @@
-# OpenCMU design history through v0.9.4
+# OpenCMU design history through v0.9.5
 
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
+
+## v0.9.5 offline oceanic work
+
+Local ATC owns one frozen review and one volatile periodic agreement.
+Both use the same normalized observations. A profile flag selects current
+or crossing altitude. Existing publication callbacks and the SoftCDU loop
+drive updates. Only manual confirmation creates a local history entry.
+No new network encoding. [Assessment](docs/V095_ASSESSMENT.md).
 
 ## v0.9.4 shared Boeing scope
 

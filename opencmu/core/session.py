@@ -1,5 +1,6 @@
 """Terminal-independent application composition."""
 from .cdu import CDU
+from ..pages import oceanic
 from .configuration import read_settings
 from ..pages.flight import FlightPages
 from ..profiles.registry import resolve_profile
@@ -79,6 +80,14 @@ class Session:
                        progress=self.progress, presentation=self.presentation, native_adapter=native_adapter, atc_service=atc_service if atc_service is not None else
                        VirtualATC(atc_history, structured_requests=structured_requests and self.link.mode == 'demo'))
 
+        self.sync_oceanic_leg()
+
+    def sync_oceanic_leg(self):
+        service = self.cdu.atc.service
+        if getattr(service, 'periodic', None) is not None:
+            return service.sync_leg(self.lifecycle.record)
+        return False
+
     def record_changed(self, record):
         if self.progress:
             self.progress.consider(record)
@@ -93,14 +102,33 @@ class Session:
 
     def oooi_changed(self):
         cdu = getattr(self, 'cdu', None)
-        if cdu is not None and cdu.screen == 'FLIGHT LOG':
+        if cdu is None:
+            return
+        leg_changed = self.sync_oceanic_leg()
+        if cdu.screen == 'FLIGHT LOG' or (leg_changed and cdu.mode == 1):
             self.wake()
 
     def observe_telemetry(self):
         provider = self.telemetry
-        self.lifecycle.observe(provider.snapshot(), getattr(provider, 'landing_window', None))
+        snapshot = provider.snapshot()
+        self.lifecycle.observe(snapshot, getattr(provider, 'landing_window', None))
+        self.update_oceanic(snapshot)
+
+    def update_oceanic(self, snapshot=None):
+        cdu = getattr(self, 'cdu', None)
+        if cdu is None:
+            return
+        service = cdu.atc.service
+        if getattr(service, 'oceanic_pending', False):
+            service.update_oceanic(snapshot or cdu.telemetry.snapshot())
+        if cdu.mode == 1 and cdu.atc.screen in oceanic.SCREENS:
+            self.wake()
 
     async def close(self):
+        lab = getattr(self.cdu.atc.service, 'periodic', None)
+        if lab:
+            lab.reset()
+            self.cdu.atc.service.cancel_position()
         if self.flight_store:
             await self.flight_store.close()
 

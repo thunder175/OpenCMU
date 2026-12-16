@@ -30,6 +30,7 @@ FANS_747 = replace(
     headings=MappingProxyType({'VERIFY REQUEST': 'VERIFY REQUEST'}),
     requests=BOEING_REQUESTS,
     archive_in_log=True,
+    report_current_altitude=True,
 )
 
 # Native functions retain the documented grouping. Company AOC leads to the

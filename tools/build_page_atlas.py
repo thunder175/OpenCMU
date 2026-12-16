@@ -263,6 +263,15 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
             notes = '747 company datalink grouping with separate OpenCMU company-service and link-status entries.'
         elif specific:
             figure, notes = '', 'OpenCMU presentation entry point.'
+    if system == 'ATC' and screen in ('POS RPT', 'VERIFY POS', 'ADS LAB'):
+        specific = screen != 'ADS LAB'
+        reference = '767 FCOM Rev 24' if presentation is PEGASUS else '747 FCOM'
+        if specific:
+            figure = '5.45.30–32' if presentation is PEGASUS else '5.33.42–44'
+            notes = 'Local waypoint exercise. * marks manual input. Only local history can be recorded.'
+        else:
+            figure = '5.45.4–6' if presentation is PEGASUS else '5.33.31–33'
+            notes = 'Synthetic periodic contract only. Controls are OpenCMU lab extensions.'
     return Page(system, name, state, cells, figure, reference, notes, controls,
                 tuple(item for group in flaws.values() for item in group),
                 presentation.identifier, 'Profile-specific' if specific else 'Shared')
@@ -576,6 +585,8 @@ def build_pages(presentation=PEGASUS):
                 continue
             pages.append(capture(session, 'ATC', name))
         atc.service = local
+        # The OOOI pages above captured a finished leg. Start a distinct exercise.
+        leg.start('PAC42', 'KORD', 'KJFK')
         atc.clear_request()
         for label, keys, value, field in (
                 ('climb with weather', (1, 2, 10), '380', 1),
@@ -627,6 +638,53 @@ def build_pages(presentation=PEGASUS):
         for message in local.unread:
             local.mark_read(message)
         pages.append(capture(session, 'ATC', 'INDEX', 'read with two reports due'))
+        original = c.telemetry
+        clock = [100]
+        c.telemetry = FixtureTelemetry(clock=lambda: clock[0])
+        c.telemetry.choose('Cruise')
+        local.periodic.clock = lambda: clock[0]
+        session.key(7)
+        pages.append(capture(session, 'ATC', atc.screen, 'fresh cruise defaults'))
+        for key, text in ((1, 'FIX01'), (7, '2359'), (2, '340'), (8, '.78'),
+                          (3, 'FIX02'), (9, '0010'), (4, 'FIX03'), (10, '0300')):
+            c.scratch = text
+            session.key(key)
+        pages.append(capture(session, 'ATC', atc.screen, 'manual crossing and estimates'))
+        session.key(12)
+        pages.append(capture(session, 'ATC', atc.screen, 'local review'))
+        clock[0] += 45
+        pages.append(capture(session, 'ATC', atc.screen, 'frozen midway through review'))
+        clock[0] += 45
+        pages.append(capture(session, 'ATC', atc.screen, 'expired review'))
+        session.key(6)
+        for key, text in ((1, '4730N110W'), (3, 'N5259.9W12059.9'), (4, '46N120W')):
+            c.scratch = text
+            session.key(key)
+        pages.append(capture(session, 'ATC', atc.screen, 'geographic entry and unavailable historical fuel'))
+        session.key(12)
+        pages.append(capture(session, 'ATC', atc.screen, 'geographic review'))
+        session.key(6)
+        session.key(6)
+        session.key(5)
+        pages.append(capture(session, 'ATC', atc.screen, 'local status access'))
+        for key, label in ((10, 'no contract'), (7, 'pending synthetic offer'), (11, 'accepted locally')):
+            session.key(key)
+            pages.append(capture(session, 'ATC', atc.screen, label))
+        clock[0] += 10
+        session.update_oceanic()
+        pages.append(capture(session, 'ATC', atc.screen, 'first periodic sample'))
+        c.telemetry.values['paused'] = True
+        clock[0] += 1
+        session.update_oceanic()
+        pages.append(capture(session, 'ATC', atc.screen, 'paused and suspended'))
+        session.key(5)
+        session.key(6)
+        session.key(6)
+        c.telemetry.choose('Stale')
+        session.key(7)
+        pages.append(capture(session, 'ATC', atc.screen, 'stale data'))
+        session.key(6)
+        c.telemetry = original
         mock = MockNetworkATC(structured_requests=True)
         mock.connect('DEMO', 'PAC42')
         for name, service in (('mock', mock), ('protocol lab', lab)):

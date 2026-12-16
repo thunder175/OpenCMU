@@ -105,3 +105,41 @@ explicit L or R for both DM15 and DM27. The input adapter retains
 zero-padded entries such as L020 and canonical L20NM. The numeric limit
 applies before formatting distance and side in the local message. It
 does not describe the relay or controller parser limit.
+
+## 0.9.5 position and ADS-C lab
+
+Reviewed the rendered 747 D6-30151-400 5.33.31 and .42 diagrams with
+5.33.31–33 and .42–44 text, and 767 D632T001-56GEFF Rev 24 5.45.4 and
+.30 diagrams with 5.45.4–6 and .30–32 text. The supplied 747 excerpt
+and private 767 library describe particular installations. Honeywell
+§17 and installation-matched 757 confirmation remain missing.
+
+The shared [24 × 14 entry layout](V095_PAGES.md) distinguishes current
+altitude on 747 from altitude at LAST on Pegasus using the 767 reference.
+Only current pressure altitude can prefill FL. Ambient temperature is
+an approximation for the temperature field. Separate temperature and
+wind LSKs replace the historical fuel selection because fuel at LAST is
+unavailable. Manual fixes and crossing fields, source stars, stream state,
+6L return, 6R verify and 5R local record are simulator adaptations.
+No company send, FMC COMM route integration or resend shortcut.
+
+747 status places ADS on its logon page and 767 uses a further status page.
+Both simulations use a dedicated local status view via 4R or NEXT, preserving
+logon controls and authority indications. Local offer, acceptance, suspension
+and cancellation exercise a synthetic peer only. No emergency selection,
+ARM or external connection indication. Live layouts remain unchanged.
+
+## 0.9.5a position entry and review
+
+Rechecked the 747 5.33.42–44 and 767 5.45.30–32 references above,
+including the rendered entry diagrams. Both describe defined geographic
+points for TO and NEXT. The [common grammar](V095_PAGES.md) also permits
+manual LAST for simulation in the absence of sequenced history. Prefix
+and suffix normalization is local. A maximum 15-character point plus
+manual marker leaves room for the opposing time on both profiles.
+
+LAST FUEL INOP appears on entry and review. The reference quantity at
+passage requires the lesser of calculated and totalizer fuel. Current
+kilograms cannot establish either historical reading. Leave the field
+unselectable and omit it from history until units and passage provenance
+are verified. The countdown and manual source markers are local aids.

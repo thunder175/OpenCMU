@@ -5,7 +5,7 @@ from ..display.renderer import Frame
 from ..services.virtual_atc import VirtualATC
 from ..services.atc_interface import ATCService
 from ..services.cpdlc_codec import response_wire_text
-from . import fixture_dialogues
+from . import fixture_dialogues, oceanic
 from .diagnostics import render_recovery
 from ..profiles.base import MenuItem, menu_action, render_menu_items
 from ..profiles.boeing import PEGASUS_ATC
@@ -21,6 +21,7 @@ ALT_MODES = {2: ('DM9', 'CLIMB'), 3: ('DM10', 'DESCENT'), 7: ('DM8', 'CRZ CLB')}
 
 class ATCPages:
     def __init__(self, service: ATCService = None, *, layout=PEGASUS_ATC):
+        self.oceanic = oceanic.OceanicPages()
         self.layout = layout
         self.service = service if service is not None else VirtualATC()
         self.screen = 'LOGON'
@@ -50,6 +51,8 @@ class ATCPages:
         self.request_seen = set()
 
     def enter(self):
+        if oceanic.available(self.service):
+            self.service.cancel_position()
         self.clear_request()
         self.log_scope='CURRENT'
         pending = self.service.pending
@@ -178,6 +181,12 @@ class ATCPages:
         lab=getattr(svc,'protocol_lab',False)
         external=getattr(svc,'network_atc',False)
         live_sim = getattr(svc, 'live_sim', False)
+        if s in oceanic.SCREENS:
+            self.oceanic.key(c, code)
+            return
+        if s == 'LOGON' and code in (10, 29) and oceanic.available(svc):
+            self.oceanic.open(c, 'ADS LAB')
+            return
         if s in ENTRY_SCREENS and self.request_session is not None and self.request_session != svc.session_id:
             self.clear_request()
             self.go('REQUEST')
@@ -260,6 +269,8 @@ class ATCPages:
             if action in ('CURRENT', 'ARCHIVE'):
                 self.log_scope = action
                 self.go('LOG')
+            elif action == 'POS RPT':
+                self.oceanic.open(c, action)
             elif action == 'INJECT':
                 if not svc.inject():
                     c.notice = 'TEST MESSAGE BLOCKED'
@@ -289,8 +300,10 @@ class ATCPages:
                     self.go(REQUEST_PAGES[kind])
                 elif kind:
                     self.select_request(c, kind)
-        elif s == REQUEST_PAGES['OFFSET'] and self.element_id not in ('DM15', 'DM27'):
+        elif s == REQUEST_PAGES['OFFSET'] and (not self.fixture_requests or self.element_id not in ('DM15', 'DM27')):
+            self.clear_request()
             if code == 6:
+                c.scratch = ''
                 self.go('REQUEST')
         elif s in ENTRY_SCREENS:
             if code == 6:
@@ -543,6 +556,8 @@ class ATCPages:
         capabilities = []
         if self.request_available:
             capabilities.append('REQUEST')
+        if oceanic.available(service):
+            capabilities.append('OCEANIC')
         if service.capabilities.expectations and self.request_available:
             capabilities.append('FIXTURE REQUEST')
         if service.capabilities.requested_reports and service.report_available:
@@ -605,8 +620,13 @@ class ATCPages:
         if not live_sim:
             mode_label = ('OFFLINE FIXTURE' if external else 'OFFLINE PROTOCOL LAB' if lab else
                           'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
-            f.center(11, mode_label, 1)
-        if s=='LOGON' and external:
+            if s in ('POS RPT', 'VERIFY POS'):
+                f.pair(11, 'LOCAL SIM', 'LAST FUEL INOP', 1)
+            else:
+                f.center(11, mode_label, 1)
+        if s in oceanic.SCREENS:
+            self.oceanic.render(c, f)
+        elif s=='LOGON' and external:
             f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if live_sim else ' FIXTURE PEER','SESSION ',1)
             if live_sim and svc.active:
                 self.station = svc.station
@@ -675,7 +695,10 @@ class ATCPages:
             f.put(3,' FLT NO',size=1); f.put(4,svc.flight if svc.active else c.fields['flight'] or '[      ]')
             f.put(5,' TEST STATION',size=1); f.put(6,'DEMO ONLY')
             f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,('MOCK UP' if svc.online else 'MOCK DOWN') if mock else 'LOCAL','ACTIVE' if svc.active else 'OFF')
-            if getattr(svc, 'storage_error', False): f.put(8,'LOG STORAGE ERROR',size=1)
+            if oceanic.available(svc):
+                f.pair(8, 'STORAGE ERR' if svc.storage_error else '', 'ADS LAB>')
+            elif getattr(svc, 'storage_error', False):
+                f.put(8, 'LOG STORAGE ERROR', size=1)
             f.pair(12,'<ATC INDEX','')
         elif s=='INDEX':
             f.heading(self.layout.headings.get('INDEX', 'ATC INDEX'))
@@ -703,7 +726,7 @@ class ATCPages:
                 if self.menu_verify_available(c):
                     f.pair(2, '', 'VERIFY>')
             f.pair(12, '<ATC INDEX')
-        elif s == REQUEST_PAGES['OFFSET'] and self.element_id not in ('DM15', 'DM27'):
+        elif s == REQUEST_PAGES['OFFSET'] and (not self.fixture_requests or self.element_id not in ('DM15', 'DM27')):
             f.heading('ATC OFFSET REQUEST')
             f.center(4, 'OFFSET INOP')
             f.pair(12, '<ATC REQUEST')

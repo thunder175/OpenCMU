@@ -23,6 +23,7 @@ LIVE_INDEX = (
     MenuItem(6, 'ARCHIVE', 'ARCHIVE'),
 )
 FIXTURE_DIALOGUES = (
+    MenuItem(7, 'POS RPT', 'POS RPT', 'OCEANIC'),
     MenuItem(8, 'EXPECT', 'EXPECT', 'FIXTURE REQUEST'),
     MenuItem(10, 'REPORT', 'REPORT', 'LOCAL REPORT'),
 )
