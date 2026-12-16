@@ -44,7 +44,9 @@ def main(output_dir=None):
                      'AVIONICS_PROFILE_ARCHITECTURE.md', '747_PROFILE_COMPARISON.md',
                      'V095_ASSESSMENT.md', 'V095_DEVELOPMENT_PLAN.md', 'V095_BURNDOWN.md', 'V095_PAGES.md',
                      'POSITION_DATA_REQUIREMENTS.md', 'ADSC_INTEROPERABILITY.md', 'OCEANIC_FUNCTIONAL_GAPS.md',
-                     'OCEANIC_CLEARANCE.md', 'NATIVE_FMC_DATA.md',
+                     'OCEANIC_CLEARANCE.md', 'NATIVE_FMC_DATA.md', 'NATIVE_FMC_DIAGNOSTIC.md',
+                     'NATIVE_ROUTE_DATA_ICD.md', 'NATIVE_FMC_INTEROPERABILITY.md',
+                     'V096_DEVELOPMENT_PLAN.md', 'V096_BURNDOWN.md',
                      'V094_ASSESSMENT.md', 'V094_DEVELOPMENT_PLAN.md', 'V094_BURNDOWN.md', 'V094_PAGES.md',
                      'CPDLC_FUNCTIONAL_GAPS.md', 'REFERENCE_MANIFEST.md', 'DEVELOPMENT.md',
                      '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md', 'V093_ACCEPTANCE.md'):
@@ -52,7 +54,7 @@ def main(output_dir=None):
         for name in ("generic.json", "pagani.json", "synthetic-cargo.json"):
             path = ROOT / "docs" / "profiles" / name
             include(path)
-        for tool in ('airline_profile.py', 'integration.py', 'flight_history.py'):
+        for tool in ('airline_profile.py', 'integration.py', 'flight_history.py', 'native_fmc_diagnostic.py'):
             include(ROOT / 'tools' / tool)
         atlas = html_atlas([page for profile in PROFILES.values() for page in build_pages(profile)])
         (out.parent / 'opencmu-page-atlas.html').write_text(atlas, encoding='utf-8', newline='\n')

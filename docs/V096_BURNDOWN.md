@@ -4,8 +4,21 @@
 |---|---|---|
 | Baseline | Main eb46cdc matches reviewed tree, four checks passed. Checkpoint deferred | Operator decision on checkpoint |
 | Installation inventory | Source assessment complete, all three installed builds unknown | Per-build manifest and permitted interface references |
-| Diagnostic | Proposed in [inventory and matrix](NATIVE_FMC_INTEROPERABILITY.md) | Scope approval, bounded read-only capture and independent reproduction per build |
-| Shared model | [ICD proposed](NATIVE_ROUTE_DATA_ICD.md) | Offline replay proves isolation, provenance, validity and bounded history |
+| Diagnostic | CLI implemented and bundled. [Operator procedure](NATIVE_FMC_DIAGNOSTIC.md) | Operator review followed by independent capture per build |
+| Shared model | [Shared model implemented](NATIVE_ROUTE_DATA_ICD.md), offline tests passed | Review before adding a verified producer |
 | Manual defaults and predictions | Await verified individual fields | Both profiles pass manual override, interruption and frozen review tests |
 | Local ADS-C and company reporting | Feasibility pending prior rows | Separate local consumer validation and unchanged live packet goldens |
 | Physical and peer acceptance | Open | Repeat installed CDU, aircraft, airline and controller checks and collect comparable timing measurements |
+
+### Work Package 1 regression evidence
+
+Baseline eb46cdc passed 394 Python tests. Foundation passed 400, all 16 SoftCDU groups and the Lua router mock. Both 24 × 14 atlases passed (281 Pegasus, 284 747), including all 48 live ATC frames matching baseline. Packet goldens passed. The CLI completed a one-second trial against loopback synthetic HTTP discovery and WebSocket traffic, recording midnight rollover and a missing candidate. Extracted-package CLI help passed.
+
+One compressed-flight pair per duration, using python -m tools.benchmark_oooi --repeats 1. Each used one discovery and one existing 28-field subscription. Application route history writes and external requests were zero. Flight-record writes below include the existing asynchronous flight store.
+
+| Duration | Process CPU s, baseline → WP1 | CDU p95 ms | Flight-record writes | Final record bytes | Native wire bytes |
+|---|---:|---:|---:|---:|---:|
+| 2.5 h | 12.59 → 13.09 | 0.400 → 0.484 | 3 → 5 | 870 | 849679 |
+| 12 h | 58.06 → 58.65 | 0.416 → 0.423 | 5 → 5 | 884 | 4230299 |
+
+These are single-run observations. For the separate diagnostic, 900 synthetic two-field updates used one subscription and 0.028 process CPU seconds, writing 94,284 bytes to one temporary evidence file. This measures parsing and serialization with an in-process source. Installed Web API and physical CDU performance await operator trials.

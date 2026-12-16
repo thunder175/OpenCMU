@@ -1,4 +1,4 @@
-# Installation — v0.9.5a alpha
+# Installation — v0.9.6 alpha
 
 See the [position and periodic lab walkthrough](V095_PAGES.md) and [offline CPDLC walkthrough](V094_ASSESSMENT.md) for both Boeing presentations.
 
@@ -314,3 +314,5 @@ The 747-400 preset can be exercised independently in SoftCDU. Native 747
 FMC integration is outside this candidate. The selected simulator adapter,
 telemetry, aircraft mappings, credentials and airline settings are separate.
 [Avionics architecture](AVIONICS_PROFILE_ARCHITECTURE.md)
+
+For v0.9.6 installation evidence see the [opt-in native FMC diagnostic procedure](NATIVE_FMC_DIAGNOSTIC.md).
