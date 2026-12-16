@@ -11,3 +11,7 @@ Work Package 1 authorized. The objective is to read verified route observations 
 Use one runtime acquisition owner across profiles. Compare subscriptions, bytes, CPU, memory, history writes and CDU p95 with acquisition disabled and enabled on the same build. Replay normal and interrupted flights through the shared engine. Audit both profile atlases and existing packet goldens before proposing integration.
 
 Retain the 90-second offline review pending physical CDU trials. The 12-hour CDU p95 moved from 0.415 to 0.512 ms in one paired run. Repeat under comparable conditions before classifying a regression. Physical, installed simulator, airline and controller gates remain open. [Baseline assessment](V095_ASSESSMENT.md)
+
+### Work Package 2 reconnaissance
+
+Use the isolated read-only X-Plane Dataref MCP utility on codex-dev for interactive discovery in FF757, FF767 and Sparky 747 order. Use one fresh catalogue per installed build. Transfer only corroborated names and units to a build-specific diagnostic manifest. The existing diagnostic on the simulator host remains the timestamped recorder for the installation matrix. See development/xplane-mcp/README.md in the source checkout.

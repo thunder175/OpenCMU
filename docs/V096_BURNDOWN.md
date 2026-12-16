@@ -22,3 +22,5 @@ One compressed-flight pair per duration, using python -m tools.benchmark_oooi --
 | 12 h | 58.06 → 58.65 | 0.416 → 0.423 | 5 → 5 | 884 | 4230299 |
 
 These are single-run observations. For the separate diagnostic, 900 synthetic two-field updates used one subscription and 0.028 process CPU seconds, writing 94,284 bytes to one temporary evidence file. This measures parsing and serialization with an in-process source. Installed Web API and physical CDU performance await operator trials.
+
+WP2 read-only MCP installation, pin, Codex registration and offline search/read tests complete. Upstream offline suite passed 29 tests. Reactor discovery and every aircraft-specific observation await DNS and simulator availability. The outstanding history findings now have coverage for a repeated occurrence with a newer sequence, replay after eviction, interruption, stale sparse updates and explicit coherent recovery.

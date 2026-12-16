@@ -29,3 +29,15 @@ Run every row independently on FF757, FF767 and Sparky. All three installations 
 | Aircraft reload and successive legs with identical callsign | Rebind identifiers and reject prior route, predictions and events |
 
 Operator supplies permitted interface documents, exact installed versions, synthetic route and redacted time-aligned observations. Record expected and actual values, units, invalid markers, route state and timing uncertainty per field. An independent observer repeats the transition before enabling a mapping on that build.
+
+### MCP reconnaissance evidence
+
+The version-pinned upstream client exposes the X-Plane v2 catalogue and current values. On codex-dev, Codex discovered all three permitted tools and read a synthetic integer value of 42 through both single and batch calls. Fixture name fixture/fmc/active belongs exclusively to the mock. The live discovery attempt encountered an unresolved simulator hostname. TCP to the supplied static address timed out. Simulator power, application state and LAN policy are undetermined.
+
+| Priority and aircraft | Installed build, native name, type and value | Provenance and next observation |
+|---|---|---|
+| 1 FlightFactor 757 | Pending | Collect from its own installation and compare normal passage, MOD and EXEC |
+| 2 FlightFactor 767 | Pending | Repeat on the 767 and record vendor/version-specific differences |
+| 3 Sparky 747 | Pending | Recheck source-derived ND candidates above, including ETA copied to displayed ATA |
+
+Empty per-aircraft manifest templates live under development/xplane-mcp/manifests in the source checkout. The synthetic integer and source-only names are excluded from verified mappings.
