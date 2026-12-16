@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from opencmu.services.native_route import (
-    Owner, Origin, Observation, RouteSnapshot, RouteHistory, WaypointEvent, Waypoint)
+    Owner, Origin, Quality, Observation, RouteSnapshot, RouteHistory, WaypointEvent, Waypoint)
 from tools import native_fmc_diagnostic as diag
 
 FIXTURES = Path(__file__).parent / 'fixtures/native_route'
@@ -21,7 +21,8 @@ class RouteTests(unittest.TestCase):
         self.fix = Waypoint.parse('ALPHA')
         self.active = Observation(self.fix, 'fix', Origin.OBSERVED, 'fixture', 1, 1)
         self.snap = RouteSnapshot(self.owner, 'A', 'active', 1, self.active)
-        self.event = WaypointEvent(self.owner, 'A', 0, 1, self.fix, 'passage', 'sequence sensor')
+        self.event = WaypointEvent(self.owner, 'A', 0, 1, self.fix, 'passage', 'sequence sensor',
+                                   Observation(0, 's UTC', Origin.OBSERVED, 'passage clock', 1, 1))
         self.history.publish(self.snap)
 
     def test_revision_owner_continuity_and_retention(self):
@@ -49,6 +50,19 @@ class RouteTests(unittest.TestCase):
         self.assertIsNone(snap.fresh_field('following', 8, 4))
         with self.assertRaises(ValueError):
             replace(snap, following=self.active, discontinuity=True)
+
+    def test_validity_and_historical_quantities(self):
+        for quality in (Quality.MISSING, Quality.INVALID, Quality.STALE):
+            missing = replace(self.active, value=None, origin=Origin.UNAVAILABLE, quality=quality)
+            self.assertIsNone(replace(self.snap, active=missing).fresh_field('active', 1, 4))
+            with self.assertRaises(ValueError):
+                replace(self.active, quality=quality)
+        fuel = replace(self.event.crossing, unit='kg', value=1234, source='passage fuel')
+        self.assertTrue(self.history.record(replace(self.event, fuel=fuel), 1, 4))
+        with self.assertRaises(ValueError):
+            replace(self.event, fuel=replace(fuel, value=-1))
+        with self.assertRaises(ValueError):
+            replace(self.event, cause='passage', crossing=None)
 
     def test_prediction_and_history(self):
         eta = Observation(0, 's UTC', Origin.PREDICTED, 'fixture', 1, 1)
@@ -87,7 +101,6 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
     async def test_silent_socket_deadline_and_missing_field(self):
         header, refs = diag.read_manifest(FIXTURES / 'manifest.json')
         socket = AsyncMock()
-        socket.recv.side_effect = lambda: None
         async def silent():
             await asyncio.sleep(10)
         socket.recv.side_effect = silent

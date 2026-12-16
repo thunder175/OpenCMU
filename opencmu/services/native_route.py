@@ -5,6 +5,7 @@ from enum import StrEnum
 from math import isfinite
 
 from .position import Waypoint
+from .telemetry.model import Quality
 
 
 class Origin(StrEnum):
@@ -24,12 +25,15 @@ class Observation:
     sampled: float
     received: float
     inputs: tuple[str, ...] = ()
+    quality: Quality = Quality.VALID
 
     def __post_init__(self):
         if not self.source or not self.unit or not isinstance(self.origin, Origin):
             raise ValueError('missing source metadata')
         if not all(map(isfinite, (self.sampled, self.received))) or self.sampled > self.received:
             raise ValueError('invalid observation time')
+        if not isinstance(self.quality, Quality) or (self.quality == Quality.VALID) != (self.value is not None):
+            raise ValueError('unusable observations must omit the value')
         if (self.value is None) != (self.origin == Origin.UNAVAILABLE):
             raise ValueError('missing value requires unavailable origin')
         if self.origin == Origin.DERIVED and not self.inputs:
@@ -44,6 +48,10 @@ class Owner:
     instance: str
     generation: int
     leg: str
+
+    def __post_init__(self):
+        if not all((self.aircraft_build, self.instance, self.leg)) or self.generation < 0:
+            raise ValueError('incomplete route owner')
 
 
 @dataclass(frozen=True)
@@ -69,10 +77,14 @@ class RouteSnapshot:
             return field
 
     def __post_init__(self):
+        if not self.revision or (self.occurrence is not None and self.occurrence < 0):
+            raise ValueError('invalid route revision or occurrence')
         if self.execution not in ('active', 'modified', 'unknown') or not isfinite(self.received):
             raise ValueError('invalid snapshot')
-        if self.discontinuity and self.following:
+        if self.discontinuity and self.following and self.following.value is not None:
             raise ValueError('following leg across discontinuity')
+        if self.destination and self.destination.value is not None and not isinstance(self.destination.value, str):
+            raise ValueError('destination identifier required')
         for point in (self.active, self.following):
             if point and point.value is not None and not isinstance(point.value, Waypoint):
                 raise ValueError('typed waypoint required')
@@ -105,13 +117,21 @@ class WaypointEvent:
     fuel: Observation | None = None
 
     def __post_init__(self):
+        if self.sequence < 0 or self.occurrence < 0 or not self.revision:
+            raise ValueError('invalid event identity')
         if self.cause not in ('passage', 'direct-to', 'manual', 'discontinuity') or not self.evidence:
             raise ValueError('explicit event evidence required')
+        if not isinstance(self.waypoint, Waypoint):
+            raise ValueError('event waypoint required')
+        if self.cause == 'passage' and not self.crossing:
+            raise ValueError('passage requires observed crossing time')
         if self.crossing:
             check_utc(self.crossing)
             if self.cause != 'passage' or self.crossing.origin != Origin.OBSERVED:
                 raise ValueError('observed passage required')
         for field, units in ((self.altitude, ('ft pressure', 'ft MSL')), (self.fuel, ('kg', 'lb'))):
+            if field and field is self.fuel and type(field.value) in (float, int) and field.value < 0:
+                raise ValueError('negative historical fuel')
             if field and (not self.crossing or field.sampled != self.crossing.sampled
                           or field.origin != Origin.OBSERVED or field.unit not in units
                           or type(field.value) not in (float, int)):
@@ -155,6 +175,8 @@ class RouteHistory:
         snapshot = self.current(now, max_age)
         if (not snapshot or event.owner != self.owner or event.revision != snapshot.revision
                 or event.sequence <= self._sequence):
+            return False
+        if any(field and field.received > now for field in (event.crossing, event.altitude, event.fuel)):
             return False
         self._events.append(event)
         self._sequence = event.sequence
