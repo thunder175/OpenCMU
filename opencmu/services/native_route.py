@@ -144,6 +144,12 @@ class RouteHistory:
         self.bind(None)
 
     def bind(self, owner):
+        if owner is not None and owner == getattr(self, 'owner', None):
+            return
+        self._occurrence_revision = None
+        self._occurrence = -1
+        self._interrupted = False
+        self._recovered_at = float("-inf")
         self.owner = owner
         self.snapshot = None
         self._last_received = float("-inf")
@@ -154,11 +160,29 @@ class RouteHistory:
     def events(self):
         return tuple(self._events)
 
-    def interrupt(self):
+    def interrupt(self, at=None):
+        if at is not None:
+            if not isfinite(at):
+                raise ValueError('invalid continuity timestamp')
+            self._last_received = max(self._last_received, at)
+        self._interrupted = True
         self.snapshot = None
 
+    def recover(self, snapshot):
+        """Accept an adapter-confirmed coherent baseline after an interruption."""
+        if (not self._interrupted or snapshot.execution != 'active'
+                or snapshot.owner != self.owner or snapshot.received <= self._last_received):
+            return False
+        for field in (snapshot.active, snapshot.following, snapshot.destination,
+                      snapshot.active_eta, snapshot.destination_eta):
+            if field and field.value is not None and field.sampled <= self._last_received:
+                return False
+        self._interrupted = False
+        self._recovered_at = snapshot.received
+        return self.publish(snapshot)
+
     def publish(self, snapshot):
-        if self.owner is None or snapshot.owner != self.owner:
+        if self._interrupted or self.owner is None or snapshot.owner != self.owner:
             return False
         if snapshot.received <= self._last_received:
             return False
@@ -178,6 +202,15 @@ class RouteHistory:
             return False
         if any(field and field.received > now for field in (event.crossing, event.altitude, event.fuel)):
             return False
+        if event.crossing and event.crossing.sampled < self._recovered_at:
+            return False
+        if event.revision == self._occurrence_revision and event.occurrence <= self._occurrence:
+            return False
+        if any((prior.revision, prior.occurrence) == (event.revision, event.occurrence)
+               for prior in self._events):
+            return False
+        self._occurrence_revision = event.revision
+        self._occurrence = event.occurrence
         self._events.append(event)
         self._sequence = event.sequence
         return True

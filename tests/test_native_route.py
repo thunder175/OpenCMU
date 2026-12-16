@@ -27,8 +27,9 @@ class RouteTests(unittest.TestCase):
 
     def test_revision_owner_continuity_and_retention(self):
         for i in range(35):
-            self.assertTrue(self.history.record(replace(self.event, sequence=i), 1, 4))
+            self.assertTrue(self.history.record(replace(self.event, sequence=i, occurrence=i), 1, 4))
         self.assertEqual([e.sequence for e in self.history.events], list(range(3, 35)))
+        self.assertFalse(self.history.record(replace(self.event, sequence=100), 1, 4))
         self.assertFalse(self.history.record(self.event, 1, 4))
         self.assertFalse(self.history.record(replace(self.event, revision='B', sequence=35), 1, 4))
         self.assertFalse(self.history.record(replace(self.event, sequence=35), 5, 4))
@@ -63,6 +64,21 @@ class RouteTests(unittest.TestCase):
             replace(self.event, fuel=replace(fuel, value=-1))
         with self.assertRaises(ValueError):
             replace(self.event, cause='passage', crossing=None)
+
+    def test_occurrence_and_recovery(self):
+        self.assertTrue(self.history.record(self.event, 1, 4))
+        self.assertFalse(self.history.record(replace(self.event, sequence=2), 1, 4))
+        self.history.interrupt(at=8)
+        self.history.bind(self.owner)
+        next_snap = replace(self.snap, received=10)
+        self.assertFalse(self.history.publish(next_snap))
+        self.assertFalse(self.history.recover(next_snap))  # cached pre-gap field
+        next_snap = replace(next_snap, active=replace(self.active, received=10, sampled=10))
+        self.assertTrue(self.history.recover(next_snap))
+        later = replace(self.event, sequence=3, occurrence=2)
+        self.assertFalse(self.history.record(later, 10, 4))
+        later = replace(later, crossing=replace(later.crossing, sampled=10, received=10))
+        self.assertTrue(self.history.record(later, 10, 4))
 
     def test_prediction_and_history(self):
         eta = Observation(0, 's UTC', Origin.PREDICTED, 'fixture', 1, 1)
