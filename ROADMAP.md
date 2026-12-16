@@ -44,7 +44,7 @@ Initial baseline: v0.7.4b alpha. Updated for the v0.9.4a baseline and the Decemb
 | v0.9.3 | Modular avionics presentation registry: Pegasus default and 747-400 profile, common communications services. PR #31 merged; offline verification recorded, physical and independent live acceptance pending |
 | v0.9.4a Alpha | Accepted development baseline at 39b6579. Expanded CPDLC functionality. Shared catalog, offline requests, expectation queries and reports. [Baseline and open checks](docs/V094_ASSESSMENT.md) |
 | v0.9.5a Alpha candidate | [Oceanic Communications and ADS-C Feasibility](docs/V095_DEVELOPMENT_PLAN.md). Local manual reports and periodic lab. [Evidence](docs/V095_ASSESSMENT.md). Network support held |
-| v0.9.6 (optional) | Collins 737NG ACARS presentation subject to references and resources |
+| v0.9.6 foundation | [Native FMC Data Integration](docs/V096_DEVELOPMENT_PLAN.md) for Boeing 747, 757 and 767. Diagnostic and operator procedure under review |
 | v1.0 | Stable public release following licensing, documentation, installation, performance and interoperability review |
 
 ## Cross-cutting backlog and release gates
@@ -100,7 +100,7 @@ research targets. No new live capability is committed.
 
 | ID | Retained scope | Dependency |
 |---|---|---|
-| D1 | Collins 737NG ACARS | Installation-specific manuals and frame review |
+| D1 | Optional future Collins 737NG ACARS expansion, independent of v1.0 | Installation-specific manuals and frame review |
 | D2 | Native Sparky 747 and Zibo 737 adapters | Separate aircraft contracts and simulator tests |
 | D3 | Additional physical CDUs including MOZA | Device bridges and hardware acceptance |
 | D4 | Simultaneous and networked terminals | Shared ownership, isolation and remote access policy |
