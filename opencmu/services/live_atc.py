@@ -67,6 +67,8 @@ UNAVAILABLE_NOTICES = frozenset({
 class LiveATC(ATCLog):
     network_atc = True
     require_review = True
+    automatic_handoff = True
+    kusa_service = True
 
     def __init__(self, link, *, validation_peers=(), history_path=None):
         super().__init__()
@@ -310,7 +312,7 @@ class LiveATC(ATCLog):
         return any(msg.status in REQUEST_PENDING for msg in self.requests.values())
 
     def _request_service_available(self):
-        if self.peer == 'KUSA':
+        if self.kusa_service and self.peer == 'KUSA':
             return self.service_availability == 'AVAILABLE'
         return self.service_availability != 'UNAVAILABLE'
 
@@ -335,7 +337,7 @@ class LiveATC(ATCLog):
     def prepare_request(self, kind, entry):
         self._request_draft = None
         spec = REQUEST_ELEMENTS.get(kind)
-        if spec and self.request_available:
+        if spec and kind in self.request_kinds and self.request_available:
             value = spec.field.normalize(entry)
             if value:
                 self._request_draft = RequestDraft(self.session_id, (DraftElement(kind, value),),
@@ -670,13 +672,13 @@ class LiveATC(ATCLog):
             return self._reject(peer, 'UPLINK LIMIT', p)
         body=p.body.strip().upper()
         text = ' '.join(body.replace('@_@', ' ').replace('@', ' ').split())
-        kusa = self.live_sim and peer == 'KUSA'
+        kusa = self.live_sim and self.kusa_service and peer == 'KUSA'
         notice = text.rstrip('.')
         if self.state == 'LOGON RELAYED':
             if not self._receive_logon_reply(p, notice, kusa):
                 return self._reject(peer, 'CORRELATION', p)
         elif self.live_sim and text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY')):
-            status = self._observe_handoff(p, handoff_destination(p.body))
+            status = self._observe_handoff(p, handoff_destination(p.body)) if self.automatic_handoff else 'INFO'
             self.record('RX', self._display_text(p), status=status, response_required=False, packet=p)
         else:
             informational = p.ra in ('N', 'NE')
@@ -700,7 +702,7 @@ class LiveATC(ATCLog):
                                                                   or (kusa and notice in KUSA_AVAILABLE))
                 denial = informational and (notice in ('UNABLE', PROXY_VOICE_DENIAL)
                                             or (kusa and notice in KUSA_FINAL_DENIALS))
-                reply_required = bool(RESPONSES.get(p.ra))
+                reply_required = self.supports_response(p)
                 if request is not None:
                     if p.mrn in self.request_answers and (reply_required or denial):
                         return self._request_conflict(p.mrn, p)
@@ -837,6 +839,9 @@ class LiveATC(ATCLog):
             return ()
         return tuple(response for response in RESPONSES.get(packet.ra, ())
                      if response != 'STANDBY' or msg.status != 'STANDBY')
+
+    def supports_response(self, packet):
+        return bool(RESPONSES.get(packet.ra))
 
     def can_respond_to(self, msg, *, for_send=True):
         enabled = self.responses_enabled if for_send else self.responses_available

@@ -149,6 +149,19 @@
     "outcome": "accepted_by_service"
   },
   {
+    "id": "poll_direct_denied",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/101/4/NE/UNABLE}}",
+    "outcome": "request_denied"
+  },
+  {
     "id": "poll_batch",
     "method": "GET",
     "path": "/acars/system/connect.html",

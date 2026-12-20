@@ -23,6 +23,7 @@ from ..core.session import Session
 from ..core.configuration import ROOT
 from ..services.hoppie import Link
 from ..services.live_atc import LiveATC
+from ..services.communications import Providers
 from .. import __version__
 from .lua_bridge import watch_mode, MODE_REF, MODE_NAMES
 
@@ -44,7 +45,7 @@ WAITING = waiting_page()
 
 class DisplayState:
     def __init__(self, *, captain=False, root=ROOT, journal=True, telemetry=None, lifecycle_owner=None,
-                 record_flights=False, **link_options):
+                 record_flights=False, beyondatc_client=None, **link_options):
         self.native = None
         self._bridge_ready = False
         self._display_ready = False
@@ -62,17 +63,22 @@ class DisplayState:
         if captain and self.link.config_error:
             LOG.warning('OpenCMU config.json: %s', self.link.config_error)
         atc_service = None
-        if captain:
+        providers = Providers.load(self.link.config) if captain and self.link.mode == 'live' else None
+        if captain and (providers is None or providers.atc == 'legacy'):
             try:
                 atc_service = LiveATC.from_config(self.link, history_path=self.link.root / 'cpdlc_hardware_history.json')
             except ValueError as exc:
                 LOG.warning("Live Simulation CPDLC disabled: %s", exc)
+        elif providers is not None and providers.atc == 'hoppie':
+            atc_service = LiveATC(self.link, history_path=self.link.root / 'cpdlc_hardware_history.json')
         self.session = Session(
             self.changed.set, native_adapter='FLIGHTFACTOR', link=self.link, atc_service=atc_service,
             structured_requests=captain, atc_history=self.link.root / 'atc_history.json', telemetry=telemetry,
             telemetry_factory=configure_telemetry if captain else None,
             record_root=root if captain and record_flights else None,
             lifecycle_owner=lifecycle_owner,
+            communications=providers, beyondatc_client=beyondatc_client,
+            batc_history=self.link.root / 'cpdlc_hardware_beyondatc_history.json' if captain else None,
             hardware_status=lambda: (self.bridge_ready, self.display_ready, self.native is not None),
         )
         self.app = self.session.cdu
@@ -281,7 +287,7 @@ async def main():
     if not devices:
         LOG.error("No CDU endpoint found. Check MobiFlight and PFP-4.")
     owner = DisplayState(captain=True, record_flights=True)
-    tasks = [asyncio.create_task(owner.link.run())]
+    tasks = [asyncio.create_task(owner.session.run_links())]
     if isinstance(owner.session.telemetry, XPlaneTelemetry):
         tasks.append(asyncio.create_task(owner.session.telemetry.run()))
     for device in devices:

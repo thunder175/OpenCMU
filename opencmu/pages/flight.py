@@ -48,6 +48,9 @@ class FlightPages:
             return 'END ATC SESSION FIRST'
         if c.link.busy:
             return 'LINK BUSY'
+        atc_link = getattr(c.atc.service, 'link', c.link)
+        if atc_link is not c.link and (atc_link.active or atc_link.busy):
+            return 'DISCONNECT ATC LINK'
         return ''
 
     def adoption_scope(self, c):

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from .. import __version__
 from ..core.configuration import ROOT, initialize_settings, resolve_credential, settings_snapshot, trusted_https_context
-from .dispatcher import MessageDispatcher
+from .dispatcher import ACARS_KINDS, MessageDispatcher
 from .comms_journal import CommsJournal
 from .telex import CALL, RecentRecipients
 
@@ -136,7 +136,7 @@ def restore_weather_record(record):
 
 class Link:
     def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None, *, journal_root=None,
-                 initialize_config=False, recipient_root=None):
+                 initialize_config=False, recipient_root=None, atc_only=False):
         self.root=Path(root); self.exchange=exchange; self.wake=wake
         self._credential=credential
         self.journal = CommsJournal(journal_root, wake=wake) if journal_root is not None else None
@@ -151,7 +151,13 @@ class Link:
         self.progress = None
         self.weather = None
         self.connection_epoch = object()
+        self.company_enabled = True
+        self.connect_enabled = True
+        self.poll_enabled = True
         self.config = {}
+        if atc_only:
+            self.config_error = ''
+            return  # The independent ATC lane has no ACARS inbox or credentials.
         self.config_error = initialize_settings(self.root) if initialize_config else ''
         if not self.config_error:
             try:
@@ -176,9 +182,10 @@ class Link:
         if self.journal:
             self.journal.emit(subsystem, event, **fields)
 
-    def record(self,direction,peer,kind,body,*,save=True,weather=None,subsystem='acars'):
+    def record(self,direction,peer,kind,body,*,save=True,weather=None,subsystem='acars',owner=None):
         received_at = datetime.now(timezone.utc)
-        record = dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),
+        owner = self.active if owner is None else owner
+        record = dict(owner=owner, direction=direction, peer=peer, kind=kind.upper(),
                       body=str(body), utc=received_at.strftime('%H%MZ'),
                       mode=self.mode, unread=direction=='RX', reviewed=False)
         if weather is not None:
@@ -193,7 +200,7 @@ class Link:
             record['body'] = record['body'][:16000]
         self.history.append(record)
         self.history=self.history[-200:]
-        self.journal_event(subsystem, 'message', direction=direction, flight=self.active,
+        self.journal_event(subsystem, 'message', direction=direction, flight=owner,
                            facility=peer, component=record['kind'], body=record['body'])
         if save: self.save()
 
@@ -210,6 +217,10 @@ class Link:
         return None
 
     def submit(self, action, *args):
+        if action == 'connect' and not self.connect_enabled:
+            return 'HOPPIE DISABLED'
+        if action in ('telex', 'loadsheet', 'progress') and not self.company_enabled:
+            return 'AOC DISABLED'
         if self.busy: return 'LINK BUSY'
         if action=='disconnect':
             if self.cpdlc_handler and self.cpdlc_handler.locked: return 'END ATC SESSION FIRST'
@@ -317,7 +328,7 @@ class Link:
             self.status='DEMO ONLINE' if self.mode=='demo' else 'LINK READY'
             self.journal_event('acars', 'connected', flight=self.active, outcome=self.status)
             if self.mode=='demo': self.record('RX','DEMO','TELEX','OPENCMU OFFLINE TEST MESSAGE. NO NETWORK TRAFFIC.')
-            else: self.schedule_poll()
+            elif self.poll_enabled: self.schedule_poll()
         elif action == 'weather':
             kind, airport, context = args
             if kind not in ('metar', 'taf') or not isinstance(airport, str) or not re.fullmatch('[A-Z]{4}', airport):
@@ -396,6 +407,8 @@ class Link:
             records=[(peer,kind,body) for peer,kind,body in records if not
                      (kind.upper()=='CPDLC' and self.cpdlc_handler.receive(self.active,peer,body))]
             self.cpdlc_handler.advance()
+        if not self.company_enabled:
+            records = [(peer, kind, body) for peer, kind, body in records if kind.upper() not in ACARS_KINDS]
         counts = self.dispatcher.dispatch(records, owner=self.active, mode=self.mode)
         if counts[0]: self.save()
         if self.dispatcher.storage_error:

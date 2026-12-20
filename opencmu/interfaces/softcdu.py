@@ -13,7 +13,7 @@ from pathlib import Path
 from ..core.keys import CHARS
 from .maintenance import open_flight_history, open_maintenance
 from .profile_dialog import open_profile_dialog
-from ..core.configuration import (ROOT, initialize_settings, resolve_credential, save_hoppie_code,
+from ..core.configuration import (ROOT, initialize_settings, read_settings, resolve_credential, save_hoppie_code,
                                   save_settings_section, settings_snapshot)
 from ..core.session import Session
 from ..services.hoppie import Link
@@ -28,6 +28,7 @@ from .development import ACTIONS, DevelopmentLab, disabled_flight, fixture_airli
 from ..services.weather.fixtures import SCENARIOS as WEATHER_SCENARIOS
 from .startup import CONFIG, LAB, LIVE, PREVIEW, STANDALONE, Launch, choose_startup
 from ..services.live_atc import LiveATC
+from ..services.communications import Providers
 
 
 CDU_COLORS = {
@@ -61,7 +62,8 @@ class DemoLink(Link):
 
 class Emulator:
     def __init__(self, root, loop, path, live=False, credential=None, exchange=None, integrated_preview=False, atc_history=None, mock_atc=False, protocol_lab=False, profile_root=None,
-                 development=None, dev_airline=None, configuration_only=False, restart=None, journal=True, telemetry=None, standalone_offline=False):
+                 development=None, dev_airline=None, configuration_only=False, restart=None, journal=True, telemetry=None, standalone_offline=False,
+                 hoppie_enabled=True, beyondatc_client=None):
         if (mock_atc or protocol_lab) and (live or atc_history) or (mock_atc and protocol_lab): raise ValueError('Mock ATC is offline and temporary only')
         if live and (development or configuration_only):
             raise ValueError('Offline modes cannot use a live exchange')
@@ -98,9 +100,10 @@ class Emulator:
         from ..services.mock_atc import MockNetworkATC
         from ..services.cpdlc_lab import ProtocolLabATC
         service = None
+        providers = Providers.load(read_settings(self.settings_root)) if live else None
         if self.lab:
             service = self.lab.make_protocol_lab(self.link)
-        elif live:
+        elif live and hoppie_enabled and providers.atc in ('legacy', 'hoppie'):
             service = LiveATC(self.link, history_path=self.settings_root / 'cpdlc_softcdu_history.json')
         elif protocol_lab:
             service = ProtocolLabATC(other_records=self.link.receive, structured_requests=True)
@@ -119,6 +122,8 @@ class Emulator:
                                atc_service=service, structured_requests=not live, telemetry=telemetry,
                                telemetry_factory=native_factory,
                                profile_root=profile_root or path, external_weather=live,
+                               communications=providers, hoppie_enabled=hoppie_enabled,
+                               beyondatc_client=beyondatc_client, batc_history=self.settings_root / 'cpdlc_beyondatc_history.json',
                                record_root=(profile_root or path) if live or standalone_offline else None,
                                weather_fixture=self.lab.weather_fixture if self.lab else None, **options)
         if self.lab:
@@ -127,7 +132,7 @@ class Emulator:
         self.session.config() if configuration_only else self.session.menu()
         if integrated_preview:
             self.session.select(0)
-        self.task = loop.create_task(self.link.run())
+        self.task = loop.create_task(self.session.run_links())
         provider = self.session.telemetry
         self.telemetry_task = loop.create_task(provider.run()) if isinstance(provider, XPlaneTelemetry) else None
         profile = ('LIVE SIMULATION' if live else self.lab.transport if self.lab else
@@ -456,11 +461,16 @@ def live_options(root, settings_root):
     if not messagebox.askokcancel('Enable live simulation for this launch?',
         'Use your connected flight callsign and only services, stations and CPDLC exchanges your simulation network permits. Keep voice available and close other runtimes using that callsign. CONNECT starts the link.', parent=root):
         return None
+    providers = Providers.load(read_settings(settings_root))
+    if not providers.uses_hoppie:
+        return {'live': True, 'hoppie_enabled': False}
     credential = resolve_credential(None, settings_root)
     if not credential:
         credential = simpledialog.askstring('Hoppie logon', 'Enter your private Hoppie logon code for this session:',
                                             show='*', parent=root)
     if not credential or not credential.strip():
+        if providers.uses_beyondatc:
+            return {'live': True, 'hoppie_enabled': False}
         return None
     return {'live': True, 'credential': credential.strip()}
 

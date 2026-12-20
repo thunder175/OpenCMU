@@ -30,3 +30,5 @@ WP2 read-only MCP installation, pin, Codex registration and offline search/read 
 The [interface assessment](BEYONDATC_ICD.md), [capability matrix](BEYONDATC_CAPABILITIES.md), [implementation plan](BEYONDATC_IMPLEMENTATION_PLAN.md) and [synthetic fixtures](../tests/fixtures/beyondatc/README.md) document an optional follow-on. Adapter development and installed simulator acceptance await separate authorization. Native FMC integration remains the v0.9.6 priority.
 
 Foundation baseline `15228d4` passed 401 Python tests. This study passed 405, including four fixture, envelope and packet checks. All 16 SoftCDU groups, the Lua router mock and the existing CPDLC packet goldens passed. The generated two-profile atlas matched all 565 baseline frames byte for byte. The new assertions cover offline fixture integrity and parsing. Provider behavior, simulator compatibility and hardware remain prospective acceptance work.
+
+The opt-in [BeyondATC implementation and acceptance report](BEYONDATC_IMPLEMENTATION.md) records the separate integration candidate and its installed validation gates.

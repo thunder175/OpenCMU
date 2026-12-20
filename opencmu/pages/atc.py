@@ -215,7 +215,14 @@ class ATCPages:
         if not 1<=code<=12: return
         if s=='LOGON':
             if external:
-                if code == 1 and svc.can_start:
+                if code == 5 and getattr(svc, 'provider', '') == 'BEYONDATC':
+                    action = svc.link_action(c.fields['flight'])
+                    if action:
+                        args = (c.fields['flight'],) if action == 'connect' else ()
+                        c.notice = svc.link.submit(action, *args)
+                elif code == 2 and getattr(svc, 'provider', '') == 'BEYONDATC':
+                    c.field('flight', lambda x: bool(re.fullmatch('[A-Z0-9]{1,8}', x)), 8)
+                elif code == 1 and svc.can_start:
                     self.station = c.transfer(self.station, svc.valid_station, 4 if live_sim else 8)
                 elif code == 7 and live_sim and svc.can_cancel_handoff:
                     self.handoff_confirmation = svc.handoff
@@ -228,7 +235,7 @@ class ATCPages:
                     self.go('VERIFY LOGON')
                 elif code == 7 and svc.can_start and not self.station:
                     c.notice = 'ENTER ATS UNIT AT 1L'
-                elif code == 7 and c.link.busy:
+                elif code == 7 and self.transport(c).busy:
                     c.notice = 'LINK BUSY'
                 elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
                 elif code == 10 and svc.needs_recovery:
@@ -579,7 +586,10 @@ class ATCPages:
         return getattr(self.service, 'request_available', self.service.request_ready)
 
     def transmission_reviewed(self, c):
-        return self.transmission_seen is not None and self.transmission_seen == c.link.transmission_context
+        return self.transmission_seen is not None and self.transmission_seen == self.transport(c).transmission_context
+
+    def transport(self, c):
+        return getattr(self.service, 'link', c.link)
 
     def end_context(self, c):
         svc = self.service
@@ -616,9 +626,10 @@ class ATCPages:
         external=getattr(svc,'network_atc',False)
         validation = getattr(svc, 'response_validation', False)
         live_sim = getattr(svc, 'live_sim', False)
+        disabled = getattr(svc, 'disabled', False)
         self.transmission_seen = None
         if not live_sim:
-            mode_label = ('OFFLINE FIXTURE' if external else 'OFFLINE PROTOCOL LAB' if lab else
+            mode_label = ('ATC DISABLED' if disabled else 'OFFLINE FIXTURE' if external else 'OFFLINE PROTOCOL LAB' if lab else
                           'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
             if s in ('POS RPT', 'VERIFY POS'):
                 f.pair(11, 'LOCAL SIM', 'LAST FUEL INOP', 1)
@@ -649,6 +660,15 @@ class ATCPages:
                 if transfer_status != svc.state:
                     f.center(11, transfer_status, 1)
             f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
+            if getattr(svc, 'provider', '') == 'BEYONDATC':
+                link_action = svc.link_action(c.fields['flight'])
+                f.put(9, ' BEYONDATC LINK', size=1)
+                if link_action:
+                    f.put(10, '<' + link_action.upper())
+                elif svc.link.busy:
+                    f.put(10, 'BUSY')
+                if svc.link.error:
+                    f.center(11, svc.link.error, 1)
             f.pair(12,'<ATC INDEX','NEW MSG LOG>' if svc.unread else '')
         elif s == 'VERIFY LOGON':
             f.heading('VERIFY ATC LOGON')
@@ -657,7 +677,7 @@ class ATCPages:
             f.pair(4, 'FLIGHT', flight or '[      ]')
             if (svc.can_logon(station, flight)
                     and self.logon_confirmation == (self.station, c.fields['flight'], svc.connection_generation)):
-                self.transmission_seen = c.link.transmission_context
+                self.transmission_seen = self.transport(c).transmission_context
                 f.pair(10, '', 'CONFIRM>')
             f.pair(12, '<CANCEL')
         elif s == 'CANCEL TRANSFER':
@@ -691,10 +711,10 @@ class ATCPages:
         elif s=='LOGON':
             f.heading('ATC LOGON/STATUS')
             f.pair(1,' LOGON TO','SESSION ',1)
-            f.pair(2,self.station or '[----]','END>' if svc.active else 'START>' if self.station=='DEMO' and c.fields['flight'] else '')
+            f.pair(2,self.station or '[----]','END>' if svc.active else 'START>' if self.station=='DEMO' and c.fields['flight'] and not disabled else '')
             f.put(3,' FLT NO',size=1); f.put(4,svc.flight if svc.active else c.fields['flight'] or '[      ]')
             f.put(5,' TEST STATION',size=1); f.put(6,'DEMO ONLY')
-            f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,('MOCK UP' if svc.online else 'MOCK DOWN') if mock else 'LOCAL','ACTIVE' if svc.active else 'OFF')
+            f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,('MOCK UP' if svc.online else 'MOCK DOWN') if mock else 'DISABLED' if disabled else 'LOCAL','ACTIVE' if svc.active else 'OFF')
             if oceanic.available(svc):
                 f.pair(8, 'STORAGE ERR' if svc.storage_error else '', 'ADS LAB>')
             elif getattr(svc, 'storage_error', False):
@@ -780,7 +800,7 @@ class ATCPages:
             elif (allowed and not c.scratch
                     and (not live_sim or c.fields['flight'] == svc.flight)):
                 self.confirmation_rendered = True
-                self.transmission_seen = c.link.transmission_context
+                self.transmission_seen = self.transport(c).transmission_context
                 f.pair(10, '', 'SEND>')
             f.pair(12, '<CANCEL')
         elif s=='TEST SCENARIOS':
@@ -845,7 +865,7 @@ class ATCPages:
                     f.pair(8, 'UPLINK MIN', str(packet.min))
             if not external or self.valid_response_confirmation():
                 if external:
-                    self.transmission_seen = c.link.transmission_context
+                    self.transmission_seen = self.transport(c).transmission_context
                 f.pair(10,'','SEND>')
             else:
                 f.center(10,'RESPONSE NOT AVAILABLE',1)
@@ -866,13 +886,13 @@ class ATCPages:
                     f.pair(6, 'ATS UNIT', svc.station)
                     f.pair(8, 'FLIGHT', svc.flight)
                 if external:
-                    self.transmission_seen = c.link.transmission_context
+                    self.transmission_seen = self.transport(c).transmission_context
                 f.pair(10, '', 'CONFIRM>')
             f.pair(12, '<CANCEL')
         else:
             f.heading('ATC '+s)
         notice = c.notice or (svc.error if external and not c.scratch else '')
-        if notice == 'LINK BUSY' and not c.link.busy:
+        if notice == 'LINK BUSY' and not self.transport(c).busy:
             notice = ''
         f.put(13, notice or c.scratch, color='a' if external and notice else 'g')
         return f.encode()

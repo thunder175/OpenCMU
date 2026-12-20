@@ -47,6 +47,7 @@ def main(output_dir=None):
                      'OCEANIC_CLEARANCE.md', 'NATIVE_FMC_DATA.md', 'NATIVE_FMC_DIAGNOSTIC.md',
                      'NATIVE_ROUTE_DATA_ICD.md', 'NATIVE_FMC_INTEROPERABILITY.md',
                      'V096_DEVELOPMENT_PLAN.md', 'V096_BURNDOWN.md',
+                     'BEYONDATC_IMPLEMENTATION.md',
                      'V094_ASSESSMENT.md', 'V094_DEVELOPMENT_PLAN.md', 'V094_BURNDOWN.md', 'V094_PAGES.md',
                      'CPDLC_FUNCTIONAL_GAPS.md', 'REFERENCE_MANIFEST.md', 'DEVELOPMENT.md',
                      '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md', 'V093_ACCEPTANCE.md'):
