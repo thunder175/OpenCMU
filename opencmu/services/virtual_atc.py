@@ -296,3 +296,11 @@ class VirtualATC(ATCLog):
 
     @property
     def pending(self): return [m for m in self.messages if m.direction=='RX' and m.response_required and m.status in ('OPEN','STANDBY')]
+
+
+class DisabledATC(VirtualATC):
+    capabilities = RequestCapabilities()
+    disabled = True
+
+    def connect(self, station, flight):
+        return False

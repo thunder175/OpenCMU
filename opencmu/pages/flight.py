@@ -1,6 +1,7 @@
 """Shared flight initialization, SimBrief review and fuel pages."""
 from datetime import datetime, timezone
 import textwrap
+from .comms_config import COMMS_CONFIG
 
 SCREENS = frozenset({'INIT', 'SIMBRIEF', 'OFP REVIEW', 'FUEL DATA', 'FLT WEATHER'})
 IDENTITY_FIELDS = ('flight', 'origin', 'destination', 'alternate')
@@ -48,6 +49,9 @@ class FlightPages:
             return 'END ATC SESSION FIRST'
         if c.link.busy:
             return 'LINK BUSY'
+        atc_link = getattr(c.atc.service, 'link', c.link)
+        if atc_link is not c.link and (atc_link.active or atc_link.busy):
+            return 'DISCONNECT ATC LINK'
         return ''
 
     def adoption_scope(self, c):
@@ -98,8 +102,8 @@ class FlightPages:
             if code == 1: c.field('flight', lambda v: v.isalnum(), 8)
             elif code in (2, 8, 3):
                 c.field({2: 'origin', 8: 'destination', 3: 'alternate'}[code], self.valid_airport, 4)
-            elif code in (4, 9, 11):
-                c.go({4: 'FLT WEATHER', 9: 'FUEL DATA', 11: 'SIMBRIEF'}[code])
+            elif code in (4, 5, 9, 11):
+                c.go({4: 'FLT WEATHER', 5: COMMS_CONFIG, 9: 'FUEL DATA', 11: 'SIMBRIEF'}[code])
         elif screen == 'SIMBRIEF':
             if code == 7:
                 self.simbrief.start()
@@ -129,7 +133,7 @@ class FlightPages:
             f.put(5, ' ALTERNATE', size=1)
             f.pair(6, c.fields['alternate'] or '[    ]', 'FUEL DATA>')
             f.pair(8, '<FLT WEATHER')
-            f.pair(10, '', 'SIMBRIEF>')
+            f.pair(10, '<' + COMMS_CONFIG, 'SIMBRIEF>')
         elif screen == 'SIMBRIEF':
             f.heading('ACARS SIMBRIEF')
             f.center(6, self.simbrief.status, 1)

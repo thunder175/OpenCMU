@@ -13,6 +13,7 @@ from ..profiles.base import menu_action
 from ..profiles.boeing import PEGASUS
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
+from ..pages.comms_config import COMMS_CONFIG
 from ..pages.atc import ATCPages
 from ..pages.diagnostics import link_notice, offline_link
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
@@ -25,7 +26,8 @@ from ..services.telemetry.model import NullTelemetry
 
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None,
-                 lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None, presentation=PEGASUS, native_adapter=None):
+                 lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None, presentation=PEGASUS, native_adapter=None,
+                 selected_weather=None, communications=None):
         self.presentation = presentation
         self.native_adapter = native_adapter
         self.flight_pages = flight_pages
@@ -37,6 +39,9 @@ class CDU:
                                     flight_store, progress) if lifecycle is not None else None
         self.config = ConfigPages(config_root, hardware_status, presentation=presentation)
         self.atis = AtisPage()
+        self.selected_weather = selected_weather
+        self.communications = communications
+        self.flight_revision = 0
         self.loadsheet_review = None
         self.pac_pages = LoadsheetPages()
         self.loadsheet_confirm = False
@@ -75,6 +80,8 @@ class CDU:
     def go(self, target):
         if target == 'ATIS':
             self.atis.reset()
+        elif target == COMMS_CONFIG:
+            self.config.comms.begin()
         self.pac_pages.clear_rendered()
         self.loadsheet_confirm = False
         review = (self.selected, self.detail) if self.screen == 'DETAIL' else None
@@ -159,7 +166,9 @@ class CDU:
         self.scratch=''; return v
 
     def field(self,name,validator=None,limit=24):
-        if name=='flight' and (self.link.active or self.link.busy or self.atc.service.active or getattr(self.atc.service,'locked',False)) and self.scratch:
+        atc_link = getattr(self.atc.service, 'link', self.link)
+        if name=='flight' and (self.link.active or self.link.busy or atc_link.active or atc_link.busy
+                              or self.atc.service.active or getattr(self.atc.service,'locked',False)) and self.scratch:
             self.notice='DISCONNECT FIRST'; return
         value = self.transfer(self.fields[name], validator, limit)
         if value != self.fields[name]:
@@ -170,12 +179,27 @@ class CDU:
     def set_field(self, name, value):
         if value != self.fields[name]:
             self.fields[name] = value
+            if name == 'flight':
+                self.flight_revision += 1
             if name in IDENTITY_FIELDS and getattr(self.link, 'loadsheet', None):
                 self.link.loadsheet.reset()
 
     def act(self,action,*args):
-        self.notice=self.link.submit(action,*args)
+        product = args[0] if action == 'weather' else 'atis' if action == 'atis' else None
+        if product and self.weather_source(product) != 'legacy':
+            self.notice = self.selected_weather.submit(self, product, args[-1])
+        else:
+            self.notice=self.link.submit(action,*args)
         return not self.notice
+
+    def weather_source(self, product):
+        return self.selected_weather.source(product) if self.selected_weather else 'legacy'
+
+    def weather_ready(self, product):
+        source = self.weather_source(product)
+        if source == 'legacy':
+            return self.link.active and not self.link.busy
+        return source == 'beyondatc' and CALL.fullmatch(self.fields['flight']) and not self.selected_weather.busy
 
     def key(self,code):
         if code != 7:
@@ -246,9 +270,11 @@ class CDU:
         if self.link.busy:
             return '', 'LINK BUSY'
         if self.link.active:
-            if getattr(self.atc.service, 'locked', False):
+            if getattr(self.atc.service, 'link', self.link) is self.link and getattr(self.atc.service, 'locked', False):
                 return '', 'END ATC SESSION FIRST'
             return 'disconnect', ''
+        if not getattr(self.link, 'connect_enabled', True):
+            return '', 'HOPPIE DISABLED'
         if CALL.fullmatch(self.fields['flight']):
             return 'connect', ''
         return '', 'ENTER CALLSIGN'
@@ -368,7 +394,8 @@ class CDU:
                 self.editor_parent=s; self.edit_lines=self.drafts[s].copy(); self.go('EDITOR')
             elif code==11:
                 data = self.draft_data(s)
-                if not self.link.active: self.notice='CONNECT FIRST'
+                if not getattr(self.link, 'company_enabled', True): self.notice='AOC DISABLED'
+                elif not self.link.active: self.notice='CONNECT FIRST'
                 elif self.link.busy: self.confirm=None; self.notice='LINK BUSY'
                 elif not all(data): self.notice='CHECK TO / MESSAGE'
                 elif self.confirm != (data, self.link.transmission_context):
@@ -583,13 +610,19 @@ class CDU:
         elif s == ATIS_STATIONS:
             self.atis.render_stations(self, frame)
         elif s in ('METAR','TAF'):
-            airport = self.fields[s.lower()] or self.fields['origin']
+            product = s.lower()
+            airport = self.fields[product] or self.fields['origin']
+            source = self.weather_source(product)
             label(1, ' ARPT ICAO')
             put(2, airport or '[    ]')
-            if self.link.active and not self.link.busy and ICAO(airport):
+            if source != 'legacy':
+                label(3, ' WX SOURCE', source.upper())
+            if self.weather_ready(product) and ICAO(airport):
                 pair(10, '', 'SEND*')
-            elif not self.link.active:
+            elif source == 'legacy' and not self.link.active:
                 center(9, 'CONNECT LINK FIRST', 1)
+            elif source == 'beyondatc' and not CALL.fullmatch(self.fields['flight']):
+                center(9, 'ENTER CALLSIGN IN INIT', 1)
         elif s in self.drafts:
             entries = self.recent_addresses() if s == 'TELEX' else ()
             index = self.recent_index(entries) if entries else -1
@@ -599,7 +632,9 @@ class CDU:
             pair(4,'<TEMPLATE' if self.message_template(s) and not any(self.drafts[s]) else '', 'ENTR TXT>')
             for i,line in enumerate(self.drafts[s]): put(5+i,line)
             data = self.draft_data(s)
-            if self.link.transmission_context and all(data):
+            if not getattr(self.link, 'company_enabled', True):
+                center(10, 'AOC DISABLED', 1)
+            elif self.link.transmission_context and all(data):
                 prompt = 'CONFIRM*' if self.confirm == (data, self.link.transmission_context) else 'SEND*'
                 pair(10, '', prompt)
         elif s == 'TELEX REPLACE':

@@ -17,7 +17,7 @@ STANDALONE = 'Standalone Offline'
 MODES = {
     LAB: 'Offline flight, airline and ATC fixtures with desktop scenario controls.',
     STANDALONE: 'Record local simulator flights without a Hoppie connection.',
-    LIVE: 'Use Hoppie and configured flight services after explicit confirmation.',
+    LIVE: 'Use selected flight services after explicit confirmation.',
     PREVIEW: 'Offline synthetic native MENU with shared ACARS, ATC and CONFIG.',
     CONFIG: 'Edit the shared CDU settings offline and return here when finished.',
 }

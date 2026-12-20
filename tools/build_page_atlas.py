@@ -22,6 +22,7 @@ from opencmu.core.session import Session
 from opencmu.display.renderer import COLS, ROWS
 from opencmu.pages.catalog import MENUS
 from opencmu.pages.config import EDIT, INDEX, OOOI_CONFIG, SCREENS as CONFIG_SCREENS
+from opencmu.pages.comms_config import COMMS_CONFIG
 from opencmu.services.oooi import Event
 from opencmu.services.progress import Policy, Progress
 from opencmu.pages.diagnostics import DETAILS, RECOVERY
@@ -218,7 +219,8 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
         reference = 'Pegasus' if presentation is PEGASUS else 'Shared Boeing FANS / OpenCMU'
         figure, notes = ATC_REFERENCES.get(variant or screen, ('', 'OpenCMU simulator extension.'))
     elif system == 'CONFIG':
-        figure, notes = '', 'OpenCMU configuration. Editable airline settings apply after restart.'
+        figure, notes = '', ('OpenCMU provider selections apply when the affected services are disconnected.'
+                             if screen == COMMS_CONFIG else 'OpenCMU configuration. Editable airline settings apply after restart.')
     elif screen in LOADSHEET_SCREENS or screen.startswith('LOADSHEET'):
         figure, notes = '', 'OpenCMU airline-specific review. PAC formatting follows the airline message format.'
     else:
@@ -299,6 +301,10 @@ def build_pages(presentation=PEGASUS):
             session.key(code)
             assert c.screen == target
             pages.append(capture(session, 'CONFIG', target))
+            if target == COMMS_CONFIG:
+                session.key(1)
+                session.key(7)
+                pages.append(capture(session, 'CONFIG', target, 'staged providers'))
             if target == 'CONFIG DIAGNOSTICS':
                 session.key(10)
                 pages.append(capture(session, 'CONFIG', ATIS_RESULTS, 'no ATIS lookup'))

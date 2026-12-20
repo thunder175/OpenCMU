@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from .. import __version__
 from ..core.configuration import ROOT, initialize_settings, resolve_credential, settings_snapshot, trusted_https_context
-from .dispatcher import MessageDispatcher
+from .dispatcher import ACARS_KINDS, MessageDispatcher
 from .comms_journal import CommsJournal
 from .telex import CALL, RecentRecipients
 
@@ -136,9 +136,10 @@ def restore_weather_record(record):
 
 class Link:
     def __init__(self, wake, root=ROOT, exchange=http_exchange, credential=None, *, journal_root=None,
-                 initialize_config=False, recipient_root=None):
+                 initialize_config=False, recipient_root=None, atc_only=False):
         self.root=Path(root); self.exchange=exchange; self.wake=wake
         self._credential=credential
+        self.credential_root = recipient_root or self.root
         self.journal = CommsJournal(journal_root, wake=wake) if journal_root is not None else None
         if self.journal and isinstance(credential, str):
             self.journal.set_credential(credential)
@@ -151,7 +152,14 @@ class Link:
         self.progress = None
         self.weather = None
         self.connection_epoch = object()
+        self.company_enabled = True
+        self.connect_enabled = True
+        self.poll_enabled = True
+        self.weather_pending = False
         self.config = {}
+        if atc_only:
+            self.config_error = ''
+            return  # The independent ATC lane has no ACARS inbox or credentials.
         self.config_error = initialize_settings(self.root) if initialize_config else ''
         if not self.config_error:
             try:
@@ -176,9 +184,10 @@ class Link:
         if self.journal:
             self.journal.emit(subsystem, event, **fields)
 
-    def record(self,direction,peer,kind,body,*,save=True,weather=None,subsystem='acars'):
+    def record(self,direction,peer,kind,body,*,save=True,weather=None,subsystem='acars',owner=None):
         received_at = datetime.now(timezone.utc)
-        record = dict(owner=self.active, direction=direction, peer=peer, kind=kind.upper(),
+        owner = self.active if owner is None else owner
+        record = dict(owner=owner, direction=direction, peer=peer, kind=kind.upper(),
                       body=str(body), utc=received_at.strftime('%H%MZ'),
                       mode=self.mode, unread=direction=='RX', reviewed=False)
         if weather is not None:
@@ -193,7 +202,7 @@ class Link:
             record['body'] = record['body'][:16000]
         self.history.append(record)
         self.history=self.history[-200:]
-        self.journal_event(subsystem, 'message', direction=direction, flight=self.active,
+        self.journal_event(subsystem, 'message', direction=direction, flight=owner,
                            facility=peer, component=record['kind'], body=record['body'])
         if save: self.save()
 
@@ -210,6 +219,10 @@ class Link:
         return None
 
     def submit(self, action, *args):
+        if action == 'connect' and not self.connect_enabled:
+            return 'HOPPIE DISABLED'
+        if action in ('telex', 'loadsheet', 'progress') and not self.company_enabled:
+            return 'AOC DISABLED'
         if self.busy: return 'LINK BUSY'
         if action=='disconnect':
             if self.cpdlc_handler and self.cpdlc_handler.locked: return 'END ATC SESSION FIRST'
@@ -232,6 +245,7 @@ class Link:
                 self.weather.begin(query, context)
                 args = query, station
             args = (*args, context)
+            self.weather_pending = True
         self._action_number += 1
         self.busy=True; self.error=''; self.actions.put_nowait((action,args)); self.wake(); return ''
 
@@ -273,7 +287,7 @@ class Link:
             return []
         if guard is not None and not guard():
             raise TransmissionCancelled
-        code=resolve_credential(self._credential, self.root)
+        code=resolve_credential(self._credential, self.credential_root)
         if not code:
             raise self.connection_rejection(kind, ProtocolError('SET HOPPIE CODE'))
         if self.journal:
@@ -317,7 +331,7 @@ class Link:
             self.status='DEMO ONLINE' if self.mode=='demo' else 'LINK READY'
             self.journal_event('acars', 'connected', flight=self.active, outcome=self.status)
             if self.mode=='demo': self.record('RX','DEMO','TELEX','OPENCMU OFFLINE TEST MESSAGE. NO NETWORK TRAFFIC.')
-            else: self.schedule_poll()
+            elif self.poll_enabled: self.schedule_poll()
         elif action == 'weather':
             kind, airport, context = args
             if kind not in ('metar', 'taf') or not isinstance(airport, str) or not re.fullmatch('[A-Z]{4}', airport):
@@ -396,6 +410,8 @@ class Link:
             records=[(peer,kind,body) for peer,kind,body in records if not
                      (kind.upper()=='CPDLC' and self.cpdlc_handler.receive(self.active,peer,body))]
             self.cpdlc_handler.advance()
+        if not self.company_enabled:
+            records = [(peer, kind, body) for peer, kind, body in records if kind.upper() not in ACARS_KINDS]
         counts = self.dispatcher.dispatch(records, owner=self.active, mode=self.mode)
         if counts[0]: self.save()
         if self.dispatcher.storage_error:
@@ -405,6 +421,16 @@ class Link:
     def schedule_poll(self):
         step = max(0, self.poll_failures - 1)
         self.next_poll = time.monotonic() + random.uniform(*POLL_DELAYS[step])
+
+    def set_poll_enabled(self, enabled):
+        if self.poll_enabled == enabled:
+            return
+        self.poll_enabled = enabled
+        if not enabled:
+            self.next_poll = None
+        elif self.active and self.status in ('LINK READY', 'CONNECTED', 'LINK DEGRADED'):
+            self.schedule_poll()
+            self.actions.put_nowait(('poll_schedule_changed', ()))
 
     async def run(self):
         if self.journal:
@@ -440,13 +466,15 @@ class Link:
             except asyncio.TimeoutError:
                 if atc_deadline is not None and time.monotonic() >= atc_deadline:
                     continue  # Handle ATC expiry without making another network poll.
-                if not self.active:
+                if not self.active or not self.poll_enabled:
                     self.next_poll = None
                     continue
                 action, args = 'poll', ()
                 self._action_number += 1
                 self.busy = True
                 self.wake()
+            if action == 'poll_schedule_changed':
+                continue  # Recompute the deadline without changing queued-action state.
             try:
                 await self.execute(action,args)
             except Exception as exc:
@@ -480,5 +508,6 @@ class Link:
                         self.cpdlc_handler.connection_reset()
                 elif action=='telex': self.error='SEND NOT CONFIRMED'
             finally:
-                if action=='poll' and self.active: self.schedule_poll()
+                if action=='poll' and self.active and self.poll_enabled: self.schedule_poll()
+                if action in ('weather', 'atis'): self.weather_pending = False
                 self.busy=False; self.wake()

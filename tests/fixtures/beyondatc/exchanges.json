@@ -1,0 +1,419 @@
+[
+  {
+    "id": "probe",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "SERVER",
+      "type": "ping"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "reachable_only"
+  },
+  {
+    "id": "flight_probe",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "SERVER",
+      "type": "ping",
+      "packet": "LAB742"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "reachable_only"
+  },
+  {
+    "id": "station_probe",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "SERVER",
+      "type": "ping",
+      "packet": "XQAA"
+    },
+    "status": 200,
+    "response": "ok {XQAA}",
+    "outcome": "station_hint_only"
+  },
+  {
+    "id": "logon_send",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/1//Y/REQUEST LOGON"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service",
+    "encoded_query": "from=LAB742&to=XQAA&type=cpdlc&packet=%2Fdata2%2F1%2F%2FY%2FREQUEST+LOGON"
+  },
+  {
+    "id": "poll_idle",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "empty"
+  },
+  {
+    "id": "poll_wrong_logon_reference",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/90/99/NE/LOGON ACCEPTED}}",
+    "outcome": "wrong_reference"
+  },
+  {
+    "id": "poll_wrong_authority",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQBB cpdlc {/data2/91/1/NE/LOGON ACCEPTED}}",
+    "outcome": "wrong_authority"
+  },
+  {
+    "id": "poll_logon",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/92/1/NE/LOGON ACCEPTED}}",
+    "outcome": "logon_accepted"
+  },
+  {
+    "id": "poll_logon_denied",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/93/1/NE/LOGON REJECTED}}",
+    "outcome": "logon_rejected"
+  },
+  {
+    "id": "altitude_send",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/2//Y/REQUEST FL370"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "direct_send",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/4//Y/REQUEST DIRECT TO ZYLAB"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "poll_direct_denied",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/101/4/NE/UNABLE}}",
+    "outcome": "request_denied"
+  },
+  {
+    "id": "poll_batch",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/94/2/WU/CLIMB TO FL370}}\r\n{XQAA cpdlc {/data2/95//NE/INFORMATION A/B\nSECOND LINE {LOCAL}}}",
+    "outcome": "review_clearance_and_display_information"
+  },
+  {
+    "id": "reply_send",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/3/94/N/WILCO"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "poll_contact",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/96//WU/CONTACT XQBB 123.450}}",
+    "outcome": "review_contact_no_automatic_transfer"
+  },
+  {
+    "id": "poll_management_handover",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/97//NE/HANDOVER @XQBB@}}",
+    "outcome": "no_automatic_transfer_while_capability_disabled"
+  },
+  {
+    "id": "end_send",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/5//N/LOGOFF"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "poll_type_telex",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA telex {SIMULATION SAMPLE}}",
+    "outcome": "no_company_dispatch"
+  },
+  {
+    "id": "malformed_envelope",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/94/2/WU/CLIMB TO FL370}",
+    "outcome": "invalid_envelope"
+  },
+  {
+    "id": "malformed_id",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/9x/2/WU/CLIMB TO FL370}}",
+    "outcome": "invalid_cpdlc"
+  },
+  {
+    "id": "relay_rejection",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "SERVER",
+      "type": "ping"
+    },
+    "status": 200,
+    "response": "error {callsign already in use}",
+    "outcome": "candidate_collision"
+  },
+  {
+    "id": "send_timeout",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/1//Y/REQUEST LOGON"
+    },
+    "status": null,
+    "response": null,
+    "outcome": "uncertain_no_retry",
+    "encoded_query": "from=LAB742&to=XQAA&type=cpdlc&packet=%2Fdata2%2F1%2F%2FY%2FREQUEST+LOGON",
+    "fault": "timeout_after_dispatch"
+  },
+  {
+    "id": "send_redirect",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/1//Y/REQUEST LOGON"
+    },
+    "status": 302,
+    "response": "ok",
+    "outcome": "uncertain_no_redirect_or_retry",
+    "encoded_query": "from=LAB742&to=XQAA&type=cpdlc&packet=%2Fdata2%2F1%2F%2FY%2FREQUEST+LOGON",
+    "headers": {
+      "Location": "http://example.invalid/acars/system/connect.html"
+    }
+  },
+  {
+    "id": "send_http_failure",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/1//Y/REQUEST LOGON"
+    },
+    "status": 503,
+    "response": "ok",
+    "outcome": "uncertain_no_retry",
+    "encoded_query": "from=LAB742&to=XQAA&type=cpdlc&packet=%2Fdata2%2F1%2F%2FY%2FREQUEST+LOGON"
+  },
+  {
+    "id": "send_empty_response",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/1//Y/REQUEST LOGON"
+    },
+    "status": 200,
+    "response": "",
+    "outcome": "uncertain_no_retry",
+    "encoded_query": "from=LAB742&to=XQAA&type=cpdlc&packet=%2Fdata2%2F1%2F%2FY%2FREQUEST+LOGON"
+  },
+  {
+    "id": "metar",
+    "method": "GET",
+    "path": "/acars/metar/XQZZ",
+    "query": {},
+    "status": 200,
+    "response": "METAR XQZZ 201200Z 24008KT 9999 SCT035 12/08 Q1016",
+    "outcome": "metar"
+  },
+  {
+    "id": "metar_wrong_station",
+    "method": "GET",
+    "path": "/acars/metar/XQZZ",
+    "query": {},
+    "status": 200,
+    "response": "METAR XQYY 201200Z 24008KT 9999 SCT035 12/08 Q1016",
+    "outcome": "wrong_station"
+  },
+  {
+    "id": "atis",
+    "method": "GET",
+    "path": "/acars/atis/XQZZ",
+    "query": {},
+    "status": 200,
+    "response": "XQZZ ARRIVAL INFORMATION K\r\nRUNWAY 24 IN USE",
+    "outcome": "arrival_only"
+  },
+  {
+    "id": "atis_unspecified",
+    "method": "GET",
+    "path": "/acars/atis/XQZZ",
+    "query": {},
+    "status": 200,
+    "response": "XQZZ INFORMATION L\nRUNWAY 24 IN USE",
+    "outcome": "direction_unspecified"
+  },
+  {
+    "id": "atis_empty",
+    "method": "GET",
+    "path": "/acars/atis/XQZZ",
+    "query": {},
+    "status": 200,
+    "response": "",
+    "outcome": "unavailable"
+  },
+  {
+    "id": "atis_missing",
+    "method": "GET",
+    "path": "/acars/atis/XQZZ",
+    "query": {},
+    "status": 404,
+    "response": "",
+    "outcome": "candidate_no_data"
+  },
+  {
+    "id": "atis_http_failure",
+    "method": "GET",
+    "path": "/acars/atis/XQZZ",
+    "query": {},
+    "status": 503,
+    "response": "temporary error",
+    "outcome": "unavailable_http_failure"
+  },
+  {
+    "id": "atis_bad_body",
+    "method": "GET",
+    "path": "/acars/atis/XQZZ",
+    "query": {},
+    "status": 200,
+    "response": "<html>SIMULATION ERROR</html>",
+    "outcome": "malformed"
+  }
+]
