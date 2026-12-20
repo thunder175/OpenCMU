@@ -6,6 +6,14 @@ from .weather.manager import Outcome, Weather
 from .weather.models import Settings
 from .telex import CALL
 
+CHOICES = {
+    'atc': ('legacy', 'local', 'hoppie', 'beyondatc', 'off'),
+    'aoc': ('hoppie', 'off'),
+    'metar': ('legacy', 'beyondatc', 'off'),
+    'datis': ('legacy', 'beyondatc', 'off'),
+    'taf': ('legacy', 'off'),
+}
+
 
 @dataclass(frozen=True)
 class Providers:
@@ -24,15 +32,13 @@ class Providers:
         if not isinstance(weather, dict):
             weather = dict.fromkeys(('metar', 'datis', 'taf'))
 
-        def choice(values, name, default, allowed):
+        def choice(values, name, default):
             value = values.get(name, default)
-            return value if value in allowed else 'off'
+            return value if value in CHOICES[name] else 'off'
 
-        return cls(choice(block, 'atc', 'legacy', ('legacy', 'local', 'hoppie', 'beyondatc', 'off')),
-                   choice(block, 'aoc', 'hoppie', ('hoppie', 'off')),
-                   choice(weather, 'metar', 'legacy', ('legacy', 'beyondatc', 'off')),
-                   choice(weather, 'datis', 'legacy', ('legacy', 'beyondatc', 'off')),
-                   choice(weather, 'taf', 'legacy', ('legacy', 'off')))
+        return cls(choice(block, 'atc', 'legacy'), choice(block, 'aoc', 'hoppie'),
+                   choice(weather, 'metar', 'legacy'), choice(weather, 'datis', 'legacy'),
+                   choice(weather, 'taf', 'legacy'))
 
     @property
     def uses_beyondatc(self):

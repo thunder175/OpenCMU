@@ -13,6 +13,7 @@ from ..profiles.base import menu_action
 from ..profiles.boeing import PEGASUS
 from ..pages.system import SYSTEM_MENU, render_menu
 from ..pages.config import ConfigPages, SCREENS as CONFIG_SCREENS
+from ..pages.comms_config import COMMS_CONFIG
 from ..pages.atc import ATCPages
 from ..pages.diagnostics import link_notice, offline_link
 from ..pages.loadsheet import LoadsheetPages, SCREEN_NAMES as PAC_SCREENS
@@ -26,7 +27,7 @@ from ..services.telemetry.model import NullTelemetry
 class CDU:
     def __init__(self, link, *, atc_service=None, flight_pages=None, airline=None, config_root=None, hardware_status=None, telemetry=None,
                  lifecycle=None, flight_store=None, recovery_telemetry=None, progress=None, presentation=PEGASUS, native_adapter=None,
-                 selected_weather=None):
+                 selected_weather=None, communications=None):
         self.presentation = presentation
         self.native_adapter = native_adapter
         self.flight_pages = flight_pages
@@ -39,6 +40,7 @@ class CDU:
         self.config = ConfigPages(config_root, hardware_status, presentation=presentation)
         self.atis = AtisPage()
         self.selected_weather = selected_weather
+        self.communications = communications
         self.flight_revision = 0
         self.loadsheet_review = None
         self.pac_pages = LoadsheetPages()
@@ -78,6 +80,8 @@ class CDU:
     def go(self, target):
         if target == 'ATIS':
             self.atis.reset()
+        elif target == COMMS_CONFIG:
+            self.config.comms.begin()
         self.pac_pages.clear_rendered()
         self.loadsheet_confirm = False
         review = (self.selected, self.detail) if self.screen == 'DETAIL' else None
@@ -263,14 +267,14 @@ class CDU:
         elif 1<=code<=12: self.lsk(code)
 
     def link_action(self):
-        if not getattr(self.link, 'connect_enabled', True):
-            return '', 'HOPPIE DISABLED'
         if self.link.busy:
             return '', 'LINK BUSY'
         if self.link.active:
             if getattr(self.atc.service, 'link', self.link) is self.link and getattr(self.atc.service, 'locked', False):
                 return '', 'END ATC SESSION FIRST'
             return 'disconnect', ''
+        if not getattr(self.link, 'connect_enabled', True):
+            return '', 'HOPPIE DISABLED'
         if CALL.fullmatch(self.fields['flight']):
             return 'connect', ''
         return '', 'ENTER CALLSIGN'

@@ -67,6 +67,7 @@ UNAVAILABLE_NOTICES = frozenset({
 class LiveATC(ATCLog):
     network_atc = True
     require_review = True
+    provider = 'HOPPIE'
     automatic_handoff = True
     kusa_service = True
 
@@ -214,17 +215,23 @@ class LiveATC(ATCLog):
     @classmethod
     def from_config(cls, link, config=None, *, history_path=None):
         """Compose an explicitly enabled live simulation profile."""
+        if cls.config_enabled(link, config):
+            return cls(link, history_path=history_path)
+        return None
+
+    @staticmethod
+    def config_enabled(link, config=None):
         if config is None:
             config = link.config.get('experimental_atc', {})
         if not isinstance(config, dict):
             raise ValueError('experimental_atc must be an object')
         profile = config.get('profile', 'local')
         if profile == 'local':
-            return None
+            return False
         if link.mode != 'live':
             raise ValueError('Live Simulation requires live ACARS mode')
         if profile == 'live-sim' and not {'peer', 'peers', 'peer_consent'}.intersection(config):
-            return cls(link, history_path=history_path)
+            return True
         raise ValueError('Select live-sim for authorized CPDLC or local for local ATC')
 
     @classmethod

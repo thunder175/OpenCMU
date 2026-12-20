@@ -27,7 +27,6 @@ from ..pages.system import SYSTEM_MENU
 from .development import ACTIONS, DevelopmentLab, disabled_flight, fixture_airline, fixture_flight
 from ..services.weather.fixtures import SCENARIOS as WEATHER_SCENARIOS
 from .startup import CONFIG, LAB, LIVE, PREVIEW, STANDALONE, Launch, choose_startup
-from ..services.live_atc import LiveATC
 from ..services.communications import Providers
 
 
@@ -103,8 +102,6 @@ class Emulator:
         providers = Providers.load(read_settings(self.settings_root)) if live else None
         if self.lab:
             service = self.lab.make_protocol_lab(self.link)
-        elif live and hoppie_enabled and providers.atc in ('legacy', 'hoppie'):
-            service = LiveATC(self.link, history_path=self.settings_root / 'cpdlc_softcdu_history.json')
         elif protocol_lab:
             service = ProtocolLabATC(other_records=self.link.receive, structured_requests=True)
         elif mock_atc:
@@ -123,6 +120,7 @@ class Emulator:
                                telemetry_factory=native_factory,
                                profile_root=profile_root or path, external_weather=live,
                                communications=providers, hoppie_enabled=hoppie_enabled,
+                               legacy_hoppie=live, hoppie_history=self.settings_root / 'cpdlc_softcdu_history.json',
                                beyondatc_client=beyondatc_client, batc_history=self.settings_root / 'cpdlc_beyondatc_history.json',
                                record_root=(profile_root or path) if live or standalone_offline else None,
                                weather_fixture=self.lab.weather_fixture if self.lab else None, **options)
@@ -241,7 +239,7 @@ class Emulator:
         self.root.configure(menu=menu)
 
     def configure_hoppie(self):
-        value = simpledialog.askstring('Private Hoppie code', 'Enter the code to save for future launches.',
+        value = simpledialog.askstring('Private Hoppie code', 'Enter the code to save for Hoppie connections.',
                                        show='*', parent=self.root)
         if value is not None:
             try:
@@ -463,14 +461,14 @@ def live_options(root, settings_root):
         return None
     providers = Providers.load(read_settings(settings_root))
     if not providers.uses_hoppie:
-        return {'live': True, 'hoppie_enabled': False}
+        return {'live': True}
     credential = resolve_credential(None, settings_root)
     if not credential:
         credential = simpledialog.askstring('Hoppie logon', 'Enter your private Hoppie logon code for this session:',
                                             show='*', parent=root)
     if not credential or not credential.strip():
         if providers.uses_beyondatc:
-            return {'live': True, 'hoppie_enabled': False}
+            return {'live': True}
         return None
     return {'live': True, 'credential': credential.strip()}
 

@@ -62,22 +62,21 @@ class DisplayState:
                          initialize_config=captain, **link_options)
         if captain and self.link.config_error:
             LOG.warning('OpenCMU config.json: %s', self.link.config_error)
-        atc_service = None
         providers = Providers.load(self.link.config) if captain and self.link.mode == 'live' else None
-        if captain and (providers is None or providers.atc == 'legacy'):
+        legacy_hoppie = False
+        if captain:
             try:
-                atc_service = LiveATC.from_config(self.link, history_path=self.link.root / 'cpdlc_hardware_history.json')
+                legacy_hoppie = LiveATC.config_enabled(self.link)
             except ValueError as exc:
                 LOG.warning("Live Simulation CPDLC disabled: %s", exc)
-        elif providers is not None and providers.atc == 'hoppie':
-            atc_service = LiveATC(self.link, history_path=self.link.root / 'cpdlc_hardware_history.json')
         self.session = Session(
-            self.changed.set, native_adapter='FLIGHTFACTOR', link=self.link, atc_service=atc_service,
+            self.changed.set, native_adapter='FLIGHTFACTOR', link=self.link,
             structured_requests=captain, atc_history=self.link.root / 'atc_history.json', telemetry=telemetry,
             telemetry_factory=configure_telemetry if captain else None,
             record_root=root if captain and record_flights else None,
             lifecycle_owner=lifecycle_owner,
             communications=providers, beyondatc_client=beyondatc_client,
+            legacy_hoppie=legacy_hoppie, hoppie_history=self.link.root / 'cpdlc_hardware_history.json',
             batc_history=self.link.root / 'cpdlc_hardware_beyondatc_history.json' if captain else None,
             hardware_status=lambda: (self.bridge_ready, self.display_ready, self.native is not None),
         )

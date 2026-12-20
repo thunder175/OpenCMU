@@ -139,6 +139,7 @@ class Link:
                  initialize_config=False, recipient_root=None, atc_only=False):
         self.root=Path(root); self.exchange=exchange; self.wake=wake
         self._credential=credential
+        self.credential_root = recipient_root or self.root
         self.journal = CommsJournal(journal_root, wake=wake) if journal_root is not None else None
         if self.journal and isinstance(credential, str):
             self.journal.set_credential(credential)
@@ -154,6 +155,7 @@ class Link:
         self.company_enabled = True
         self.connect_enabled = True
         self.poll_enabled = True
+        self.weather_pending = False
         self.config = {}
         if atc_only:
             self.config_error = ''
@@ -243,6 +245,7 @@ class Link:
                 self.weather.begin(query, context)
                 args = query, station
             args = (*args, context)
+            self.weather_pending = True
         self._action_number += 1
         self.busy=True; self.error=''; self.actions.put_nowait((action,args)); self.wake(); return ''
 
@@ -284,7 +287,7 @@ class Link:
             return []
         if guard is not None and not guard():
             raise TransmissionCancelled
-        code=resolve_credential(self._credential, self.root)
+        code=resolve_credential(self._credential, self.credential_root)
         if not code:
             raise self.connection_rejection(kind, ProtocolError('SET HOPPIE CODE'))
         if self.journal:
@@ -419,6 +422,16 @@ class Link:
         step = max(0, self.poll_failures - 1)
         self.next_poll = time.monotonic() + random.uniform(*POLL_DELAYS[step])
 
+    def set_poll_enabled(self, enabled):
+        if self.poll_enabled == enabled:
+            return
+        self.poll_enabled = enabled
+        if not enabled:
+            self.next_poll = None
+        elif self.active and self.status in ('LINK READY', 'CONNECTED', 'LINK DEGRADED'):
+            self.schedule_poll()
+            self.actions.put_nowait(('poll_schedule_changed', ()))
+
     async def run(self):
         if self.journal:
             self.journal.start(self.mode)
@@ -453,13 +466,15 @@ class Link:
             except asyncio.TimeoutError:
                 if atc_deadline is not None and time.monotonic() >= atc_deadline:
                     continue  # Handle ATC expiry without making another network poll.
-                if not self.active:
+                if not self.active or not self.poll_enabled:
                     self.next_poll = None
                     continue
                 action, args = 'poll', ()
                 self._action_number += 1
                 self.busy = True
                 self.wake()
+            if action == 'poll_schedule_changed':
+                continue  # Recompute the deadline without changing queued-action state.
             try:
                 await self.execute(action,args)
             except Exception as exc:
@@ -493,5 +508,6 @@ class Link:
                         self.cpdlc_handler.connection_reset()
                 elif action=='telex': self.error='SEND NOT CONFIRMED'
             finally:
-                if action=='poll' and self.active: self.schedule_poll()
+                if action=='poll' and self.active and self.poll_enabled: self.schedule_poll()
+                if action in ('weather', 'atis'): self.weather_pending = False
                 self.busy=False; self.wake()

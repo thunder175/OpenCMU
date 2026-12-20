@@ -6,6 +6,7 @@ from .. import __version__
 from ..core.configuration import read_settings, save_airline, save_settings_section, settings_snapshot
 from ..display.renderer import COLS, Frame
 from .diagnostics import DETAILS, DIAGNOSTIC_TITLES, RECOVERY, render_details, render_recovery
+from .comms_config import COMMS_CONFIG, CommsConfig
 from .profile_config import ProfileEditor, render_profile
 from ..profiles.boeing import PEGASUS
 from .simbrief_config import SIMBRIEF_CONFIG, SimBriefConfig
@@ -19,6 +20,7 @@ INDEX = {
     3: ('AIRCRAFT', 'CONFIG AIRCRAFT'), 9: ('DISPLAY', 'CONFIG DISPLAY'),
     4: ('AOC OPTIONS', 'CONFIG AOC'), 10: ('PROFILES', 'CONFIG PROFILES'),
     5: ('DIAGNOSTICS', 'CONFIG DIAGNOSTICS'), 11: ('ABOUT', 'CONFIG ABOUT'),
+    12: (COMMS_CONFIG, COMMS_CONFIG),
 }
 EDIT = {
     1: ('AIRLINE NAME', 'name'), 2: ('ICAO PREFIX', 'icao_prefix'),
@@ -70,6 +72,7 @@ class ConfigPages:
         self.error = ''
         self.review_seen = set()
         self.weather = WeatherConfig(self.root)
+        self.comms = CommsConfig(self.root)
 
     def begin(self):
         if self.staged is None and not self.error:
@@ -166,6 +169,9 @@ class ConfigPages:
             return
         if s in WEATHER_TITLES:
             self.weather.key(c, code, self)
+            return
+        if s == COMMS_CONFIG:
+            self.comms.key(c, code)
             return
         if s == OOOI_CONFIG and c.lifecycle:
             self.oooi_key(c, code)
@@ -360,6 +366,8 @@ class ConfigPages:
             render_profile(c, frame, self.profile_editor)
         elif screen in WEATHER_TITLES:
             self.weather.render(c, frame)
+        elif screen == COMMS_CONFIG:
+            self.comms.render(c, frame)
         elif screen == SIMBRIEF_CONFIG:
             self.simbrief.render(c, frame)
         elif screen == OOOI_CONFIG and c.lifecycle:
@@ -367,6 +375,7 @@ class ConfigPages:
         elif screen == 'SYSTEM CONFIG':
             for code in range(1, 6):
                 frame.pair(row(code), '<' + INDEX[code][0], INDEX[code+6][0] + '>')
+            frame.pair(12, '<RETURN', COMMS_CONFIG + '>')
         elif screen == 'CONFIG DIAGNOSTICS':
             frame.put(1, 'DIAGNOSTIC MODE', size=1)
             action(frame, 1, 'ON' if self.diagnostic_mode else 'OFF')
@@ -394,7 +403,7 @@ class ConfigPages:
         else:
             lines = {
                 'CONFIG FLIGHT': (),
-                'CONFIG ATC': ('CURRENT PROFILE', self.atc_mode(c), 'EDIT IN PRIVATE SETTINGS'),
+                'CONFIG ATC': ('CURRENT PROFILE', self.atc_mode(c), 'PROVIDER IN COMMS CONFIG'),
                 'CONFIG DISPLAY': ('24 COLS / 14 ROWS', 'DISPLAY EDIT UNAVAIL'),
                 'CONFIG ABOUT': ('OPENCMU ' + __version__.upper(), 'FLIGHT SIMULATION ONLY', 'MIT LICENSE'),
             }[screen]

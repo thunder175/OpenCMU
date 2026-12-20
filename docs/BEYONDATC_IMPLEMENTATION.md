@@ -4,7 +4,11 @@ This opt-in OpenCMU v0.9.6 candidate supports an independent local BeyondATC ATC
 
 ## Configuration
 
-Edit the existing private `config.json` and restart OpenCMU. Merge this example into the existing file, keeping other settings and the separate Hoppie credential file.
+On either CDU profile, open **COMMS CONFIG** from **CONFIG** at 6R or **FLT INIT** at 5L. Select ATC at 1L and AOC at 2L. METAR, D-ATIS and TAF are at 1R through 3R. Select **APPLY** at 5R to save to the existing private `config.json`. Returning without applying discards staged changes. The ATC LOGON/STATUS page identifies the active provider.
+
+In Live Simulation, changes take effect after APPLY. End or reconcile CPDLC before switching any provider. Disconnect a connected BeyondATC ATC link before changing its ATC selection. A disconnected Hoppie CPDLC session can switch providers while Hoppie AOC remains connected. Changing AOC itself requires its disconnection. Wait for any outstanding weather request before changing weather sources. Offline configuration saves preferences for the next live launch.
+
+The equivalent private settings are shown below.
 
 ```json
 {
@@ -27,7 +31,7 @@ Edit the existing private `config.json` and restart OpenCMU. Merge this example 
 | `weather.metar`, `weather.datis` | `legacy` (default), `beyondatc`, or `off`. Legacy D-ATIS retains its existing source and direction policy. |
 | `weather.taf` | `legacy` (default) or `off`. BeyondATC TAF is unavailable. |
 
-Values are lowercase. An unrecognized explicit selection disables the affected function. In SoftCDU, consent to **Live Simulation** each launch. If BeyondATC is selected, an empty or cancelled Hoppie key prompt starts the selected BeyondATC functions with Hoppie disabled for that launch. In the captain MobiFlight runtime, the selections take effect with `"mode": "live"`. Development Lab, Integrated Preview and Standalone Offline keep their offline communications paths.
+Values are lowercase. An unrecognized explicit selection disables the affected function. In SoftCDU, consent to **Live Simulation** each launch. If BeyondATC is selected, an empty or cancelled Hoppie key prompt allows the launch to continue. An explicit Hoppie connection requires a private key. A key saved through the desktop Hoppie settings can be used by the next CONNECT in that launch if no session key was entered. In the captain MobiFlight runtime, the selections take effect with `"mode": "live"`. Development Lab, Integrated Preview and Standalone Offline keep their offline communications paths.
 
 Run BeyondATC on the same Windows host as OpenCMU. The adapter addresses `localhost:57698` directly. A copy of OpenCMU on a separate computer cannot use that loopback listener.
 
@@ -54,3 +58,5 @@ The packaged candidate can also be opened in **Development Lab** for offline CDU
 The inherited feasibility baseline passed 405 Python tests. Candidate verification uses the existing offline Python, SoftCDU and Lua suites plus fixture-driven end-to-end tests for mixed providers, weather-only mode, two CDU presentations, late or wrong logon references, duplicate messages, unsupported actions and uncertain delivery. The candidate build includes the existing two-profile page atlas. Live transmission, physical hardware and installed simulator acceptance are pending separate authorization.
 
 The completed candidate passed 412 Python tests, all 16 SoftCDU groups, the Lua router mock, both logical CDU profile atlas audits, and the existing CPDLC packet goldens. During verification, the shared-flight-log regression caught a string-path compatibility fault in the MobiFlight constructor. The constructor now uses the normalized settings path, and the targeted test and full suite passed after the fix. No performance benchmark was repeated.
+
+The CDU configuration update passed 124 targeted tests covering both entry paths and profiles, live provider replacement, active-session and in-flight weather guards, Hoppie AOC connection survival, atomic settings changes, and existing ATC, weather, and hardware composition behavior. Installed simulator and physical CDU acceptance remain pending.

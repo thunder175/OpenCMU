@@ -659,10 +659,11 @@ class ATCPages:
                 transfer_status = svc.handoff.outcome or 'TRANSFER PENDING'
                 if transfer_status != svc.state:
                     f.center(11, transfer_status, 1)
-            f.pair(9,' LINK','ATC SESSION ',1); f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
+            provider = 'FIXTURE LINK' if validation else getattr(svc, 'provider', 'LINK')
+            f.pair(9, provider, 'ATC SESSION ', 1)
+            f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
             if getattr(svc, 'provider', '') == 'BEYONDATC':
                 link_action = svc.link_action(c.fields['flight'])
-                f.put(9, ' BEYONDATC LINK', size=1)
                 if link_action:
                     f.put(10, '<' + link_action.upper())
                 elif svc.link.busy:
