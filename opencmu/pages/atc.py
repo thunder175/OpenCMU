@@ -859,6 +859,10 @@ class ATCPages:
             f.heading('VERIFY RESPONSE'); f.put(2, response_wire_text(self.response) if external or lab else self.response); f.put(4,f'MSG {self.selected.ident}')
             if live_sim:
                 f.pair(6, 'ATS UNIT', svc.station)
+                contact = getattr(svc, 'response_contact_unit', None)
+                unit = contact(self.selected) if contact else ''
+                if unit:
+                    f.pair(8, 'FREQ CHANGE' if unit == svc.station else 'OTHER ATS UNIT', unit)
             elif validation:
                 packet = svc.refs.get(self.selected.ident)
                 f.pair(6, 'PEER', svc.peer)

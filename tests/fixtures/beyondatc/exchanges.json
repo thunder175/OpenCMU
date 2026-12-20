@@ -295,6 +295,73 @@
     "outcome": "review_contact_no_automatic_transfer"
   },
   {
+    "id": "contact_before_acceptance",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/50//WU/CONTACT @XQAA@ TOKYO CONTROL ON @124.100@}}",
+    "outcome": "unsupported_older_min"
+  },
+  {
+    "id": "contact_same_unit_captured",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/76//WU/CONTACT @XQAA@ TOKYO CONTROL ON @124.100@}}",
+    "outcome": "review_frequency_change"
+  },
+  {
+    "id": "contact_other_unit",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/77//WU/CONTACT @XQBB@ NEXT CONTROL ON @123.450@}}",
+    "outcome": "review_contact_other_unit"
+  },
+  {
+    "id": "contact_same_unit_wilco",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/4/76/N/WILCO"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "contact_other_unit_wilco",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/5/77/N/WILCO"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
     "id": "poll_management_handover",
     "method": "GET",
     "path": "/acars/system/connect.html",

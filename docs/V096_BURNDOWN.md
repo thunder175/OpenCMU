@@ -34,3 +34,5 @@ Foundation baseline `15228d4` passed 401 Python tests. This study passed 405, in
 The opt-in [BeyondATC implementation and acceptance report](BEYONDATC_IMPLEMENTATION.md) records the separate integration candidate and its installed validation gates.
 
 The BeyondATC direct-to follow-up uses Player.log evidence for a blank-MRN `NE` clearance. The 81-test offline baseline and all 83 targeted tests with the fix passed. Installed acceptance remains open.
+
+The consolidated BeyondATC candidate includes the 17:01 direct-to and 17:19 CONTACT corrections. All 85 targeted tests, the full 420-test Python suite and the Lua router mock passed offline. The captured CONTACT replay verifies an explicit WILCO with MRN 76 and retains the current authority. Installed simulator and physical CDU acceptance remain open.

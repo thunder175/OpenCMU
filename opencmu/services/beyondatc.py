@@ -5,6 +5,7 @@ from http.client import HTTPConnection, HTTPException
 import re
 from urllib.parse import urlencode
 
+from .cpdlc_handoff import FACILITY_ID, valid_facility
 from .hoppie import CALL, Link, ProtocolError, TransmissionCancelled, parse_response
 from .live_atc import LAUNCH_REPLAY_LIMIT, LiveATC
 from .weather.hoppie import parsed_report
@@ -13,7 +14,7 @@ from .weather.models import AIRPORT, MAX_TEXT, Report, Result, utcnow
 CONNECT = '/acars/system/connect.html'
 MAX_REPLY = 262144
 METAR_HEADER = re.compile(r'^(?:(?:METAR|SPECI)\s+)?([A-Z]{4})\s+(\d{6}Z)\b')
-CONTACT = re.compile(r'^CONTACT [A-Z0-9 -]+ \d{3}\.\d{2,3}\.?$')
+CONTACT = re.compile(rf'CONTACT ({FACILITY_ID})(?: [A-Z0-9-]+)* \d{{3}}\.\d{{2,3}}\.?')
 
 
 def http_get(path, query):
@@ -152,14 +153,28 @@ class BeyondATC(LiveATC):
 
     def __init__(self, link, *, history_path):
         super().__init__(link, history_path=history_path)
-        self.contacted = set()
+        self.accepted_scopes = set()
         self.restrict_unreferenced = False
         self.first_direct_request = {}
 
     def _begin_session(self, station, previous_peer, previous_flight):
         super()._begin_session(station, previous_peer, previous_flight)
-        self.restrict_unreferenced = (self.flight, station) in self.contacted
-        self.contacted.add((self.flight, station))
+        self.restrict_unreferenced = (self.flight, station) in self.accepted_scopes
+
+    def _receive_logon_reply(self, packet, notice, kusa):
+        received = super()._receive_logon_reply(packet, notice, kusa)
+        if received and self.active:
+            self.accepted_scopes.add((self.flight, self.peer))
+        return received
+
+    @staticmethod
+    def contact_unit(text):
+        match = CONTACT.fullmatch(text)
+        return match[1] if match and valid_facility(match[1]) else ''
+
+    def response_contact_unit(self, message):
+        packet = self.refs.get(message.ident)
+        return self.contact_unit(' '.join(self._display_text(packet).upper().split())) if packet else ''
 
     def supports_response(self, packet):
         if packet.ra != 'WU':
@@ -167,8 +182,10 @@ class BeyondATC(LiveATC):
         if packet.mrn is None and self.restrict_unreferenced:
             return False
         text = ' '.join(self._display_text(packet).upper().split())
-        return not text.startswith('MONITOR ') and (
-            packet.mrn in self.requests or CONTACT.fullmatch(text) is not None)
+        if text.startswith('CONTACT '):
+            return bool(self.contact_unit(text)) and (
+                packet.mrn is not None or self.logon_reply_id is not None and packet.min > self.logon_reply_id)
+        return not text.startswith('MONITOR ') and packet.mrn in self.requests
 
     def submit_request(self, draft):
         reference = self.next_min
