@@ -1,0 +1,238 @@
+"""Replay the assessed interface through both application lanes without sockets."""
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from opencmu.core.session import Session
+from opencmu.profiles.boeing_747 import BOEING_747
+from opencmu.services.beyondatc import BeyondATCClient, http_get
+from opencmu.services.communications import Providers
+from opencmu.services.hoppie import Link
+
+VECTORS = {item['id']: item for item in json.loads(
+    (Path(__file__).parent / 'fixtures/beyondatc/exchanges.json').read_text())}
+
+
+class Replay:
+    def __init__(self):
+        self.expected = []
+        self.calls = []
+
+    def __call__(self, path, query):
+        self.calls.append((path, query))
+        vector = VECTORS[self.expected.pop(0)]
+        assert (path, query) == (vector['path'], vector['query']), (path, query, vector['id'])
+        return vector['status'], vector['response']
+
+
+class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.wire = Replay()
+        self.hoppie_calls = []
+        self.session = self.make_session(Providers(atc='beyondatc', datis='beyondatc', metar='beyondatc', taf='off'))
+        self.cdu = self.session.cdu
+        self.cdu.set_field('flight', 'LAB742')
+        self.batc = self.session.batc_link
+        self.atc = self.cdu.atc.service
+        clock = iter(range(100, 10000, 5))
+        self.batc.loop_time = lambda: next(clock)
+        self.worker = asyncio.create_task(self.session.run_links())
+        self.addAsyncCleanup(self.stop)
+
+    def make_session(self, providers, **options):
+        link = Link(lambda: None, root=self.root, credential='FIXTURE', exchange=self.hoppie)
+        link.mode = 'live'
+        return Session(lambda: None, link=link, communications=providers,
+                       beyondatc_client=BeyondATCClient(self.wire), **options)
+
+    def hoppie(self, key, flight, kind, peer, packet):
+        self.hoppie_calls.append((key, flight, kind, peer, packet))
+        return []
+
+    async def stop(self):
+        await self.session.close()
+        self.worker.cancel()
+        await asyncio.gather(self.worker, return_exceptions=True)
+        self.assertEqual(self.wire.expected, [])
+
+    @staticmethod
+    async def drain(link):
+        async with asyncio.timeout(2):
+            while link.busy:
+                await asyncio.sleep(.001)
+
+    async def connect(self, through_cdu=False):
+        self.wire.expected.extend(('probe', 'flight_probe', 'poll_idle'))
+        if through_cdu:
+            self.session.select(1)
+            self.session.key(5)
+        else:
+            self.assertEqual(self.batc.submit('connect', 'LAB742'), '')
+        await self.drain(self.batc)
+        self.assertEqual(self.batc.status, 'LINK READY')
+
+    async def poll(self, vector):
+        self.wire.expected.append(vector)
+        self.assertEqual(self.batc.submit('poll'), '')
+        await self.drain(self.batc)
+
+    async def logon(self, through_cdu=False):
+        self.wire.expected.append('logon_send')
+        if through_cdu:
+            self.cdu.scratch = 'XQAA'
+            self.session.key(1)
+            self.session.key(7)
+            self.session.key(11)
+            self.assertEqual(self.wire.expected, ['logon_send'])
+            self.session.render()
+            self.session.key(11)
+        else:
+            self.assertTrue(self.atc.connect('XQAA', 'LAB742'))
+        await self.drain(self.batc)
+        self.assertEqual(self.atc.state, 'LOGON RELAYED')
+
+    async def test_mixed_dialogue_review_and_contact(self):
+        await self.connect(through_cdu=True)
+        await self.logon(through_cdu=True)
+        await self.poll('poll_wrong_logon_reference')
+        await self.poll('poll_wrong_authority')
+        self.assertFalse(self.atc.active)
+        await self.poll('poll_logon')
+        self.assertTrue(self.atc.active)
+        self.assertIsNone(self.atc.prepare_request('SPEED', '250'))
+        self.wire.expected.append('altitude_send')
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ALTITUDE', 'FL370')))
+        await self.drain(self.batc)
+        await self.poll('poll_batch')
+        await self.poll('poll_batch')
+        self.assertEqual(self.atc.duplicates, 2)
+        message = self.atc.dialogues[94]
+        self.assertFalse(self.atc.respond(message, 'WILCO'))
+        self.cdu.atc.open(message)
+        self.session.render()
+        self.session.key(11)
+        self.session.render()
+        self.wire.expected.append('reply_send')
+        self.session.key(11)
+        await self.drain(self.batc)
+        self.assertEqual(message.status, 'RELAYED')
+        await self.poll('poll_contact')
+        await self.poll('poll_management_handover')
+        self.assertIsNone(self.atc.handoff)
+        self.assertEqual(self.atc.current_authority, 'XQAA')
+        self.assertIn('WILCO', self.atc.response_choices(self.atc.dialogues[96]))
+        await self.poll('poll_type_telex')
+        self.assertEqual(self.session.link.history, [])
+
+        self.assertEqual(self.session.link.submit('connect', 'LAB742'), '')
+        await self.drain(self.session.link)
+        self.session.link.last_request = 0
+        self.assertEqual(self.session.link.submit_telex('XQVA', 'COMPANY MESSAGE', 'aoc', lambda: None), '')
+        await self.drain(self.session.link)
+        self.assertEqual(self.hoppie_calls[-1], ('FIXTURE', 'LAB742', 'telex', 'XQVA', 'COMPANY MESSAGE'))
+        self.session.link.receive([('XQAA', 'cpdlc', '/data2/98//WU/CONTACT XQBB 123.450')])
+        self.assertEqual(len(self.session.link.dispatcher.held), 1)
+        self.assertNotIn(98, self.atc.dialogues)
+        self.assertEqual(self.session.link.submit('disconnect'), '')
+        self.assertTrue(self.atc.active)
+
+    async def test_transport_failure_is_uncertain_and_requires_reconciliation(self):
+        await self.connect()
+        self.wire.expected.append('send_http_failure')
+        self.assertTrue(self.atc.connect('XQAA', 'LAB742'))
+        await self.drain(self.batc)
+        self.assertTrue(self.atc.uncertain)
+        self.assertFalse(self.atc.connect('XQAA', 'LAB742'))
+        self.assertFalse(self.atc.request_ready)
+        self.assertEqual(self.hoppie_calls, [])
+
+    async def test_direct_to_and_manual_close_on_747(self):
+        session = self.make_session(Providers(atc='beyondatc'), presentation=BOEING_747)
+        session.cdu.set_field('flight', 'LAB742')
+        link = session.batc_link
+        atc = session.cdu.atc.service
+        clock = iter(range(100, 10000, 5))
+        link.loop_time = lambda: next(clock)
+        task = asyncio.create_task(session.run_links())
+        try:
+            session.select(1)
+            session.cdu.atc.go('LOGON')
+            self.wire.expected.extend(('probe', 'flight_probe', 'poll_idle'))
+            session.key(5)
+            await self.drain(link)
+            self.wire.expected.extend(('logon_send', 'poll_logon'))
+            self.assertTrue(atc.connect('XQAA', 'LAB742'))
+            await self.drain(link)
+            self.assertEqual(link.submit('poll'), '')
+            await self.drain(link)
+            atc.next_min = 4  # Continue the numbered wire fixture.
+            self.wire.expected.extend(('direct_send', 'poll_direct_denied', 'end_send'))
+            self.assertTrue(atc.submit_request(atc.prepare_request('ROUTE', 'ZYLAB')))
+            await self.drain(link)
+            self.assertEqual(link.submit('poll'), '')
+            await self.drain(link)
+            self.assertEqual(atc.requests[4].status, 'UNABLE')
+            self.assertTrue(atc.disconnect())
+            await self.drain(link)
+            self.assertEqual(atc.state, 'END RELAYED')
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await session.close()
+
+    async def test_weather_without_connection_and_direction_selection(self):
+        self.cdu.set_field('origin', 'XQZZ')
+        self.wire.expected.append('metar')
+        self.assertTrue(self.cdu.act('weather', 'metar', 'XQZZ'))
+        await self.cdu.selected_weather.task
+        self.assertEqual(self.cdu.messages()[0]['weather']['provider'], 'BEYONDATC')
+        self.assertEqual(self.cdu.messages()[0]['weather']['reported_time'], '201200Z')
+        self.wire.expected.append('atis')
+        self.assertTrue(self.cdu.act('atis', self.cdu.atis.request(self.cdu)))
+        await self.cdu.selected_weather.task
+        self.assertEqual(self.cdu.selected_weather.atis.outcome.status, 'TYPE UNAVAILABLE')
+        self.cdu.atis.report_type = 'ARRIVAL'
+        self.wire.expected.append('atis')
+        self.assertTrue(self.cdu.act('atis', self.cdu.atis.request(self.cdu)))
+        await self.cdu.selected_weather.task
+        self.assertEqual(self.cdu.messages()[0]['weather']['type'], 'ARRIVAL')
+        self.wire.expected.append('metar_wrong_station')
+        self.assertTrue(self.cdu.act('weather', 'metar', 'XQZZ'))
+        await self.cdu.selected_weather.task
+        self.assertEqual(self.cdu.notice, 'MALFORMED')
+        self.assertEqual(len(self.cdu.messages()), 2)
+        self.assertFalse(self.cdu.act('weather', 'taf', 'XQZZ'))
+        self.assertEqual(self.hoppie_calls, [])
+        self.assertEqual(self.batc.active, '')
+
+    async def test_weather_only_and_disabled_roles(self):
+        session = self.make_session(Providers(atc='off', aoc='off', metar='beyondatc', datis='off', taf='off'))
+        self.assertIsNone(session.batc_link)
+        self.assertFalse(session.cdu.atc.service.connect('DEMO', 'LAB742'))
+        self.assertEqual(session.link.submit('connect', 'LAB742'), 'HOPPIE DISABLED')
+        self.assertEqual(session.link.submit_telex('XQVA', 'MESSAGE', 'aoc', lambda: None), 'AOC DISABLED')
+        session.cdu.set_field('flight', 'LAB742')
+        self.wire.expected.append('metar')
+        self.assertTrue(session.cdu.act('weather', 'metar', 'XQZZ'))
+        await session.cdu.selected_weather.task
+        self.assertEqual(session.cdu.messages()[0]['weather']['provider'], 'BEYONDATC')
+
+    def test_http_exchange_uses_loopback_without_redirect(self):
+        with patch('opencmu.services.beyondatc.HTTPConnection') as factory:
+            connection = factory.return_value
+            connection.getresponse.return_value.__enter__.return_value.status = 302
+            self.assertEqual(http_get('/acars/atis/XQZZ', {}), (302, ''))
+            factory.assert_called_once_with('localhost', 57698, timeout=10)
+            connection.request.assert_called_once_with('GET', '/acars/atis/XQZZ', headers={'Accept': 'text/plain'})
+            connection.close.assert_called_once()
+
+    def test_invalid_explicit_choices_fail_closed_by_role(self):
+        providers = Providers.load({'communications': {
+            'atc': 'invalid', 'weather': {'metar': 'beyondatc', 'taf': 'beyondatc'}}})
+        self.assertEqual(providers, Providers(atc='off', metar='beyondatc', taf='off'))

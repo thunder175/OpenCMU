@@ -11,6 +11,11 @@ STATIONS_PER_PAGE = 5
 
 
 def outcome_for(c, request):
+    if c.weather_source('atis') == 'beyondatc':
+        weather = c.selected_weather.atis
+        if request == weather.last_request and weather.request_context == (c.fields['flight'], c.flight_revision):
+            return weather.outcome
+        return None
     weather = getattr(c.link, 'weather', None)
     if (weather and request is not None and weather.last_request == request
             and c.link.request_is_current(weather.request_context)):
@@ -38,7 +43,8 @@ class AtisPage:
     def options(self, c):
         service = getattr(c.link, 'weather', None)
         settings = service.settings if service else Settings()
-        return self.policy or settings.policy, self.report_type or settings.report_type
+        policy = (self.policy or settings.policy) if c.weather_source('atis') == 'legacy' else 'AUTO'
+        return policy, self.report_type or settings.report_type
 
     def request(self, c):
         airport = self.airport(c)
@@ -112,7 +118,7 @@ class AtisPage:
     def key(self, c, code):
         if code == 1:
             c.field('atis', AIRPORT.fullmatch, 4)
-        elif code == 7:
+        elif code == 7 and c.weather_source('atis') == 'legacy':
             self.policy = next_value(self.options(c)[0], POLICIES)
         elif code == 2:
             self.report_type = next_value(self.options(c)[1], TYPES)
@@ -123,7 +129,7 @@ class AtisPage:
             airport = self.airport(c)
             if not AIRPORT.fullmatch(airport):
                 c.notice = 'ENTER AIRPORT'
-            elif getattr(c.link, 'weather', None) is None:
+            elif c.weather_source('atis') == 'legacy' and getattr(c.link, 'weather', None) is None:
                 c.notice = 'ATIS UNAVAILABLE'
             else:
                 c.act('atis', self.request(c))
@@ -131,14 +137,15 @@ class AtisPage:
     def render(self, c, f):
         airport = self.airport(c)
         outcome = outcome_for(c, self.request(c))
-        source, kind = self.options(c)
+        policy, kind = self.options(c)
+        source = c.weather_source('atis')
         f.pair(1, 'AIRPORT', 'WX SOURCE', size=1)
-        f.pair(2, airport or '[    ]', source + '>')
+        f.pair(2, airport or '[    ]', policy + '>' if source == 'legacy' else source.upper())
         f.put(3, 'D-ATIS TYPE', size=1)
         f.put(4, '<' + TYPE_LABELS[kind])
         f.put(5, 'UPDATE TYPE', size=1)
         f.put(6, 'SINGLE REPORT')
         if required_stations(outcome):
             f.pair(8, '', 'STATIONS>')
-        if c.link.active and not c.link.busy and AIRPORT.fullmatch(airport):
+        if c.weather_ready('atis') and AIRPORT.fullmatch(airport):
             f.pair(10, '', 'SEND*')

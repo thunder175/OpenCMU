@@ -1,0 +1,110 @@
+[
+  {
+    "id": "center_dialogue_replay",
+    "exchanges": [
+      "probe",
+      "flight_probe",
+      "logon_send",
+      "poll_idle",
+      "poll_wrong_logon_reference",
+      "poll_wrong_authority",
+      "poll_logon",
+      "altitude_send",
+      "poll_batch",
+      "poll_batch",
+      "reply_send",
+      "direct_send"
+    ],
+    "assertions": [
+      "No active controller until the correlated XQAA logon acceptance.",
+      "Repeated poll batch creates one eligible clearance. Review is mandatory.",
+      "Reply MIN is fresh and MRN is the received MIN 94."
+    ]
+  },
+  {
+    "id": "contact_vs_management",
+    "exchanges": [
+      "logon_send",
+      "poll_logon",
+      "poll_contact",
+      "poll_management_handover"
+    ],
+    "assertions": [
+      "Show reviewed CONTACT. No automatic LOGOFF, target logon or radio command.",
+      "Source retains authority while the crew handles the frequency and voice check-in."
+    ]
+  },
+  {
+    "id": "mixed_provider_same_flight",
+    "exchanges": [
+      "logon_send",
+      "poll_logon",
+      "atis"
+    ],
+    "configuration": {
+      "atc": "beyondatc",
+      "aoc": "hoppie",
+      "datis": "beyondatc"
+    },
+    "injected_events": [
+      {
+        "provider": "hoppie",
+        "recipient": "LAB742",
+        "sender": "XQVA",
+        "kind": "telex",
+        "body": "SYNTHETIC DISPATCH MESSAGE"
+      },
+      {
+        "provider": "hoppie",
+        "recipient": "LAB742",
+        "sender": "XQAA",
+        "kind": "cpdlc",
+        "body": "/data2/94/2/WU/CLIMB TO FL370"
+      }
+    ],
+    "assertions": [
+      "Company message appears in AOC only. Hoppie CPDLC never changes BeyondATC state.",
+      "Exactly one Hoppie poll owner, one BeyondATC poll owner and no cross-provider secrets.",
+      "A new terminal adds neither poll owners nor history writers."
+    ]
+  },
+  {
+    "id": "generation_and_uncertain_delivery",
+    "exchanges": [
+      "send_timeout",
+      "poll_logon",
+      "atis",
+      "atis_http_failure"
+    ],
+    "assertions": [
+      "Enter uncertain recovery after dispatch timeout. No resend or fallback.",
+      "Inject old-generation poll and weather completions after restart. Discard both.",
+      "Weather failure leaves company state and current ATC authority unaffected."
+    ]
+  },
+  {
+    "id": "weather_only",
+    "exchanges": [
+      "metar",
+      "metar_wrong_station",
+      "atis",
+      "atis_unspecified",
+      "atis_empty",
+      "atis_missing",
+      "atis_http_failure",
+      "atis_bad_body"
+    ],
+    "configuration": {
+      "atc": "off",
+      "aoc": "off",
+      "metar": "beyondatc",
+      "datis": "beyondatc",
+      "taf": "legacy"
+    },
+    "assertions": [
+      "No CPDLC or Hoppie activity for the scripted METAR and ATIS lookups.",
+      "Applying a departure preference to the arrival bulletin produces no matching report.",
+      "No TAF request targets BeyondATC."
+    ]
+  }
+]

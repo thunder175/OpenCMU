@@ -23,7 +23,7 @@ No new worker, subscription, persistence writer or aircraft coupling is needed.
 v0.9.5 evaluates ADS-C and oceanic communications. Network contracts require
 independent endpoint evidence. Local simulations, manual position reports
 and network surveillance have distinct lifecycles and indications. Optional
-v0.9.6 Collins work retains the profile boundary without gating v1.0.
+Proposed v0.9.6 assesses read-only native FMC data for the 747, 757 and 767. Collins presentation remains an optional future expansion.
 
 ## Reference implementation
 
