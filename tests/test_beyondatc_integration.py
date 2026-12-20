@@ -152,6 +152,46 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.atc.request_ready)
         self.assertEqual(self.hoppie_calls, [])
 
+    async def test_captured_direct_clearance_with_blank_mrn(self):
+        # Reconstruct the poll envelope from the redacted Player.log queue fields.
+        await self.connect()
+        self.atc.next_min = 2  # MIN 1 was the ignored logon in the capture.
+        self.wire.expected.append('direct_clearance_logon')
+        self.assertTrue(self.atc.connect('XQAA', 'LAB742'))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_logon_reply')
+        self.wire.expected.append('direct_clearance_request')
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'POROT')))
+        await self.drain(self.batc)
+        request = self.atc.requests[3]
+        for vector in ('direct_clearance_uncorrelated', 'direct_clearance_other_fix'):
+            await self.poll(vector)
+            self.assertEqual(request.status, 'PENDING')
+            self.assertEqual(self.atc.messages[-1].status, 'INFO')
+
+        await self.poll('direct_clearance_correlated')
+        reply = self.atc.messages[-1]
+        self.assertEqual((request.status, reply.status), ('ANSWERED', 'CLEARED'))
+        self.assertEqual(self.atc.wire_history[reply.ident], (57, None, 'NE', 'CLEARED DIRECT TO POROT'))
+        self.assertIs(self.atc.related_message(reply), request)
+        self.assertIs(self.atc.related_message(request), reply)
+        self.assertFalse(reply.response_required)
+        self.assertEqual(self.atc.response_choices(reply), ())
+        self.assertTrue(self.atc.request_ready)
+        self.assertTrue(self.atc.can_end)
+        await self.poll('direct_clearance_correlated')
+        self.assertEqual(self.atc.duplicates, 1)
+        self.assertIs(self.atc.messages[-1], reply)
+        self.wire.expected.append('direct_clearance_repeat_request')
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'POROT')))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_late')
+        self.assertEqual(self.atc.requests[4].status, 'PENDING')
+        await self.poll('direct_clearance_competing')
+        self.assertEqual(request.status, 'CONFLICT')
+        self.assertEqual(self.atc.requests[4].status, 'STALE')
+        self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+
     async def test_direct_to_and_manual_close_on_747(self):
         session = self.make_session(Providers(atc='beyondatc'), presentation=BOEING_747)
         session.cdu.set_field('flight', 'LAB742')

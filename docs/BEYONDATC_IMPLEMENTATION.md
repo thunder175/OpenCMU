@@ -55,6 +55,10 @@ The packaged candidate can also be opened in **Development Lab** for offline CDU
 
 ## Verification
 
+The operator's 17:01 direct-to trial exposed a BeyondATC completion without a wire reference. Player.log shows outbound MIN 3, blank MRN and RA `Y` for `REQUEST DIRECT TO POROT`. BeyondATC queued inbound MIN 57, blank MRN and RA `NE` for `CLEARED DIRECT TO POROT`. The preceding Center logon acceptance carried MRN 2. The supplied OpenCMU journal ends at 16:49 UTC and contains no CPDLC rows. In this build the BeyondATC lane maintains separate CPDLC history and has no communications journal writer.
+
+For BeyondATC, an exact `NE` direct-to clearance from the current authority can close the first matching pending request for that flight, facility and fix in the launch. OpenCMU records `CLEARED` and `ANSWERED`, keeps the inbound MRN blank in history, and offers no reply action. The bounded tracker leaves later requests for the same fix pending when a blank-reference reply could belong to the earlier request. Hoppie retains its existing informational handling. The regression uses a reconstructed poll envelope from the redacted Player.log fields, plus synthetic negative and replay cases.
+
 The inherited feasibility baseline passed 405 Python tests. Candidate verification uses the existing offline Python, SoftCDU and Lua suites plus fixture-driven end-to-end tests for mixed providers, weather-only mode, two CDU presentations, late or wrong logon references, duplicate messages, unsupported actions and uncertain delivery. The candidate build includes the existing two-profile page atlas. Live transmission, physical hardware and installed simulator acceptance are pending separate authorization.
 
 The completed candidate passed 412 Python tests, all 16 SoftCDU groups, the Lua router mock, both logical CDU profile atlas audits, and the existing CPDLC packet goldens. During verification, the shared-flight-log regression caught a string-path compatibility fault in the MobiFlight constructor. The constructor now uses the normalized settings path, and the targeted test and full suite passed after the fix. No performance benchmark was repeated.

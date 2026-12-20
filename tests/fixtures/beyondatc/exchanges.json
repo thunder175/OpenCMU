@@ -162,6 +162,99 @@
     "outcome": "request_denied"
   },
   {
+    "id": "direct_clearance_logon",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/2//Y/REQUEST LOGON"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "direct_clearance_logon_reply",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/51/2/NE/LOGON ACCEPTED}}",
+    "outcome": "logon_accepted"
+  },
+  {
+    "id": "direct_clearance_request",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/3//Y/REQUEST DIRECT TO POROT"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "direct_clearance_uncorrelated",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/120//NE/CLEARED DIRECT TO ZYLAB}}",
+    "outcome": "informational_only"
+  },
+  {
+    "id": "direct_clearance_other_fix",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/121/3/NE/CLEARED DIRECT TO ZYLAB}}",
+    "outcome": "informational_only"
+  },
+  {
+    "id": "direct_clearance_correlated",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/57//NE/CLEARED DIRECT TO POROT}}",
+    "outcome": "answered_without_reply"
+  },
+  {
+    "id": "direct_clearance_competing",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/57//NE/CLEARED DIRECT TO ZYLAB}}",
+    "outcome": "conflicting_final_answer"
+  },
+  {
     "id": "poll_batch",
     "method": "GET",
     "path": "/acars/system/connect.html",
@@ -415,5 +508,32 @@
     "status": 200,
     "response": "<html>SIMULATION ERROR</html>",
     "outcome": "malformed"
+  },
+  {
+    "id": "direct_clearance_repeat_request",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQAA",
+      "type": "cpdlc",
+      "packet": "/data2/4//Y/REQUEST DIRECT TO POROT"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "direct_clearance_late",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/58//NE/CLEARED DIRECT TO POROT}}",
+    "outcome": "informational_only"
   }
 ]

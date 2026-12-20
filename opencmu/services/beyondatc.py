@@ -6,7 +6,7 @@ import re
 from urllib.parse import urlencode
 
 from .hoppie import CALL, Link, ProtocolError, TransmissionCancelled, parse_response
-from .live_atc import LiveATC
+from .live_atc import LAUNCH_REPLAY_LIMIT, LiveATC
 from .weather.hoppie import parsed_report
 from .weather.models import AIRPORT, MAX_TEXT, Report, Result, utcnow
 
@@ -154,6 +154,7 @@ class BeyondATC(LiveATC):
         super().__init__(link, history_path=history_path)
         self.contacted = set()
         self.restrict_unreferenced = False
+        self.first_direct_request = {}
 
     def _begin_session(self, station, previous_peer, previous_flight):
         super()._begin_session(station, previous_peer, previous_flight)
@@ -168,6 +169,35 @@ class BeyondATC(LiveATC):
         text = ' '.join(self._display_text(packet).upper().split())
         return not text.startswith('MONITOR ') and (
             packet.mrn in self.requests or CONTACT.fullmatch(text) is not None)
+
+    def submit_request(self, draft):
+        reference = self.next_min
+        if not super().submit_request(draft):
+            return False
+        if draft.elements[0].kind == 'ROUTE' and len(self.first_direct_request) < LAUNCH_REPLAY_LIMIT:
+            self.first_direct_request.setdefault((self.flight, self.peer, draft.body), reference)
+        return True
+
+    def unreferenced_clearance(self, packet, notice):
+        if packet.ra != 'NE' or not notice.startswith('CLEARED DIRECT TO '):
+            return None
+        body = 'REQUEST ' + notice.removeprefix('CLEARED ')
+        reference = self.first_direct_request.get((self.flight, self.peer, body))
+        request = self.requests.get(reference)
+        if request is not None and request.status in ('PENDING', 'STANDBY'):
+            return reference
+        return None
+
+    def matches_no_reply_clearance(self, packet, request, notice):
+        return (packet.ra == 'NE' and request.body.startswith('REQUEST DIRECT TO ')
+                and notice == 'CLEARED ' + request.body.removeprefix('REQUEST '))
+
+    def related_message(self, message):
+        for other in self.archive + self.messages:
+            if other.session == message.session and other.direction != message.direction and (
+                    message.request_ref == other.ident or other.request_ref == message.ident):
+                return other
+        return super().related_message(message)
 
     def link_action(self, flight):
         if self.link.busy or self.locked:

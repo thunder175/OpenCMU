@@ -30,6 +30,7 @@ class SeenUplink:
     fingerprint: bytes
     mrn: int | None
     handoff: bool
+    inferred_reference: int | None = None
 
 
 def packet_fingerprint(packet):
@@ -645,6 +646,7 @@ class LiveATC(ATCLog):
             self.rejected += 1
             return self._reject(peer, 'CORRELATION', p)
         request = self.requests.get(p.mrn)
+        reference = p.mrn
         if self.live_sim and (p.min < 1 or (p.mrn is not None and p.mrn != self.logon_id and request is None)):
             self.rejected += 1
             return self._reject(peer, 'CORRELATION', p)
@@ -658,7 +660,7 @@ class LiveATC(ATCLog):
             self.rejected += 1
             message = self.dialogues.get(p.min)
             if self.live_sim:
-                earlier_ref = earlier.mrn
+                earlier_ref = earlier.inferred_reference if earlier.mrn is None else earlier.mrn
                 conflicting_ref = earlier_ref if earlier_ref in self.requests else p.mrn
                 if conflicting_ref in self.requests:
                     return self._request_conflict(conflicting_ref, p)
@@ -710,18 +712,22 @@ class LiveATC(ATCLog):
                 denial = informational and (notice in ('UNABLE', PROXY_VOICE_DENIAL)
                                             or (kusa and notice in KUSA_FINAL_DENIALS))
                 reply_required = self.supports_response(p)
+                if p.mrn is None and informational:
+                    reference = self.unreferenced_clearance(p, notice)
+                    request = self.requests.get(reference)
+                cleared = informational and request is not None and self.matches_no_reply_clearance(p, request, notice)
                 if request is not None:
-                    if p.mrn in self.request_answers and (reply_required or denial):
-                        return self._request_conflict(p.mrn, p)
+                    if reference in self.request_answers and (reply_required or denial or cleared):
+                        return self._request_conflict(reference, p)
                     if request.status not in REQUEST_PENDING and not (available or unavailable):
                         return False
 
                 supported = reply_required and self.service_availability != 'UNAVAILABLE'
                 if available or supported:
                     self._set_service('AVAILABLE')
-                final_answer = request is not None and request.status in REQUEST_PENDING and (supported or denial)
+                final_answer = request is not None and request.status in REQUEST_PENDING and (supported or denial or cleared)
                 if final_answer:
-                    request.status = 'REPLY OPEN' if supported else 'UNABLE'
+                    request.status = 'REPLY OPEN' if supported else 'ANSWERED' if cleared else 'UNABLE'
                 elif request and request.status != 'REPLY OPEN' and informational and notice == 'STANDBY':
                     request.status = 'STANDBY'
                 if unavailable:
@@ -729,17 +735,21 @@ class LiveATC(ATCLog):
                     self.invalidate_pending()
                     if self.handoff_pending:
                         self._stop_handoff('TRANSFER UNAVAILABLE')
-                status = 'OPEN' if supported else ('INFO' if informational else 'UNSUPPORTED')
-                m = self.record('RX', self._display_text(p), status=status, response_required=supported, packet=p)
+                status = 'OPEN' if supported else 'INFO' if informational else 'UNSUPPORTED'
+                if cleared:
+                    status = 'CLEARED'
+                m = self.record('RX', self._display_text(p), status=status, response_required=supported,
+                                packet=p, request_ref=request.ident if cleared and p.mrn is None else None)
                 if final_answer:
-                    self.request_answers[p.mrn] = m
+                    self.request_answers[reference] = m
                 if supported:
                     self.refs[m.ident] = p
                     self.dialogues[p.min] = m
         if self.live_sim and p.mrn is None:
             self._unreferenced_count += 1
         self.seen[p.min] = SeenUplink(fingerprint, p.mrn, bool(
-            self.live_sim and text.startswith('HANDOVER') and handoff_destination(p.body)))
+            self.live_sim and text.startswith('HANDOVER') and handoff_destination(p.body)),
+            reference if p.mrn is None else None)
         self.log_changed()
         self.link.wake()
         return True
@@ -849,6 +859,12 @@ class LiveATC(ATCLog):
 
     def supports_response(self, packet):
         return bool(RESPONSES.get(packet.ra))
+
+    def unreferenced_clearance(self, packet, notice):
+        return None
+
+    def matches_no_reply_clearance(self, packet, request, notice):
+        return False
 
     def can_respond_to(self, msg, *, for_send=True):
         enabled = self.responses_enabled if for_send else self.responses_available
