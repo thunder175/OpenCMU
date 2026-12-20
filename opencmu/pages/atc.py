@@ -237,6 +237,8 @@ class ATCPages:
                     c.notice = 'ENTER ATS UNIT AT 1L'
                 elif code == 7 and self.transport(c).busy:
                     c.notice = 'LINK BUSY'
+                elif code == 8 and getattr(svc, 'can_confirm_handoff_tuned', False):
+                    svc.confirm_handoff_tuned()
                 elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
                 elif code == 10 and svc.needs_recovery:
                     self.recovery_context = svc.recovery_context
@@ -648,11 +650,15 @@ class ATCPages:
                       'START>' if svc.can_logon(station, c.fields['flight']) else '')
             f.pair(2, station or ('[    ]' if live_sim else '[        ]'), action)
             f.put(3,' FLT NO',size=1)
-            f.pair(4,(c.fields['flight'] if live_sim and svc.can_start else svc.flight or c.fields['flight']) or '[      ]','PEER CLOSED>' if svc.can_confirm_closure else '')
+            ready_to_transfer = getattr(svc, 'can_confirm_handoff_tuned', False)
+            f.pair(4,(c.fields['flight'] if live_sim and svc.can_start else svc.flight or c.fields['flight']) or '[      ]',
+                   'TUNED>' if ready_to_transfer else 'PEER CLOSED>' if svc.can_confirm_closure else '')
             authority = svc.current_authority
             if authority:
                 f.pair(5, '', 'ACT CTR', size=1)
                 f.pair(6, '', authority if authority != 'KUSA' else '----')
+            if ready_to_transfer:
+                f.put(5, 'TUNE + CHECK IN', size=1)
             f.pair(7, ' SERVICE', 'NEXT CTR' if svc.next_authority else '', size=1)
             f.pair(8, svc.service_availability, svc.next_authority or ('RESET>' if svc.needs_recovery else ''))
             if live_sim and svc.handoff:

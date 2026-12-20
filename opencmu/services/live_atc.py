@@ -70,6 +70,7 @@ class LiveATC(ATCLog):
     require_review = True
     provider = 'HOPPIE'
     automatic_handoff = True
+    handoff_entry_phase = 'DRAINING'
     kusa_service = True
 
     def __init__(self, link, *, validation_peers=(), history_path=None):
@@ -421,7 +422,8 @@ class LiveATC(ATCLog):
 
     @property
     def can_cancel_handoff(self):
-        return self.handoff_pending and self.handoff.phase in ('DRAINING', 'LOGON READY', 'AWAITING REPLY')
+        return self.handoff_pending and self.handoff.phase in (
+            'DRAINING', 'AWAITING TUNE', 'LOGON READY', 'AWAITING REPLY')
 
     def cancel_handoff(self):
         if not self.can_cancel_handoff:
@@ -456,10 +458,19 @@ class LiveATC(ATCLog):
         if (not self.active or self.uncertain or not self._request_service_available()
                 or (self.handoff and self.handoff.source == self.peer and self.handoff.outcome != 'TRANSFER COMPLETE')):
             return 'INFO'
-        self.handoff = Handoff(self.peer, target, monotonic() + HANDOFF_TIMEOUT)
+        self.handoff = Handoff(self.peer, target, monotonic() + HANDOFF_TIMEOUT,
+                               phase=self.handoff_entry_phase)
         self._handoff_event(self.handoff)
         self._request_draft = None
         return 'INFO'
+
+    def _release_handoff_source(self, transfer):
+        transfer.source_released = True
+        self.active = False
+        self._begin_session(transfer.target, self.peer, self.flight)
+        self._set_state('TRANSFER PENDING')
+        transfer.phase = 'LOGON READY'
+        self._handoff_event(transfer)
 
     def advance_handoff(self):
         """Called by the serialized link worker after it finishes an entire poll."""
@@ -499,12 +510,7 @@ class LiveATC(ATCLog):
                 else:
                     self._stop_handoff('TRANSFER STOPPED')
             elif closing:
-                transfer.source_released = True
-                self.active = False
-                self._begin_session(transfer.target, self.peer, self.flight)
-                self._set_state('TRANSFER PENDING')
-                transfer.phase = 'LOGON READY'
-                self._handoff_event(transfer)
+                self._release_handoff_source(transfer)
             else:
                 self.logon_id = packet.min
                 self._set_state('LOGON RELAYED')

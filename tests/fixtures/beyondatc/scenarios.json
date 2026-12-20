@@ -24,14 +24,20 @@
   {
     "id": "contact_vs_management",
     "exchanges": [
-      "logon_send",
-      "poll_logon",
-      "poll_contact",
-      "poll_management_handover"
+      "direct_clearance_logon",
+      "direct_clearance_logon_reply",
+      "direct_clearance_request",
+      "direct_clearance_correlated",
+      "handover_contact_captured",
+      "handover_captured",
+      "handover_logon_captured",
+      "handover_acceptance_captured",
+      "handover_new_request"
     ],
     "assertions": [
-      "Show reviewed CONTACT. No automatic LOGOFF, target logon or radio command.",
-      "Source retains authority while the crew handles the frequency and voice check-in."
+      "CONTACT alone has no authority effect. HANDOVER identifies the next authority and freezes new source requests.",
+      "After crew confirms tuning and voice check-in, send exactly one target logon with no source LOGOFF or radio command.",
+      "Promote the target only on correlated acceptance. Retain source history and send fresh requests only to the target."
     ]
   },
   {

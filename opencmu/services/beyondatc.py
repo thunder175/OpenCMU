@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import replace
 from http.client import HTTPConnection, HTTPException
 import re
+from time import monotonic
 from urllib.parse import urlencode
 
 from .cpdlc_handoff import FACILITY_ID, valid_facility
@@ -147,7 +148,7 @@ class BeyondATCLink(Link):
 
 class BeyondATC(LiveATC):
     provider = 'BEYONDATC'
-    automatic_handoff = False
+    handoff_entry_phase = 'AWAITING TUNE'
     kusa_service = False
     request_kinds = frozenset(('ALTITUDE', 'ROUTE'))
 
@@ -167,6 +168,36 @@ class BeyondATC(LiveATC):
             self.accepted_scopes.add((self.flight, self.peer))
         return received
 
+    def _observe_handoff(self, packet, target):
+        if (packet.ra != 'NE' or packet.mrn is not None or self.restrict_unreferenced
+                or self.logon_reply_id is None or packet.min <= self.logon_reply_id):
+            return 'UNSUPPORTED'
+        previous = self.handoff
+        status = super()._observe_handoff(packet, target)
+        return 'TRANSFER' if self.handoff is not previous else status
+
+    @property
+    def can_confirm_handoff_tuned(self):
+        return (self.handoff_pending and self.handoff.phase == 'AWAITING TUNE'
+                and monotonic() < self.handoff.deadline and self.active and self.online
+                and not (self.link.busy or self.inflight or self.uncertain))
+
+    def confirm_handoff_tuned(self):
+        if not self.can_confirm_handoff_tuned:
+            return False
+        self.invalidate_pending()
+        self._release_handoff_source(self.handoff)
+        self.advance_handoff()
+        return True
+
+    def _stop_handoff(self, outcome):
+        awaiting_tune = self.handoff.phase == 'AWAITING TUNE'
+        super()._stop_handoff(outcome)
+        if awaiting_tune:
+            self.connection_reset()
+        elif self.state == 'END RELAYED':
+            self._set_state('REVIEW REQUIRED')  # No source LOGOFF was sent.
+
     @staticmethod
     def contact_unit(text):
         match = CONTACT.fullmatch(text)
@@ -175,6 +206,10 @@ class BeyondATC(LiveATC):
     def response_contact_unit(self, message):
         packet = self.refs.get(message.ident)
         return self.contact_unit(' '.join(self._display_text(packet).upper().split())) if packet else ''
+
+    def can_respond_to(self, message, *, for_send=True):
+        return super().can_respond_to(message, for_send=for_send) and (
+            not self.handoff_pending or self.response_contact_unit(message) == self.next_authority)
 
     def supports_response(self, packet):
         if packet.ra != 'WU':

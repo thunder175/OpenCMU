@@ -36,3 +36,5 @@ The opt-in [BeyondATC implementation and acceptance report](BEYONDATC_IMPLEMENTA
 The BeyondATC direct-to follow-up uses Player.log evidence for a blank-MRN `NE` clearance. The 81-test offline baseline and all 83 targeted tests with the fix passed. Installed acceptance remains open.
 
 The consolidated BeyondATC candidate includes the 17:01 direct-to and 17:19 CONTACT corrections. All 85 targeted tests, the full 420-test Python suite and the Lua router mock passed offline. The captured CONTACT replay verifies an explicit WILCO with MRN 76 and retains the current authority. Installed simulator and physical CDU acceptance remain open.
+
+The updated consolidated candidate adds the observed 19:01 inter-FIR HANDOVER. All 87 targeted tests, the full 422-test Python suite and the Lua router mock passed offline. The replay verifies target logon after confirmed tuning, authority promotion on correlated acceptance, archived source dialogue and a fresh request addressed to the target. Installed acceptance remains open.

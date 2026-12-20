@@ -372,7 +372,126 @@
     },
     "status": 200,
     "response": "ok {XQAA cpdlc {/data2/97//NE/HANDOVER @XQBB@}}",
-    "outcome": "no_automatic_transfer_while_capability_disabled"
+    "outcome": "awaiting_tune"
+  },
+  {
+    "id": "handover_contact_captured",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/181//WU/CONTACT @XQBB@ ANCHORAGE CONTROL ON @127.300@}}",
+    "outcome": "review_only"
+  },
+  {
+    "id": "handover_untrusted",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQBB cpdlc {/data2/182//NE/HANDOVER @XQBB}}",
+    "outcome": "wrong_authority"
+  },
+  {
+    "id": "handover_wrong_attribute",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/180//WU/HANDOVER @XQBB}}",
+    "outcome": "unsupported"
+  },
+  {
+    "id": "handover_captured",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/182//NE/HANDOVER @XQBB}}",
+    "outcome": "awaiting_tune"
+  },
+  {
+    "id": "handover_uncorrelated_target",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQBB cpdlc {/data2/190//NE/CURRENT ATC UNIT XQBB ANCHORAGE CONTROL}} {XQBB cpdlc {/data2/188/3/NE/LOGON ACCEPTED}}",
+    "outcome": "awaiting_target_acceptance"
+  },
+  {
+    "id": "handover_acceptance_captured",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQBB cpdlc {/data2/189/4/NE/LOGON ACCEPTED}} {XQBB cpdlc {/data2/190//NE/CURRENT ATC UNIT XQBB ANCHORAGE CONTROL}}",
+    "outcome": "transfer_complete"
+  },
+  {
+    "id": "handover_old_authority_late",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/191//WU/CONTACT @XQBB@ ANCHORAGE CONTROL ON @127.300@}}",
+    "outcome": "wrong_authority"
+  },
+  {
+    "id": "handover_logon_captured",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQBB",
+      "type": "cpdlc",
+      "packet": "/data2/4//Y/REQUEST LOGON"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
+  },
+  {
+    "id": "handover_new_request",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "XQBB",
+      "type": "cpdlc",
+      "packet": "/data2/5//Y/REQUEST FL350"
+    },
+    "status": 200,
+    "response": "ok",
+    "outcome": "accepted_by_service"
   },
   {
     "id": "end_send",
