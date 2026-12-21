@@ -193,6 +193,16 @@ class LiveSimulationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.atc.duplicates, 2)
         self.assertFalse(self.atc.respond(message, 'WILCO'))
 
+    async def test_hoppie_direct_to_information_remains_pending(self):
+        await self.logon()
+        draft = self.atc.prepare_request('ROUTE', 'POROT')
+        self.assertTrue(self.atc.submit_request(draft))
+        await self.drain()
+        await self.poll(('SIMA', '/data2/57//NE/CLEARED DIRECT TO POROT'))
+        reply = self.atc.messages[-1]
+        self.assertEqual((self.atc.requests[2].status, reply.status), ('PENDING', 'INFO'))
+        self.assertFalse(reply.response_required)
+
     async def test_unreferenced_uplinks_and_revisited_station(self):
         await self.logon()
         uplink = ('SIMA', '/data2/12//WU/BENIGN STATION UPLINK')

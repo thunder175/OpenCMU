@@ -8,6 +8,8 @@ FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference
 [offline guide and acceptance limits](docs/V095_ASSESSMENT.md).
 The primary aircraft families are Boeing 747, 757 and 767.
 
+BeyondATC is opt-in. The [BeyondATC implementation and acceptance report](docs/BEYONDATC_IMPLEMENTATION.md) records the supported workflows and pending installed checks.
+
 ## Capabilities and status
 
 | Capability | Status |

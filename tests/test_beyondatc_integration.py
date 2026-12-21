@@ -11,6 +11,7 @@ from opencmu.profiles.boeing_747 import BOEING_747
 from opencmu.services.beyondatc import BeyondATCClient, http_get
 from opencmu.services.communications import Providers
 from opencmu.services.hoppie import Link
+from tools.build_page_atlas import text_rows
 
 VECTORS = {item['id']: item for item in json.loads(
     (Path(__file__).parent / 'fixtures/beyondatc/exchanges.json').read_text())}
@@ -123,7 +124,6 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
         await self.drain(self.batc)
         self.assertEqual(message.status, 'RELAYED')
         await self.poll('poll_contact')
-        await self.poll('poll_management_handover')
         self.assertIsNone(self.atc.handoff)
         self.assertEqual(self.atc.current_authority, 'XQAA')
         self.assertIn('WILCO', self.atc.response_choices(self.atc.dialogues[96]))
@@ -142,6 +142,87 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.link.submit('disconnect'), '')
         self.assertTrue(self.atc.active)
 
+    async def test_captured_handover_requires_target_acceptance_and_retires_source(self):
+        await self.connect()
+        self.atc.next_min = 2
+        self.wire.expected.append('direct_clearance_logon')
+        self.assertTrue(self.atc.connect('XQAA', 'LAB742'))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_logon_reply')
+        source_session = self.atc.session_id
+        self.wire.expected.append('direct_clearance_request')
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'POROT')))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_correlated')
+        old_request = self.atc.requests[3]
+        draft = self.atc.prepare_request('ALTITUDE', 'FL350')
+        self.assertIsNotNone(draft)
+
+        await self.poll('handover_contact_captured')
+        contact = self.atc.dialogues[181]
+        self.assertIsNone(self.atc.handoff)
+        self.assertTrue(self.atc.can_submit_request(draft))
+        await self.poll('handover_untrusted')
+        await self.poll('handover_wrong_attribute')
+        self.assertIsNone(self.atc.handoff)
+        await self.poll('handover_captured')
+        self.assertEqual(self.atc.messages[-1].status, 'TRANSFER')
+        await self.poll('handover_captured')
+        self.assertEqual(self.atc.duplicates, 1)
+        self.assertEqual(self.atc.current_authority, 'XQAA')
+        self.assertEqual(self.atc.next_authority, 'XQBB')
+        self.assertFalse(self.atc.submit_request(draft))
+        self.assertEqual(self.atc.next_min, 4)
+
+        self.session.select(1)
+        self.cdu.atc.go('LOGON')
+        self.session.key(8)
+        self.assertEqual(self.atc.next_min, 4)
+        rows = text_rows(json.loads(self.session.render())['Data'])
+        self.assertIn('TUNED>', rows[4])
+        self.assertIn('XQBB', rows[8])
+        self.wire.expected.append('handover_logon_captured')
+        self.session.key(8)
+        await self.drain(self.batc)
+        self.assertEqual(self.atc.current_authority, '')
+        self.assertEqual(self.atc.state, 'LOGON RELAYED')
+        self.assertEqual(self.atc.next_authority, 'XQBB')
+        self.assertIn(old_request, self.atc.archive)
+        self.assertEqual(old_request.status, 'ANSWERED')
+        self.assertIn(contact, self.atc.archive)
+        self.assertEqual(contact.status, 'STALE')
+        self.assertEqual(self.atc.session_stations[source_session], 'XQAA')
+        self.assertFalse(self.atc.respond(contact, 'WILCO'))
+
+        await self.poll('handover_uncorrelated_target')
+        self.assertEqual(self.atc.current_authority, '')
+        self.assertFalse(self.atc.request_ready)
+        await self.poll('handover_acceptance_captured')
+        self.assertEqual(self.atc.current_authority, 'XQBB')
+        self.assertEqual(self.atc.next_authority, '')
+        self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
+        self.assertEqual(self.atc.handoff.outcome, 'TRANSFER COMPLETE')
+        self.assertEqual(self.atc.messages[-1].body, 'CURRENT ATC UNIT XQBB ANCHORAGE CONTROL')
+        await self.poll('handover_old_authority_late')
+        self.assertNotIn(191, self.atc.dialogues)
+        self.assertFalse(self.atc.submit_request(draft))
+        self.wire.expected.append('handover_new_request')
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ALTITUDE', 'FL350')))
+        await self.drain(self.batc)
+        self.assertEqual(self.atc.requests[5].status, 'PENDING')
+
+    async def test_cancelling_batc_handover_requires_source_reconciliation(self):
+        await self.connect()
+        await self.logon()
+        await self.poll('poll_logon')
+        await self.poll('poll_management_handover')
+        self.assertTrue(self.atc.cancel_handoff())
+        self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+        self.assertEqual(self.atc.current_authority, '')
+        self.assertFalse(self.atc.request_ready)
+        self.assertFalse(self.atc.confirm_handoff_tuned())
+        self.assertEqual(self.atc.next_min, 2)
+
     async def test_transport_failure_is_uncertain_and_requires_reconciliation(self):
         await self.connect()
         self.wire.expected.append('send_http_failure')
@@ -151,6 +232,103 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.atc.connect('XQAA', 'LAB742'))
         self.assertFalse(self.atc.request_ready)
         self.assertEqual(self.hoppie_calls, [])
+
+    async def test_captured_direct_clearance_with_blank_mrn(self):
+        # Reconstruct the poll envelope from the redacted Player.log queue fields.
+        await self.connect()
+        self.atc.next_min = 2  # MIN 1 was the ignored logon in the capture.
+        self.wire.expected.append('direct_clearance_logon')
+        self.assertTrue(self.atc.connect('XQAA', 'LAB742'))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_logon_reply')
+        self.wire.expected.append('direct_clearance_request')
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'POROT')))
+        await self.drain(self.batc)
+        request = self.atc.requests[3]
+        for vector in ('direct_clearance_before_logon', 'direct_clearance_uncorrelated', 'direct_clearance_other_fix'):
+            await self.poll(vector)
+            self.assertEqual(request.status, 'PENDING')
+            self.assertEqual(self.atc.messages[-1].status, 'INFO')
+
+        await self.poll('direct_clearance_correlated')
+        reply = self.atc.messages[-1]
+        self.assertEqual((request.status, reply.status), ('ANSWERED', 'CLEARED'))
+        self.assertEqual(self.atc.wire_history[reply.ident], (57, None, 'NE', 'CLEARED DIRECT TO POROT'))
+        self.assertIs(self.atc.related_message(reply), request)
+        self.assertIs(self.atc.related_message(request), reply)
+        self.assertFalse(reply.response_required)
+        self.assertEqual(self.atc.response_choices(reply), ())
+        self.assertTrue(self.atc.request_ready)
+        self.assertTrue(self.atc.can_end)
+        await self.poll('direct_clearance_correlated')
+        self.assertEqual(self.atc.duplicates, 1)
+        self.assertIs(self.atc.messages[-1], reply)
+        self.wire.expected.append('direct_clearance_repeat_request')
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'POROT')))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_late')
+        self.assertEqual(self.atc.requests[4].status, 'PENDING')
+        await self.poll('direct_clearance_competing')
+        self.assertEqual(request.status, 'CONFLICT')
+        self.assertEqual(self.atc.requests[4].status, 'STALE')
+        self.assertEqual(self.atc.state, 'RECOVERY REQUIRED')
+
+    async def test_captured_contact_after_an_ignored_logon_keeps_authority(self):
+        await self.connect()
+        await self.logon()
+        self.atc.connection_reset()
+        self.assertTrue(self.atc.confirm_peer_closed())
+        self.wire.expected.append('direct_clearance_logon')
+        self.assertTrue(self.atc.connect('XQAA', 'LAB742'))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_logon_reply')
+        session_id = self.atc.session_id
+        self.wire.expected.append('direct_clearance_request')
+        self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'POROT')))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_correlated')
+        self.assertEqual(self.atc.requests[3].status, 'ANSWERED')
+
+        await self.poll('contact_before_acceptance')
+        self.assertEqual(self.atc.messages[-1].status, 'UNSUPPORTED')
+        self.session.select(1)
+        for vector, min_id, label, response in (
+            ('contact_same_unit_captured', 76, 'FREQ CHANGE', 'contact_same_unit_wilco'),
+            ('contact_other_unit', 77, 'OTHER ATS UNIT', 'contact_other_unit_wilco'),
+        ):
+            await self.poll(vector)
+            message = self.atc.dialogues[min_id]
+            self.assertEqual(self.atc.wire_history[message.ident][:3], (min_id, None, 'WU'))
+            self.assertEqual(self.atc.response_choices(message), ('WILCO', 'UNABLE', 'STANDBY'))
+            self.assertFalse(self.atc.respond(message, 'WILCO'))
+            self.cdu.atc.open(message)
+            self.session.render()
+            self.session.key(11)
+            self.assertEqual(self.cdu.atc.screen, 'VERIFY RESPONSE')
+            frame = text_rows(json.loads(self.session.render())['Data'])
+            self.assertIn(label, frame[8])
+            self.wire.expected.append(response)
+            self.session.key(11)
+            await self.drain(self.batc)
+            self.assertEqual(message.status, 'RELAYED')
+            self.assertEqual(self.atc.state, 'LOGON ACCEPTED')
+            self.assertEqual(self.atc.session_id, session_id)
+            self.assertEqual(self.atc.current_authority, 'XQAA')
+            self.assertEqual(self.atc.next_authority, '')
+
+    async def test_unreferenced_contact_stays_inert_on_return_to_accepted_unit(self):
+        await self.connect()
+        await self.logon()
+        await self.poll('poll_logon')
+        self.atc.connection_reset()
+        self.assertTrue(self.atc.confirm_peer_closed())
+        self.wire.expected.append('direct_clearance_logon')
+        self.assertTrue(self.atc.connect('XQAA', 'LAB742'))
+        await self.drain(self.batc)
+        await self.poll('direct_clearance_logon_reply')
+        await self.poll('contact_same_unit_captured')
+        self.assertEqual(self.atc.messages[-1].status, 'UNSUPPORTED')
+        self.assertFalse(self.atc.messages[-1].response_required)
 
     async def test_direct_to_and_manual_close_on_747(self):
         session = self.make_session(Providers(atc='beyondatc'), presentation=BOEING_747)
