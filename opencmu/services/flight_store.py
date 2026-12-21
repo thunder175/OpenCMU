@@ -26,6 +26,7 @@ def decode(raw):
             or any(not re.fullmatch('[A-Z0-9]{4}', item) for item in (record.origin, record.destination))
             or not re.fullmatch(r'[A-Z0-9]{0,8}', record.report_recipient)
             or not re.fullmatch(r'[A-Z0-9]{0,8}', record.ofp_flight)
+            or not re.fullmatch(r'(?:[A-Z0-9]{1,8}/[0-9]{8})?', record.ofp_leg)
             or not isinstance(record.aircraft, str) or len(record.aircraft) > 256
             or type(record.complete) is not bool or not isinstance(record.events, dict)
             or set(record.events) - set(EVENTS)
@@ -137,6 +138,16 @@ class FlightStore:
         except OSError as error:
             self._result('HISTORY SAVE FAILED')
             raise ValueError('HISTORY SAVE FAILED') from error
+
+    def contains_ofp_leg(self, key):
+        for path in self.history.glob('*.json'):
+            if re.fullmatch('[0-9a-f]{32}', path.stem):
+                try:
+                    if archived_flight(self.path.parent, path.stem).ofp_leg == key:
+                        return True
+                except (OSError, ValueError, KeyError, TypeError):
+                    raise ValueError('CHECK FLIGHT HISTORY') from None
+        return False
 
     def _write(self, wire, path=None):
         path = self.path if path is None else path

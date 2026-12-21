@@ -2,7 +2,7 @@
   {
     "id": "probe",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "SERVER",
@@ -13,23 +13,9 @@
     "outcome": "reachable_only"
   },
   {
-    "id": "flight_probe",
-    "method": "GET",
-    "path": "/acars/system/connect.html",
-    "query": {
-      "from": "LAB742",
-      "to": "SERVER",
-      "type": "ping",
-      "packet": "LAB742"
-    },
-    "status": 200,
-    "response": "ok",
-    "outcome": "reachable_only"
-  },
-  {
     "id": "station_probe",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "SERVER",
@@ -43,7 +29,7 @@
   {
     "id": "logon_send",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -58,10 +44,10 @@
   {
     "id": "poll_idle",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "SERVER",
       "type": "poll"
     },
     "status": 200,
@@ -71,10 +57,10 @@
   {
     "id": "poll_wrong_logon_reference",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -84,10 +70,10 @@
   {
     "id": "poll_wrong_authority",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -97,10 +83,10 @@
   {
     "id": "poll_logon",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -110,10 +96,10 @@
   {
     "id": "poll_logon_denied",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -123,7 +109,7 @@
   {
     "id": "altitude_send",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -137,7 +123,7 @@
   {
     "id": "direct_send",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -151,10 +137,10 @@
   {
     "id": "poll_direct_denied",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -164,7 +150,7 @@
   {
     "id": "direct_clearance_logon",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -178,10 +164,10 @@
   {
     "id": "direct_clearance_logon_reply",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -191,7 +177,7 @@
   {
     "id": "direct_clearance_request",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -205,10 +191,10 @@
   {
     "id": "direct_clearance_before_logon",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -218,10 +204,10 @@
   {
     "id": "direct_clearance_uncorrelated",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -231,10 +217,10 @@
   {
     "id": "direct_clearance_other_fix",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -244,10 +230,10 @@
   {
     "id": "direct_clearance_correlated",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -257,10 +243,10 @@
   {
     "id": "direct_clearance_competing",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -270,10 +256,10 @@
   {
     "id": "poll_batch",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -283,7 +269,7 @@
   {
     "id": "reply_send",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -297,10 +283,10 @@
   {
     "id": "poll_contact",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -310,10 +296,10 @@
   {
     "id": "contact_before_acceptance",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -323,10 +309,10 @@
   {
     "id": "contact_same_unit_captured",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -336,10 +322,10 @@
   {
     "id": "contact_other_unit",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -349,7 +335,7 @@
   {
     "id": "contact_same_unit_wilco",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -363,7 +349,7 @@
   {
     "id": "contact_other_unit_wilco",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -377,10 +363,10 @@
   {
     "id": "poll_management_handover",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -390,10 +376,10 @@
   {
     "id": "handover_contact_captured",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -403,10 +389,10 @@
   {
     "id": "handover_untrusted",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -416,10 +402,10 @@
   {
     "id": "handover_wrong_attribute",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -429,10 +415,10 @@
   {
     "id": "handover_captured",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -442,10 +428,10 @@
   {
     "id": "handover_uncorrelated_target",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -455,10 +441,10 @@
   {
     "id": "handover_acceptance_captured",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -468,10 +454,10 @@
   {
     "id": "handover_old_authority_late",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -481,7 +467,7 @@
   {
     "id": "handover_logon_captured",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQBB",
@@ -495,7 +481,7 @@
   {
     "id": "handover_new_request",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQBB",
@@ -509,12 +495,12 @@
   {
     "id": "end_send",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
       "type": "cpdlc",
-      "packet": "/data2/5//N/LOGOFF"
+      "packet": "/data2/5//NE/LOGOFF"
     },
     "status": 200,
     "response": "ok",
@@ -523,10 +509,10 @@
   {
     "id": "poll_type_telex",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -536,10 +522,10 @@
   {
     "id": "malformed_envelope",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -549,10 +535,10 @@
   {
     "id": "malformed_id",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,
@@ -562,7 +548,7 @@
   {
     "id": "relay_rejection",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "SERVER",
@@ -575,7 +561,7 @@
   {
     "id": "send_timeout",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -591,7 +577,7 @@
   {
     "id": "send_redirect",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -609,7 +595,7 @@
   {
     "id": "send_http_failure",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -624,7 +610,7 @@
   {
     "id": "send_empty_response",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -711,7 +697,7 @@
   {
     "id": "direct_clearance_repeat_request",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
       "to": "XQAA",
@@ -725,10 +711,10 @@
   {
     "id": "direct_clearance_late",
     "method": "GET",
-    "path": "/acars/system/connect.html",
+    "path": "/system/connect.html",
     "query": {
       "from": "LAB742",
-      "to": "LAB742",
+      "to": "XQAA",
       "type": "poll"
     },
     "status": 200,

@@ -10,7 +10,7 @@ from opencmu.services.hoppie import ProtocolError, parse_response
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "beyondatc"
-CONNECT = "/acars/system/connect.html"
+CONNECT = "/system/connect.html"
 
 
 class BeyondATCFixtures(unittest.TestCase):
@@ -42,7 +42,7 @@ class BeyondATCFixtures(unittest.TestCase):
                 if fixture["path"] == CONNECT:
                     self.assertEqual(set(query) - {"packet"}, {"from", "to", "type"})
                     if query["type"] == "poll":
-                        self.assertEqual(query["from"], query["to"])
+                        self.assertNotEqual(query["from"], query["to"])
                         self.assertNotIn("packet", query)
                 else:
                     self.assertRegex(fixture["path"], r"^/acars/(metar|atis)/[A-Z]{4}$")
@@ -55,7 +55,7 @@ class BeyondATCFixtures(unittest.TestCase):
             ("altitude_send", Packet(2, None, "Y", "REQUEST FL370")),
             ("reply_send", Packet(3, 94, "N", "WILCO")),
             ("direct_send", Packet(4, None, "Y", "REQUEST DIRECT TO ZYLAB")),
-            ("end_send", Packet(5, None, "N", "LOGOFF")),
+            ("end_send", Packet(5, None, "NE", "LOGOFF")),
         ):
             with self.subTest(fixture=fixture):
                 self.assertEqual(encode(expected), self.exchanges[fixture]["query"]["packet"])

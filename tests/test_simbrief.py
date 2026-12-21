@@ -6,7 +6,10 @@ import unittest
 from unittest.mock import Mock, patch
 
 from opencmu.core.cdu import CDU
+from opencmu.core.session import Session
 from opencmu.pages.flight import FlightPages
+from opencmu.services.flight_store import archived_flight, decode
+from opencmu.services.oooi import Event
 from opencmu.services.simbrief import SimBrief, fetch_ofp, normalize_ofp
 from tests.test_core import Fake
 
@@ -26,6 +29,47 @@ OFP = {
 
 
 class SimBriefTests(unittest.IsolatedAsyncioTestCase):
+    async def test_adopted_legs_deduplicate_revisions_and_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            session = Session(lambda: None, root=root, record_root=root)
+            try:
+                c = session.cdu
+                c.select(2)
+
+                def adopt(raw):
+                    c.flight_pages.review = normalize_ofp(raw)
+                    c.go('OFP REVIEW')
+                    c.key(11)
+
+                adopt(OFP)
+                first = session.lifecycle.record
+                self.assertEqual(first.ofp_leg, 'PAC42/20231114')
+                event = Event(100, 101, 'AUTO', 'FIXTURE')
+                session.lifecycle.capture('OUT', event)
+                revised = dict(OFP, general={'route': 'DCT OTHER'},
+                               times={'est_out': 1700000060})
+                adopt(revised)
+                self.assertIs(session.lifecycle.record, first)
+                self.assertEqual(first.events['OUT'], event)
+                for name in ('OFF', 'ON', 'IN'):
+                    session.lifecycle.capture(name, event)
+                session.lifecycle.finish()
+                adopt(revised)
+                self.assertIs(session.lifecycle.record, first)
+                adopt(dict(OFP, atc={'callsign': 'PAC51'}))
+                second = session.lifecycle.record
+                self.assertNotEqual(second.identifier, first.identifier)
+                self.assertEqual(archived_flight(root, first.identifier).events['OUT'], event)
+                session.lifecycle.close_incomplete()
+                adopt(OFP)
+                self.assertIs(session.lifecycle.record, second)
+                self.assertEqual(c.notice, 'OFP LEG ALREADY ARCHIVED')
+                await session.flight_store.flush()
+                self.assertEqual(decode((root / 'current_flight.json').read_bytes()).ofp_leg, second.ofp_leg)
+            finally:
+                await session.close()
+
     async def test_background_fetch_cache_failure_and_account_isolation(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

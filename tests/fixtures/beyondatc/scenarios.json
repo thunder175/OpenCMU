@@ -3,7 +3,6 @@
     "id": "center_dialogue_replay",
     "exchanges": [
       "probe",
-      "flight_probe",
       "logon_send",
       "poll_idle",
       "poll_wrong_logon_reference",

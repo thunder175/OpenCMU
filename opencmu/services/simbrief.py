@@ -19,6 +19,7 @@ FIELDS = {
     'flight_number': ('general', 'flight_number'), 'aircraft': ('aircraft', 'icaocode'),
     'registration': ('aircraft', 'reg'),
     'origin': ('origin', 'icao_code'), 'destination': ('destination', 'icao_code'),
+    'stand': ('origin', 'gate'),
     'alternate': ('alternate', 'icao_code'), 'route': ('general', 'route'),
     'units': ('params', 'units'), 'block_fuel': ('fuel', 'plan_ramp'),
     'trip_fuel': ('fuel', 'enroute_burn'), 'reserve_fuel': ('fuel', 'reserve'),

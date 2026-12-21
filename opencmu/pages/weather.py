@@ -120,7 +120,7 @@ class AtisPage:
             c.field('atis', AIRPORT.fullmatch, 4)
         elif code == 7 and c.weather_source('atis') == 'legacy':
             self.policy = next_value(self.options(c)[0], POLICIES)
-        elif code == 2:
+        elif code == 2 and c.weather_source('atis') == 'legacy':
             self.report_type = next_value(self.options(c)[1], TYPES)
         elif code == 10 and required_stations(outcome_for(c, self.request(c))):
             self.station_snapshot = ()
@@ -142,7 +142,7 @@ class AtisPage:
         f.pair(1, 'AIRPORT', 'WX SOURCE', size=1)
         f.pair(2, airport or '[    ]', policy + '>' if source == 'legacy' else source.upper())
         f.put(3, 'D-ATIS TYPE', size=1)
-        f.put(4, '<' + TYPE_LABELS[kind])
+        f.put(4, 'COMBINED' if source == 'beyondatc' else '<' + TYPE_LABELS[kind])
         f.put(5, 'UPDATE TYPE', size=1)
         f.put(6, 'SINGLE REPORT')
         if required_stations(outcome):

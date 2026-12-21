@@ -129,8 +129,12 @@ class Session:
             if choice == 'hoppie':
                 self.atc_services[choice] = LiveATC(self.link, history_path=self.hoppie_history)
             elif choice == 'beyondatc':
-                self.batc_link = BeyondATCLink(self.wake, self.beyondatc_client())
-                self.atc_services[choice] = BeyondATC(self.batc_link, history_path=self.batc_history)
+                config = self.settings.get('beyondatc')
+                seconds = config.get('poll_seconds', 5) if isinstance(config, dict) else 5
+                self.batc_link = BeyondATCLink(self.wake, self.beyondatc_client(), poll_seconds=seconds)
+                service = BeyondATC(self.batc_link, history_path=self.batc_history)
+                service.flight_fields = lambda: self.cdu.fields
+                self.atc_services[choice] = service
                 self.batc_ready.set()
             else:
                 self.atc_services[choice] = DisabledATC()

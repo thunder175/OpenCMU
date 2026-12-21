@@ -5,7 +5,7 @@ from ..display.renderer import Frame
 from ..services.virtual_atc import VirtualATC
 from ..services.atc_interface import ATCService
 from ..services.cpdlc_codec import response_wire_text
-from . import fixture_dialogues, oceanic
+from . import departure_clearance, fixture_dialogues, oceanic
 from .diagnostics import render_recovery
 from ..profiles.base import MenuItem, menu_action, render_menu_items
 from ..profiles.boeing import PEGASUS_ATC
@@ -22,6 +22,7 @@ ALT_MODES = {2: ('DM9', 'CLIMB'), 3: ('DM10', 'DESCENT'), 7: ('DM8', 'CRZ CLB')}
 class ATCPages:
     def __init__(self, service: ATCService = None, *, layout=PEGASUS_ATC):
         self.oceanic = oceanic.OceanicPages()
+        self.departure = departure_clearance.DeparturePages()
         self.layout = layout
         self.service = service if service is not None else VirtualATC()
         self.screen = 'LOGON'
@@ -215,7 +216,9 @@ class ATCPages:
                 self.review_page()
             return
         if not 1<=code<=12: return
-        if s=='LOGON':
+        if s in departure_clearance.SCREENS:
+            self.departure.key(c, self, code)
+        elif s=='LOGON':
             if external:
                 if code == 5 and getattr(svc, 'provider', '') == 'BEYONDATC':
                     action = svc.link_action(c.fields['flight'])
@@ -224,6 +227,8 @@ class ATCPages:
                         c.notice = svc.link.submit(action, *args)
                 elif code == 2 and getattr(svc, 'provider', '') == 'BEYONDATC':
                     c.field('flight', lambda x: bool(re.fullmatch('[A-Z0-9]{1,8}', x)), 8)
+                elif code == 3 and getattr(svc, 'provider', '') == 'BEYONDATC':
+                    self.departure.enter(c, self)
                 elif code == 1 and svc.can_start:
                     self.station = c.transfer(self.station, svc.valid_station, 4 if live_sim else 8)
                 elif code == 7 and live_sim and svc.can_cancel_handoff:
@@ -644,6 +649,8 @@ class ATCPages:
                 f.center(11, mode_label, 1)
         if s in oceanic.SCREENS:
             self.oceanic.render(c, f)
+        elif s in departure_clearance.SCREENS:
+            self.departure.render(c, self, f)
         elif s=='LOGON' and external:
             f.heading('ATC LOGON/STATUS'); f.pair(1,' ATS UNIT' if live_sim else ' FIXTURE PEER','SESSION ',1)
             if live_sim and svc.active:
@@ -675,6 +682,7 @@ class ATCPages:
             f.pair(9, provider, 'ATC SESSION ', 1)
             f.pair(10,'UP' if svc.link_online else 'DOWN',svc.state)
             if getattr(svc, 'provider', '') == 'BEYONDATC':
+                f.put(6, '<DEP CLEARANCE')
                 link_action = svc.link_action(c.fields['flight'])
                 if link_action:
                     f.put(10, '<' + link_action.upper())
@@ -868,9 +876,11 @@ class ATCPages:
             related = getattr(svc, 'related_message', lambda _: None)(m) if self.page == len(pages)-1 else None
             f.pair(12, '<RELATED MSG' if related else '', 'LOG>')
         elif s=='VERIFY RESPONSE':
-            f.heading('VERIFY RESPONSE'); f.put(2, response_wire_text(self.response) if external or lab else self.response); f.put(4,f'MSG {self.selected.ident}')
+            wire_response = getattr(svc, 'wire_response', response_wire_text)
+            f.heading('VERIFY RESPONSE'); f.put(2, wire_response(self.response) if external or lab else self.response); f.put(4,f'MSG {self.selected.ident}')
             if live_sim:
-                f.pair(6, 'ATS UNIT', svc.station)
+                response_peer = getattr(svc, 'response_peer', None)
+                f.pair(6, 'ATS UNIT', response_peer(self.selected) if response_peer else svc.station)
                 contact = getattr(svc, 'response_contact_unit', None)
                 unit = contact(self.selected) if contact else ''
                 if unit:

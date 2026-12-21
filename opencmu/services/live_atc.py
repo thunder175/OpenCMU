@@ -72,6 +72,8 @@ class LiveATC(ATCLog):
     automatic_handoff = True
     handoff_entry_phase = 'DRAINING'
     kusa_service = True
+    logoff_attribute = 'N'
+    service_end_state = 'REVIEW REQUIRED'
 
     def __init__(self, link, *, validation_peers=(), history_path=None):
         super().__init__()
@@ -518,7 +520,7 @@ class LiveATC(ATCLog):
                 self._handoff_event(transfer)
                 transfer.deadline = monotonic() + HANDOFF_TIMEOUT
 
-        if self._send('N' if closing else 'Y', 'LOGOFF' if closing else 'REQUEST LOGON', None,
+        if self._send(self.logoff_attribute if closing else 'Y', 'LOGOFF' if closing else 'REQUEST LOGON', None,
                       complete, guard=permitted):
             transfer.phase = 'LOGOFF SENDING' if closing else 'LOGON SENDING'
             self._handoff_event(transfer)
@@ -539,7 +541,7 @@ class LiveATC(ATCLog):
         self._set_state('RECOVERY REQUIRED')
         self.error = 'CHECK PEER / RESET'
 
-    def _send(self,ra,body,mrn,complete,*,guard=None):
+    def _send(self,ra,body,mrn,complete,*,guard=None,recipient=None):
         if not self.online or self.inflight or self.uncertain or self.link.active!=self.flight:
             self.error='CHECK LINK / SESSION'; return False
         if self.link.busy:
@@ -553,6 +555,7 @@ class LiveATC(ATCLog):
         generation = self.connection_generation
         epoch = self.link.connection_epoch
         peer, flight = self.peer, self.flight
+        recipient = recipient or peer
 
         def permitted():
             return (epoch is self.link.connection_epoch and generation == self.connection_generation and peer == self.peer
@@ -562,7 +565,7 @@ class LiveATC(ATCLog):
             self.inflight=False
             if ok is False:
                 self.link.journal_event('cpdlc', 'delivery_uncertain', session=self.session_id,
-                                        flight=flight, facility=peer, direction='TX', min=packet.min,
+                                        flight=flight, facility=recipient, direction='TX', min=packet.min,
                                         mrn=packet.mrn, error='DELIVERY UNKNOWN')
             if epoch is not self.link.connection_epoch or generation != self.connection_generation:
                 complete(None if ok is None else False, packet)
@@ -578,7 +581,7 @@ class LiveATC(ATCLog):
             if ok is False:
                 self.invalidate_pending()
             self.link.wake()
-        error=self.link.submit_cpdlc(peer,encode(packet),done,permitted)
+        error=self.link.submit_cpdlc(recipient,encode(packet),done,permitted)
         if error: self.error=error; return False
         self.next_min+=1; self.inflight=True; self.error=''; return True
 
@@ -595,7 +598,7 @@ class LiveATC(ATCLog):
                 self.manual_logon_deadline = monotonic() + MANUAL_LOGON_TIMEOUT
             elif ok is None and self.state == 'LOGON SENDING':
                 self._set_state('LOGON REJECTED')  # Guard stopped transmission before network I/O.
-                self.error = 'LOGON NOT SENT'
+                self.error = self.link.error or 'LOGON NOT SENT'
             self.record('TX', p.body, status='RELAYED' if ok else 'NOT SENT' if ok is None else 'UNKNOWN',
                         unread=False, response_required=False, packet=p)
         if not self._send('Y','REQUEST LOGON',None,complete):
@@ -699,13 +702,15 @@ class LiveATC(ATCLog):
             informational = p.ra in ('N', 'NE')
             management = informational or not self.response_validation
             if management and (text.startswith(('HANDOVER', 'NEXT DATA AUTHORITY'))
-                               or notice in ('LOGOFF', 'LOG OFF', 'END SERVICE')
+                               or notice in ('LOGOFF', 'LOG OFF', 'END SERVICE') and self.accepts_service_end(p)
                                or (kusa and informational and notice == KUSA_OUTSIDE_COVERAGE)):
                 self.record('RX', self._display_text(p), status='INFO', response_required=False, packet=p)
                 if self.handoff_pending:
                     self.handoff.outcome = 'TRANSFER INTERRUPTED'
                     self._handoff_event(self.handoff)
-                self._set_state('REVIEW REQUIRED'); self.active=False; self.error='CHECK ATC / SESSION'
+                self.active = False
+                self._set_state(self.service_end_state)
+                self.error = 'CHECK ATC / SESSION' if self.service_end_state == 'REVIEW REQUIRED' else ''
                 self._set_service('UNKNOWN')
                 self.invalidate_pending()
             elif management and body.startswith(('LOGON ACCEPTED', 'LOGON REJECTED', 'REQUEST LOGON')):
@@ -869,6 +874,15 @@ class LiveATC(ATCLog):
     def unreferenced_clearance(self, packet, notice):
         return None
 
+    def accepts_service_end(self, packet):
+        return True
+
+    def wire_response(self, response):
+        return response_wire_text(response)
+
+    def response_time_valid(self, msg):
+        return True
+
     def matches_no_reply_clearance(self, packet, request, notice):
         return False
 
@@ -877,14 +891,14 @@ class LiveATC(ATCLog):
         return (enabled and msg is not None and msg.session == self.session_id
                 and msg.direction == 'RX' and msg.response_required
                 and any(m is msg for m in self.messages)
-                and msg.status in ('REVIEWED', 'STANDBY'))
+                and msg.status in ('REVIEWED', 'STANDBY') and self.response_time_valid(msg))
 
     def respond(self, msg, response):
         if not self.can_respond_to(msg) or msg.unread or response not in self.response_choices(msg):
             self.error = 'RESPONSE NOT AVAILABLE'
             return False
 
-        wire_text = response_wire_text(response)
+        wire_text = self.wire_response(response)
         original_status = msg.status
         packet = self.refs[msg.ident]
         request = self.requests.get(packet.mrn)
@@ -909,6 +923,7 @@ class LiveATC(ATCLog):
         def still_queued():
             return (self.state == 'LOGON ACCEPTED' and self.service_availability == 'AVAILABLE'
                     and msg.session == self.session_id and msg.status == 'QUEUED'
+                    and self.response_time_valid(msg)
                     and (request is None or request.status == 'REPLY OPEN'))
 
         if not self._send(NO_RESPONSE, wire_text, packet.min, complete, guard=still_queued):
@@ -932,7 +947,7 @@ class LiveATC(ATCLog):
                 self._set_service('UNKNOWN')
                 self._set_state('END RELAYED')
                 self.error = '' if self.live_sim else 'CHECK REMOTE PEER'
-        if not self._send(NO_RESPONSE, 'LOGOFF', None, complete): return False
+        if not self._send(self.logoff_attribute, 'LOGOFF', None, complete): return False
         self._set_state('END SENDING'); return True
 
     def confirm_peer_closed(self):

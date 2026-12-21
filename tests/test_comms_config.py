@@ -34,6 +34,8 @@ class CommsConfigTests(unittest.IsolatedAsyncioTestCase):
 
     def batc(self, path, query):
         self.batc_calls.append((path, query))
+        if query.get('type') == 'ping' and query.get('packet'):
+            return 200, 'ok {' + query['packet'] + '}'
         return 200, 'ok'
 
     def make_session(self, profile=PEGASUS, *, live=True):
@@ -100,7 +102,7 @@ class CommsConfigTests(unittest.IsolatedAsyncioTestCase):
         session.batc_link.loop_time = lambda: next(clock)
         session.key(5)
         await self.drain(session.batc_link)
-        self.assertEqual([query['type'] for _, query in self.batc_calls], ['ping', 'ping', 'poll'])
+        self.assertEqual([query['type'] for _, query in self.batc_calls], ['ping', 'poll'])
         self.open_config(session)
         session.key(1)
         self.assertEqual(session.cdu.notice, 'DISCONNECT ATC FIRST')
