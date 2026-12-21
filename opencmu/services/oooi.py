@@ -52,6 +52,7 @@ class FlightRecord:
     complete: bool = False
     report_recipient: str = ''
     ofp_flight: str = ''
+    ofp_leg: str = ''
 
     @property
     def archive_status(self):
@@ -103,7 +104,7 @@ class Lifecycle:
     def phase(self):
         return self.record.phase if self.record else Phase.IDLE
 
-    def start(self, flight, origin, destination, *, ofp_flight=''):
+    def start(self, flight, origin, destination, *, ofp_flight='', ofp_leg=''):
         if self.record and not self.record.complete:
             raise ValueError('FINISH CURRENT LEG')
         if self.record and self.record.reports_open:
@@ -114,7 +115,7 @@ class Lifecycle:
             raise ValueError('ENTER ORIGIN AND DEST')
         if self.archive and self.record and self.record.complete:
             self.archive(self.record)
-        self.record = FlightRecord(uuid4().hex, flight, origin, destination, ofp_flight=ofp_flight)
+        self.record = FlightRecord(uuid4().hex, flight, origin, destination, ofp_flight=ofp_flight, ofp_leg=ofp_leg)
         self.record_changed()
 
     def note_ofp_mismatch(self, callsign, source):
@@ -273,8 +274,8 @@ class Detector(Lifecycle):
         self.ground_since = self.confirming_in = self.interruption = None
         return True
 
-    def start(self, flight, origin, destination, *, ofp_flight=''):
-        super().start(flight, origin, destination, ofp_flight=ofp_flight)
+    def start(self, flight, origin, destination, *, ofp_flight='', ofp_leg=''):
+        super().start(flight, origin, destination, ofp_flight=ofp_flight, ofp_leg=ofp_leg)
         self.journal('oooi', 'initialized', flight=flight)
         self.observed_ground = False
         self.new_segment()

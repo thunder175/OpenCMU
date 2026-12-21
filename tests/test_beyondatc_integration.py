@@ -8,24 +8,51 @@ from unittest.mock import patch
 
 from opencmu.core.session import Session
 from opencmu.profiles.boeing_747 import BOEING_747
-from opencmu.services.beyondatc import BeyondATCClient, http_get
+from opencmu.services.beyondatc import CONNECT, BeyondATCClient, BeyondATCLink, http_get
 from opencmu.services.communications import Providers
+from opencmu.services.departure_clearance import DepartureRequest, clearance_destination
 from opencmu.services.hoppie import Link
+from opencmu.services.simbrief import FlightPlan
 from tools.build_page_atlas import text_rows
 
 VECTORS = {item['id']: item for item in json.loads(
     (Path(__file__).parent / 'fixtures/beyondatc/exchanges.json').read_text())}
 
 
+def acars_vector(kind, peer, packet='', response='ok'):
+    query = {'from': 'LAB742', 'to': peer, 'type': kind}
+    if packet:
+        query['packet'] = packet
+    return {'method': 'GET', 'path': CONNECT, 'query': query, 'status': 200, 'response': response}
+
+
+def uplink(peer, minimum, reference, attribute, text):
+    return acars_vector('poll', peer, response=f'ok {{{peer} cpdlc {{/data2/{minimum}/{reference}/{attribute}/{text}}}}}')
+
+
 class Replay:
     def __init__(self):
         self.expected = []
         self.calls = []
+        self.station = 'SERVER'
+        self.station_available = True
 
     def __call__(self, path, query):
         self.calls.append((path, query))
-        vector = VECTORS[self.expected.pop(0)]
-        assert (path, query) == (vector['path'], vector['query']), (path, query, vector['id'])
+        item = self.expected[0]
+        vector = VECTORS[item] if isinstance(item, str) else item
+        expected = vector['query'].copy()
+        if query.get('type') == 'ping' and 'packet' in query and expected['type'] in ('cpdlc', 'telex'):
+            assert query['packet'] == expected['to'].lower() and query['to'] == 'SERVER'
+            return 200, 'ok {' + query['packet'] + '}' if self.station_available else 'ok'
+        self.expected.pop(0)
+        if 'packet' in expected:
+            expected['packet'] = expected['packet'].lower()
+        if expected.get('type') == 'poll':
+            expected['to'] = self.station
+        assert (path, query) == (vector['path'], expected), (path, query, vector.get('id'))
+        if expected.get('type') == 'telex' or expected.get('packet', '').endswith('/request logon'):
+            self.station = expected['to']
         return vector['status'], vector['response']
 
 
@@ -69,7 +96,7 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.001)
 
     async def connect(self, through_cdu=False):
-        self.wire.expected.extend(('probe', 'flight_probe', 'poll_idle'))
+        self.wire.expected.extend(('probe', 'poll_idle'))
         if through_cdu:
             self.session.select(1)
             self.session.key(5)
@@ -299,7 +326,7 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
             await self.poll(vector)
             message = self.atc.dialogues[min_id]
             self.assertEqual(self.atc.wire_history[message.ident][:3], (min_id, None, 'WU'))
-            self.assertEqual(self.atc.response_choices(message), ('WILCO', 'UNABLE', 'STANDBY'))
+            self.assertEqual(self.atc.response_choices(message), ('WILCO', 'UNABLE'))
             self.assertFalse(self.atc.respond(message, 'WILCO'))
             self.cdu.atc.open(message)
             self.session.render()
@@ -341,7 +368,7 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
         try:
             session.select(1)
             session.cdu.atc.go('LOGON')
-            self.wire.expected.extend(('probe', 'flight_probe', 'poll_idle'))
+            self.wire.expected.extend(('probe', 'poll_idle'))
             session.key(5)
             await self.drain(link)
             self.wire.expected.extend(('logon_send', 'poll_logon'))
@@ -374,20 +401,176 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
         self.wire.expected.append('atis')
         self.assertTrue(self.cdu.act('atis', self.cdu.atis.request(self.cdu)))
         await self.cdu.selected_weather.task
-        self.assertEqual(self.cdu.selected_weather.atis.outcome.status, 'TYPE UNAVAILABLE')
+        self.assertEqual(self.cdu.selected_weather.atis.outcome.status, 'ATIS RECEIVED')
         self.cdu.atis.report_type = 'ARRIVAL'
         self.wire.expected.append('atis')
         self.assertTrue(self.cdu.act('atis', self.cdu.atis.request(self.cdu)))
         await self.cdu.selected_weather.task
-        self.assertEqual(self.cdu.messages()[0]['weather']['type'], 'ARRIVAL')
+        self.assertEqual(self.cdu.messages()[0]['weather']['type'], 'COMBINED')
         self.wire.expected.append('metar_wrong_station')
         self.assertTrue(self.cdu.act('weather', 'metar', 'XQZZ'))
         await self.cdu.selected_weather.task
         self.assertEqual(self.cdu.notice, 'MALFORMED')
-        self.assertEqual(len(self.cdu.messages()), 2)
+        self.assertEqual(len(self.cdu.messages()), 3)
         self.assertFalse(self.cdu.act('weather', 'taf', 'XQZZ'))
         self.assertEqual(self.hoppie_calls, [])
         self.assertEqual(self.batc.active, '')
+
+    async def test_station_probe_rejects_unknown_station_without_transmitting(self):
+        await self.connect()
+        self.wire.station_available = False
+        self.wire.expected.append('logon_send')
+        self.assertTrue(self.atc.connect('XQAA', 'LAB742'))
+        await self.drain(self.batc)
+        self.assertEqual(self.wire.expected.pop(), 'logon_send')
+        self.assertEqual(self.atc.state, 'LOGON REJECTED')
+        self.assertEqual(self.atc.error, 'STATION UNAVAILABLE')
+        self.assertFalse(any(query.get('type') == 'cpdlc' for _, query in self.wire.calls))
+        self.cdu.set_field('origin', 'XQAA')
+        self.assertFalse(self.atc.can_logon('XQAA', 'LAB742'))
+
+    async def test_unsolicited_altitude_reply_and_service_end(self):
+        await self.connect()
+        await self.logon()
+        await self.poll('poll_logon')
+        await self.poll(uplink('XQAA', 93, '', 'WU', 'DESCEND TO AND MAINTAIN FL240'))
+        msg = self.atc.dialogues[93]
+        self.assertEqual(self.atc.response_choices(msg), ('WILCO', 'UNABLE'))
+        self.assertFalse(self.atc.respond(msg, 'WILCO'))
+        self.atc.mark_read(msg)
+        self.wire.expected.append(acars_vector('cpdlc', 'XQAA', '/data2/2/93/N/WILCO'))
+        self.assertTrue(self.atc.respond(msg, 'WILCO'))
+        await self.drain(self.batc)
+        await self.poll(uplink('XQAA', 94, '', 'NE', 'END SERVICE'))
+        self.assertEqual(self.atc.state, 'PEER CLOSED')
+        self.assertFalse(self.atc.request_ready)
+
+    def set_departure(self):
+        self.cdu.set_field('origin', 'XQAA')
+        self.cdu.set_field('destination', 'XQZZ')
+        return DepartureRequest('LAB742', 'XQAA', 'XQZZ', 'B763', 'G7', 'Q')
+
+    async def test_cdu_conventional_pdc_review_and_confirmation(self):
+        request = self.set_departure()
+        self.wire.station = request.origin
+        await self.connect()
+        self.cdu.flight_pages.adopted = FlightPlan({'aircraft': request.aircraft})
+        self.session.select(1)
+        self.session.key(3)
+        self.assertEqual(self.cdu.atc.departure.aircraft, 'B763')
+        for layout in (self.cdu.atc.layout, BOEING_747.atc):
+            self.cdu.atc.layout = layout
+            self.assertIn('DEPARTURE CLEARANCE', text_rows(json.loads(self.session.render())['Data'])[0])
+        self.cdu.scratch = request.stand
+        self.session.key(2)
+        self.cdu.scratch = request.atis
+        self.session.key(3)
+        self.session.key(11)
+        self.session.key(11)
+        self.assertIsNone(self.atc.pdc)
+        self.session.render()
+        self.wire.expected.append(acars_vector('telex', request.origin, request.packet))
+        self.session.key(11)
+        await self.drain(self.batc)
+        self.assertEqual(self.atc.pdc.status, 'WAIT CLEARANCE')
+        await self.poll(uplink(request.origin, 501, '9', 'WU',
+                               'CLRD TO @XQZZ@ RWY @24@ EXPECT VECTORS AFTER DEP CLB @5000FT@ '
+                               'SQUAWK @3456@. ATIS Q WHEN RDY CALL 126.75 IF UNABLE REVERT TO VOICE'))
+        message = self.atc.pdc.message
+        self.assertIsNotNone(message)
+        self.assertFalse(self.atc.respond(message, 'WILCO'))
+        self.session.key(7)
+        for index in range(len(self.cdu.atc.body_pages())):
+            self.session.render()
+            if index + 1 < len(self.cdu.atc.body_pages()):
+                self.session.key(29)
+        self.session.key(11)
+        self.assertEqual(self.cdu.atc.screen, 'VERIFY RESPONSE')
+        self.session.render()
+        self.wire.expected.append(acars_vector('cpdlc', request.origin, '/data2/1/501/N/WILCO'))
+        self.session.key(11)
+        await self.drain(self.batc)
+        self.assertEqual(self.atc.pdc.status, 'WAIT CONFIRM')
+        await self.poll(uplink(request.origin, 502, '80', 'NE',
+                               'FSM 1311 270326 XQAA LAB742 CDA RECEIVED CLEARANCE CONFIRMED'))
+        self.assertEqual(self.atc.pdc.status, 'WAIT CONFIRM')
+        await self.poll(uplink(request.origin, 503, '1', 'NE',
+                               'FSM 1312 270326 XQAA LAB742 CDA RECEIVED CLEARANCE CONFIRMED'))
+        self.assertEqual(self.atc.pdc.status, 'CONFIRMED')
+        self.assertFalse(self.atc.active)
+
+    async def test_kusa_auto_dcl_unable_and_voice_fallback(self):
+        request = self.set_departure()
+        self.wire.station = request.origin
+        await self.connect()
+        self.wire.expected.append(acars_vector('cpdlc', 'KUSA', '/data2/1//Y/REQUEST LOGON'))
+        self.assertTrue(self.atc.connect('KUSA', 'LAB742'))
+        await self.drain(self.batc)
+        await self.poll(uplink('KUSA', 32, '1', 'NE', 'LOGON ACCEPTED'))
+        await self.poll(uplink(request.origin, 91, '', 'WU',
+                               'PRE DEPARTURE CLEARANCE CLEARED TO @XQZZ@ AIRPORT @FIKIX3@ '
+                               'THEN AS FILED MAINTAIN @6000@FT EXPECT FL@320@ 10 MIN AFT DP. '
+                               'DPFREQ @121.925@ SQUAWK @4132@'))
+        message = self.atc.pdc.message
+        self.atc.mark_read(message)
+        self.wire.expected.append(acars_vector('cpdlc', request.origin, '/data2/2/91/N/UNABLE'))
+        self.assertTrue(self.atc.respond(message, 'UNABLE'))
+        await self.drain(self.batc)
+        await self.poll(uplink(request.origin, 92, '2', 'NE', 'REVERT TO VOICE'))
+        self.assertEqual(self.atc.pdc.status, 'VOICE ADVISED')
+        self.assertEqual(self.atc.current_authority, 'KUSA')
+        self.assertFalse(any(query.get('type') == 'telex' for _, query in self.wire.calls))
+
+    async def test_pdc_rejection_releases_local_departure_dialogue(self):
+        request = self.set_departure()
+        self.wire.station = request.origin
+        await self.connect()
+        self.wire.expected.append(acars_vector('telex', request.origin, request.packet))
+        self.assertTrue(self.atc.start_pdc(request))
+        await self.drain(self.batc)
+        await self.poll(uplink(request.origin, 510, '', 'NE',
+                               'FSM 1350 270326 XQAA LAB742 RCD REJECTED - INVALID AC TYPE'))
+        self.assertEqual(self.atc.pdc.status, 'REJECTED / USE VOICE')
+        self.assertFalse(self.atc.locked)
+
+    def test_sid_and_vector_recognition(self):
+        for text in ('CLRD TO XQZZ RWY 24L DEP FIX2 INIT CLB 5000FT SQUAWK 3456',
+                     'CLR TO XQZZ RWY 24L DEP FIX2 CLB 5000FT DPFREQ 123.95 SQUAWK 3456',
+                     'CLR TO XQZZ RWY 24L EXPECT VECTORS AFTER DEP CLB 5000FT DPFREQ 123.95 SQUAWK 3456'):
+            self.assertEqual(clearance_destination(text, False), 'XQZZ')
+
+    def test_provider_poll_interval_and_backoff(self):
+        link = BeyondATCLink(lambda: None, self.wire, poll_seconds=7)
+        with patch('opencmu.services.beyondatc.monotonic', return_value=100):
+            link.schedule_poll()
+            self.assertEqual(link.next_poll, 107)
+            link.poll_failures = 2
+            link.schedule_poll()
+            self.assertEqual(link.next_poll, 128)
+        self.assertEqual(self.batc.poll_seconds, 5)
+
+    async def test_beyondatc_weather_statuses_and_airport_scope(self):
+        self.set_departure()
+        before = len(self.wire.calls)
+        self.assertFalse(self.cdu.act('weather', 'metar', 'XQYY'))
+        self.assertEqual(self.cdu.notice, 'AIRPORT UNAVAILABLE')
+        self.assertEqual(len(self.wire.calls), before)
+        for status, notice in ((204, 'NO DATA'), (400, 'INVALID AIRPORT'), (404, 'AIRPORT UNAVAILABLE')):
+            self.wire.expected.append({'path': '/acars/metar/XQAA', 'query': {},
+                                       'status': status, 'response': ''})
+            self.assertTrue(self.cdu.act('weather', 'metar', 'XQAA'))
+            await self.cdu.selected_weather.task
+            self.assertEqual(self.cdu.notice, notice)
+        self.assertEqual(self.cdu.messages(), [])
+
+    async def test_documented_logoff_inbound_is_terminal_without_reply(self):
+        await self.connect()
+        await self.logon()
+        await self.poll('poll_logon')
+        await self.poll(uplink('XQAA', 95, '', 'NE', 'LOGOFF'))
+        self.assertEqual(self.atc.state, 'PEER CLOSED')
+        self.assertEqual(self.atc.messages[-1].status, 'INFO')
+        self.assertFalse(self.atc.messages[-1].response_required)
 
     async def test_weather_only_and_disabled_roles(self):
         session = self.make_session(Providers(atc='off', aoc='off', metar='beyondatc', datis='off', taf='off'))

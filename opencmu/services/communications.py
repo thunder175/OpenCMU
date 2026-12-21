@@ -87,6 +87,10 @@ class SelectedWeather:
             return 'ENTER CALLSIGN'
         if self.busy:
             return 'WEATHER BUSY'
+        airport = request.airport if product == 'atis' else request
+        airports = {cdu.fields[key] for key in ('origin', 'destination')} - {''}
+        if cdu.fields['origin'] and cdu.fields['destination'] and airport not in airports:
+            return 'AIRPORT UNAVAILABLE'
         revision = cdu.flight_revision
         if product == 'atis':
             self.atis.begin(request, (flight, revision))

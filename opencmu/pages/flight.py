@@ -57,6 +57,30 @@ class FlightPages:
     def adoption_scope(self, c):
         return ('OFP REVIEW', self.review, c.link.active, getattr(c.link, 'connection_epoch', None))
 
+    def initialize_leg(self, c, callsign):
+        store = c.flight_log.store if c.flight_log else None
+        if not store or not store.owner or store.status == 'CHECK FLIGHT RECORD':
+            return ''
+        record = c.lifecycle.record
+        origin, destination = self.review.get('origin'), self.review.get('destination')
+        out = self.review.get('out')
+        key = ''
+        if out.isdecimal() and 946684800 <= int(out) <= 4102444799:
+            key = f"{self.review.get('flight')}/{datetime.fromtimestamp(int(out), timezone.utc):%Y%m%d}"
+        if record:
+            if not record.complete:
+                return 'OFP SAVED / LEG KEPT'
+            if (key and key == record.ofp_leg or (not key or not record.ofp_leg)
+                    and (record.flight, record.origin, record.destination) == (callsign, origin, destination)):
+                return 'OFP SAVED / LEG KEPT'
+        try:
+            if key and store.contains_ofp_leg(key):
+                return 'OFP LEG ALREADY ARCHIVED'
+            c.lifecycle.start(callsign, origin, destination, ofp_flight=self.review.get('flight'), ofp_leg=key)
+        except ValueError as error:
+            return str(error)
+        return 'OFP ADOPTED / LEG READY'
+
     def adopt(self, c):
         block = self.adoption_block(c)
         scope = self.adoption_scope(c)
@@ -83,7 +107,7 @@ class FlightPages:
         if c.lifecycle and callsign != source:
             c.lifecycle.note_ofp_mismatch(callsign, source)
         c.go('INIT')
-        c.notice = 'OFP ADOPTED'
+        c.notice = self.initialize_leg(c, callsign) or 'OFP ADOPTED'
 
     def review_pages(self, active=''):
         if not self.review:

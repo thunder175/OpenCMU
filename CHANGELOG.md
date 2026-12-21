@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.7 Alpha development candidate
+
+- Align the opt-in BeyondATC transport with API v1.1 and add departure clearances and unsolicited altitude replies.
+- Keep assisted handover and independent provider selection. Adopt SimBrief flight legs without resetting OOOI records.
+- Document offline verification and installed acceptance in the [assessment](docs/V097_ASSESSMENT.md).
+
 ## 0.9.5a Alpha candidate
 
 - Clear DEMO agreements and pending reviews at leg end. Keep standalone exercises available.
