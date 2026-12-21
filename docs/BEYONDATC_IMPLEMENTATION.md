@@ -1,6 +1,6 @@
 # BeyondATC implementation and acceptance
 
-This opt-in OpenCMU v0.9.6 candidate supports an independent local BeyondATC ATC connection, on-demand METAR and D-ATIS, and Hoppie virtual-airline traffic in the same session. The baseline is the native FMC foundation plus the BeyondATC feasibility study. The adapter is independently implemented under the existing MIT license. Native FMC integration remains the primary release work.
+The OpenCMU v0.9.6 Alpha development baseline includes an opt-in local BeyondATC ATC connection, on-demand METAR and D-ATIS, and independent Hoppie virtual-airline traffic. The direct-to, CONTACT and assisted HANDOVER corrections were consolidated against main at `960504e`. The adapter is independently implemented under the existing MIT license. Native FMC integration remains the primary release work.
 
 ## Configuration
 
@@ -64,6 +64,8 @@ The subsequent hardware CPDLC history corroborates both direct-to packets and re
 The reported 19:01 inter-FIR exchange appears in both Player.log and OpenCMU hardware history. The source sent CONTACT at MIN 181, blank MRN and RA `WU`, followed by `HANDOVER @PAZN` at MIN 182, blank MRN and RA `NE`. BeyondATC recorded manual tuning and cleared the CONTACT response requirement. At 19:05 the aircraft sent `REQUEST LOGON` to the target with MIN 4, blank MRN and RA `Y`. The target replied `LOGON ACCEPTED` with MIN 189, MRN 4 and RA `NE`, then `CURRENT ATC UNIT PAZN ANCHORAGE CONTROL` with MIN 190, blank MRN and RA `NE`. The capture contains no source LOGOFF or CONTACT WILCO.
 
 The transfer uses a blank-MRN `NE` HANDOVER from the current accepted source, with a MIN above the source logon acceptance. The existing replay and previously accepted flight/Center guards apply. Once armed, it blocks source requests and leaves a relevant CONTACT available for review while the crew tunes and checks in. Selecting **TUNED** retires the source dialogue locally and queues one paced target logon without a source LOGOFF. A target notice alone cannot activate the target. Cancellation or expiry before tuning requires reconciliation. Hoppie's source drain and LOGOFF policy is unchanged.
+
+The merge review added regressions for an exact blank-MRN clearance older than the current logon acceptance and a **TUNED** keypress before its prompt is rendered. Both stay inert. Installed acceptance still needs to verify actual BeyondATC and X-Plane builds, manual tuning and voice check-in followed by the target logon, the physical CDU review flow, message numbering and queue behavior, and mixed-provider operation on the same flight. PDC/DCL and further protocol refinements are deferred pending official BeyondATC developer documentation.
 
 The inherited feasibility baseline passed 405 Python tests. Candidate verification uses the existing offline Python, SoftCDU and Lua suites plus fixture-driven end-to-end tests for mixed providers, weather-only mode, two CDU presentations, late or wrong logon references, duplicate messages, unsupported actions and uncertain delivery. The candidate build includes the existing two-profile page atlas. Live transmission, physical hardware and installed simulator acceptance are pending separate authorization.
 

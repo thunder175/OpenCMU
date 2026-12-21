@@ -231,7 +231,8 @@ class BeyondATC(LiveATC):
         return True
 
     def unreferenced_clearance(self, packet, notice):
-        if packet.ra != 'NE' or not notice.startswith('CLEARED DIRECT TO '):
+        if (packet.ra != 'NE' or self.logon_reply_id is None or packet.min <= self.logon_reply_id
+                or not notice.startswith('CLEARED DIRECT TO ')):
             return None
         body = 'REQUEST ' + notice.removeprefix('CLEARED ')
         reference = self.first_direct_request.get((self.flight, self.peer, body))

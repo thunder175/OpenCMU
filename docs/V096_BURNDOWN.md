@@ -2,7 +2,7 @@
 
 | Work | Status | Exit evidence |
 |---|---|---|
-| Baseline | Main eb46cdc matches reviewed tree, four checks passed. Checkpoint deferred | Operator decision on checkpoint |
+| v0.9.6 Alpha development baseline | Native FMC foundation and opt-in BeyondATC integration on main at `960504e`, plus the reviewed direct-to, CONTACT and assisted HANDOVER corrections | Hosted Linux and Windows checks on the combined tree. Existing checkpoints retained |
 | Installation inventory | Source assessment complete, all three installed builds unknown | Per-build manifest and permitted interface references |
 | Diagnostic | CLI implemented and bundled. [Operator procedure](NATIVE_FMC_DIAGNOSTIC.md) | Operator review followed by independent capture per build |
 | Shared model | [Shared model implemented](NATIVE_ROUTE_DATA_ICD.md), offline tests passed | Review before adding a verified producer |

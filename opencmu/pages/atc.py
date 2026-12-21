@@ -29,6 +29,7 @@ class ATCPages:
         self.logon_confirmation = None
         self.end_confirmation = None
         self.handoff_confirmation = None
+        self.tuned_prompt = None
         self.recovery_context = None
         self.page = 0
         self.snapshot = []
@@ -72,6 +73,7 @@ class ATCPages:
         self.response_confirmation = None
         self.transmission_seen = None
         self.confirmation_rendered = False
+        self.tuned_prompt = None
 
     def open(self, msg):
         self.selected=msg; self.go('UPLINK'); self.visited=set(); self.reviewed=False
@@ -238,7 +240,9 @@ class ATCPages:
                 elif code == 7 and self.transport(c).busy:
                     c.notice = 'LINK BUSY'
                 elif code == 8 and getattr(svc, 'can_confirm_handoff_tuned', False):
-                    svc.confirm_handoff_tuned()
+                    if self.tuned_prompt is svc.handoff:
+                        self.tuned_prompt = None
+                        svc.confirm_handoff_tuned()
                 elif code==8 and svc.can_confirm_closure: self.go('PEER CLOSE VERIFY')
                 elif code == 10 and svc.needs_recovery:
                     self.recovery_context = svc.recovery_context
@@ -630,6 +634,7 @@ class ATCPages:
         live_sim = getattr(svc, 'live_sim', False)
         disabled = getattr(svc, 'disabled', False)
         self.transmission_seen = None
+        self.tuned_prompt = None
         if not live_sim:
             mode_label = ('ATC DISABLED' if disabled else 'OFFLINE FIXTURE' if external else 'OFFLINE PROTOCOL LAB' if lab else
                           'MOCK NETWORK ONLY' if mock else 'LOCAL SIMULATION ONLY')
@@ -658,6 +663,7 @@ class ATCPages:
                 f.pair(5, '', 'ACT CTR', size=1)
                 f.pair(6, '', authority if authority != 'KUSA' else '----')
             if ready_to_transfer:
+                self.tuned_prompt = svc.handoff
                 f.put(5, 'TUNE + CHECK IN', size=1)
             f.pair(7, ' SERVICE', 'NEXT CTR' if svc.next_authority else '', size=1)
             f.pair(8, svc.service_availability, svc.next_authority or ('RESET>' if svc.needs_recovery else ''))
@@ -842,7 +848,7 @@ class ATCPages:
             if getattr(svc, 'require_review', False):
                 self.review_page()
             self.title(f,f'{m.utc} ATC '+('UPLINK' if m.direction=='RX' else 'DOWNLINK'),f'{self.page+1}/{len(pages)}')
-            label = f' SIM REQ {m.request_ref}' if m.request_ref else (
+            label = f' {"REQ" if external else "SIM REQ"} {m.request_ref}' if m.request_ref else (
                 svc.session_stations.get(m.session, svc.station) if external else ' TEST MESSAGE')
             f.pair(1, label, 'STATUS ', 1); f.pair(2,f'{m.ident} {m.flight}',m.status)
             for i,line in enumerate(pages[self.page],3): f.put(i,line,size=1)

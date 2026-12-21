@@ -176,6 +176,8 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
 
         self.session.select(1)
         self.cdu.atc.go('LOGON')
+        self.session.key(8)
+        self.assertEqual(self.atc.next_min, 4)
         rows = text_rows(json.loads(self.session.render())['Data'])
         self.assertIn('TUNED>', rows[4])
         self.assertIn('XQBB', rows[8])
@@ -243,7 +245,7 @@ class BeyondATCTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.atc.submit_request(self.atc.prepare_request('ROUTE', 'POROT')))
         await self.drain(self.batc)
         request = self.atc.requests[3]
-        for vector in ('direct_clearance_uncorrelated', 'direct_clearance_other_fix'):
+        for vector in ('direct_clearance_before_logon', 'direct_clearance_uncorrelated', 'direct_clearance_other_fix'):
             await self.poll(vector)
             self.assertEqual(request.status, 'PENDING')
             self.assertEqual(self.atc.messages[-1].status, 'INFO')

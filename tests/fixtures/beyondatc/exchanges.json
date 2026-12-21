@@ -203,6 +203,19 @@
     "outcome": "accepted_by_service"
   },
   {
+    "id": "direct_clearance_before_logon",
+    "method": "GET",
+    "path": "/acars/system/connect.html",
+    "query": {
+      "from": "LAB742",
+      "to": "LAB742",
+      "type": "poll"
+    },
+    "status": 200,
+    "response": "ok {XQAA cpdlc {/data2/50//NE/CLEARED DIRECT TO POROT}}",
+    "outcome": "informational_only"
+  },
+  {
     "id": "direct_clearance_uncorrelated",
     "method": "GET",
     "path": "/acars/system/connect.html",
