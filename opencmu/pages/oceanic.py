@@ -13,7 +13,7 @@ def available(service):
 
 def observe(c):
     svc = c.atc.service
-    return Position(c.telemetry.snapshot(), svc.periodic.clock())
+    return Position(c.telemetry.snapshot(), svc.periodic.clock(), getattr(c.telemetry, 'routes', None))
 
 
 class OceanicPages:

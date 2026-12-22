@@ -145,3 +145,10 @@ passage requires the lesser of calculated and totalizer fuel. Current
 kilograms cannot establish either historical reading. Leave the field
 unselectable and omit it from history until units and passage provenance
 are verified. The countdown and manual source markers are local aids.
+# v0.9.8 native route defaults
+
+The existing Pegasus and 747 Local ATC POS RPT frames are retained. Verified
+route defaults keep field provenance and explicit predicted ETA status;
+asterisks continue to identify crew entries. No installed contract is enabled
+in this candidate. Historical fuel remains in the bounded route event model;
+the current POS RPT form has no fuel field. [Evidence and gates](V098_ASSESSMENT.md).

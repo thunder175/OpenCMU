@@ -96,6 +96,13 @@ class RouteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace(self.snap, active_eta=replace(eta, value=86400))
 
+    def test_new_snapshot_cannot_refresh_an_old_crossing(self):
+        self.assertTrue(self.history.publish(replace(self.snap, received=10,
+                                                    active=replace(self.active, sampled=10, received=10))))
+        self.assertFalse(self.history.record(self.event, 10, 4))
+        event = replace(self.event, crossing=replace(self.event.crossing, sampled=10, received=10))
+        self.assertTrue(self.history.record(event, 10, 4))
+
 
 class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
     async def test_fixture_subscription_filter_and_size_limit(self):

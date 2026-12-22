@@ -1,5 +1,9 @@
 # Roadmap
 
+Current development: [v0.9.8 native FMC adapters and acceptance gates](docs/V098_ASSESSMENT.md),
+from merged v0.9.7. FF757, then FF767, then Sparky747. All installed mappings
+remain gated pending evidence; BeyondATC and physical acceptance remain open.
+
 Primary families are Boeing 747, 757 and 767. Favor operational completeness,
 FANS and FMC COMM fidelity, airline datalink, verified native integration
 and usable physical controls on those aircraft. Keep the

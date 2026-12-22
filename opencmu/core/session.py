@@ -197,6 +197,10 @@ class Session:
         self.wake()
 
     def sync_oceanic_leg(self):
+        record = self.lifecycle.record
+        routes = getattr(self.telemetry, 'routes', None)
+        if routes is not None:
+            routes.bind_leg(record.identifier if record and not record.complete and 'IN' not in record.events else None)
         service = self.cdu.atc.service
         if getattr(service, 'periodic', None) is not None:
             return service.sync_leg(self.lifecycle.record)
@@ -234,7 +238,7 @@ class Session:
             return
         service = cdu.atc.service
         if getattr(service, 'oceanic_pending', False):
-            service.update_oceanic(snapshot or cdu.telemetry.snapshot())
+            service.update_oceanic(snapshot or cdu.telemetry.snapshot(), getattr(cdu.telemetry, 'routes', None))
         if cdu.mode == 1 and cdu.atc.screen in oceanic.SCREENS:
             self.wake()
 

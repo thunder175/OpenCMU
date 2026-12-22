@@ -1,5 +1,11 @@
 # OpenCMU design history through v0.9.5
 
+v0.9.8 adds build-gated aircraft route adapters to the existing telemetry
+subscription and Local ATC POS RPT workflow. Passage history requires
+independent event evidence; current values never backfill history.
+The production registry remains empty pending installed evidence.
+[Current assessment](docs/V098_ASSESSMENT.md).
+
 This is the cumulative design record; earlier sections describe historical releases, not current availability. See README.md for current status and docs/INSTALL.md for current paths. The private MobiFlight project is excluded; tests use synthetic mapping fixtures.
 
 ## v0.9.5 offline oceanic work

@@ -155,8 +155,8 @@ class VirtualATC(ATCLog):
     def oceanic_pending(self):
         return self.periodic is not None and (self.periodic.owner is not None or self._position_review is not None)
 
-    def update_oceanic(self, snapshot):
-        position = Position(snapshot, self.periodic.clock())
+    def update_oceanic(self, snapshot, route=None):
+        position = Position(snapshot, self.periodic.clock(), route)
         self.periodic.tick(self.oceanic_owner(position), snapshot)
         self.can_record_position(self._position_review, position)
 
