@@ -10,7 +10,7 @@
 | POS RPT | Implemented, production gated | Both Boeing layouts; manual association checks and frozen crew review |
 | Leg/continuity isolation | Implemented | Existing lifecycle/subscription; recovery is a baseline; no extra worker/writer |
 | v0.9.7 defects | None confirmed | Operator statement; prior direct-to/CONTACT/HANDOVER remain regressions |
-| Targeted tests | Passed | 79 focused tests across route, oceanic, acquisition, BeyondATC and profiles; final 18 adapter/CDU tests passed after review corrections |
-| Final comprehensive regression | Pending | One final run after implementation |
-| Candidate ZIP/draft PR | Pending | One candidate; no merge or release |
+| Targeted tests | Passed | 79 focused tests across route, oceanic, acquisition, BeyondATC and profiles; 18 adapter/CDU tests and 8 model/diagnostic tests passed after final review corrections |
+| Final comprehensive regression | Passed | Clean source at `051d650` on codex-dev: 451 Python tests, all 16 mocked SoftCDU groups, Lua router/rollover/heartbeat/MSG mock and the read-only MCP transport restriction test. Only this validation record changed afterward |
+| Packaging/review policy | One candidate ZIP and one draft PR | Generate from the clean final commit; no merge or release publication |
 | Physical/live acceptance | Open | Installed FMC, physical CDU and live BeyondATC need operator trials |

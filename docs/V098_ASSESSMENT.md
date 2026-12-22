@@ -90,7 +90,10 @@ contracts test all three adapters, passage and non-passage causes, midnight,
 historical quantities, repeated fixes and retention, stale/sparse data,
 MOD/EXEC and recovery, build mismatch, reload/leg isolation, associated
 manual overrides, frozen review, the existing subscription and both CDU
-layouts. Final results are in the [burndown](V098_BURNDOWN.md).
+layouts. The final clean-source run passed 451 Python tests, all 16 mocked
+SoftCDU groups, the Lua router mock and the read-only MCP restriction test.
+The [burndown](V098_BURNDOWN.md) records the tested source commit. No source
+code changed after that run.
 
 No feasibility study or performance benchmark was repeated. Offline tests
 establish behavior under synthetic contracts, not installed FMC fidelity.
