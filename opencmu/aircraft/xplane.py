@@ -10,6 +10,7 @@ from ..services.telemetry.model import FIELDS, FRESH_SECONDS, NullTelemetry, Sta
 from ..services.telemetry.landing import LandingCapture
 from .xplane_definitions import ENGINE_FIELDS, aircraft_key, definitions
 from .xplane_mapping import DISCOVERY_NAMES, LANDING, NATIVE, discovery_names, mapping, native_text, normalize, text_field
+from .native_fmc import NativeRoutes, VERIFIED_INSTALLATIONS
 
 HOST = '127.0.0.1'
 PORT = 8086
@@ -117,7 +118,7 @@ class XPlaneTelemetry:
     """One latest native sample. Lifetimes are independent of the CDU and ACARS."""
 
     def __init__(self, wake, event, *, clock=monotonic, discover_refs=discover, connect=None, landing=False,
-                 aircraft_definitions=(), definition_error=False):
+                 aircraft_definitions=(), definition_error=False, route_contracts=VERIFIED_INSTALLATIONS):
         self.store = TelemetryStore('X-PLANE 12', 'NATIVE WEB API', 'NATIVE DATAREFS', clock=clock)
         self.wake, self.event, self.clock = wake, event, clock
         self.discover_refs = discover_refs
@@ -128,6 +129,8 @@ class XPlaneTelemetry:
         self.definition_error = 'CHECK TELEMETRY CONFIG' if definition_error else ''
         self.overrides = {}
         self.capture = LandingCapture() if landing else None
+        self.routes = NativeRoutes(route_contracts)
+        self.route_ids = {}
         self._ever_sampled = False
         self._available = False
 
@@ -146,6 +149,10 @@ class XPlaneTelemetry:
             return self.capture.window(self.clock())
 
     def _status(self, state, error='', *, rebase=False):
+        if rebase:
+            self.routes.reset()
+        else:
+            self.routes.interrupt(self.clock())
         if self.capture is not None:
             self.capture.clear()
         previous = self.store.snapshot()
@@ -218,9 +225,13 @@ class XPlaneTelemetry:
             data = msg.get('data')
             if not isinstance(data, dict):
                 raise AcquisitionError('INVALID NATIVE FRAME')
-            update = {selected[ident]: value for ident, value in data.items() if ident in selected}
-            if not update:
+            packet = {selected[ident]: value for ident, value in data.items() if ident in selected}
+            if not packet:
                 continue
+            update = {name: value for name, value in packet.items() if name in self.specs}
+            route_update = {self.route_ids[ident]: value for ident, value in data.items()
+                            if ident in self.route_ids}
+            route_update.update({name: value for name, value in packet.items() if name in self.routes.specs})
             now = self.clock()
             if now - last_update >= FRESH_SECONDS:
                 raise AcquisitionError('NO NATIVE UPDATES', State.STALE)
@@ -243,6 +254,15 @@ class XPlaneTelemetry:
             if not aircraft_confirmed:
                 update = {field: value for field, value in update.items() if field not in self.overrides}
             raw.update(update)
+            if self.routes.contracts:
+                if raw.get('paused') == 0 and raw.get('replay') == 0:
+                    if self.routes.ingest(route_update, text_field('aircraft_id', raw.get('aircraft_id')),
+                                          self.store.generation, now):
+                        self.wake()
+                else:
+                    self.routes.interrupt(now)
+            if not update:
+                continue  # Route traffic cannot refresh general telemetry health.
             if capture is not None:
                 capture.observe(raw, update, now)
             last_update = now
@@ -263,8 +283,13 @@ class XPlaneTelemetry:
         try:
             while True:
                 try:
-                    names = () if self.specs is NATIVE else (discovery_names(self.specs),)
-                    selected = mapping(await asyncio.to_thread(self.discover_refs, *names), self.specs)
+                    names = () if self.specs is NATIVE and not self.routes.specs else (
+                        discovery_names(self.specs | self.routes.specs),)
+                    records = await asyncio.to_thread(self.discover_refs, *names)
+                    selected = mapping(records, self.specs)
+                    self.route_ids = mapping(records, self.routes.specs)
+                    for ident, name in self.route_ids.items():
+                        selected.setdefault(ident, name)  # One subscription even for shared refs.
                     if not set(selected.values()).intersection(FIELDS):
                         raise AcquisitionError('NO NATIVE DATAREFS', State.UNAVAILABLE)
                     async with connect(f'ws://{HOST}:{PORT}{API}', proxy=None, open_timeout=3,

@@ -12,6 +12,7 @@ class Source(StrEnum):
     DERIVED = 'CALC'
     MANUAL = 'MAN'
     UNAVAILABLE = 'N/A'
+    PREDICTED = 'PRED'
 
 
 class WaypointKind(StrEnum):
@@ -70,6 +71,7 @@ class Value:
     quality: Quality = Quality.UNAVAILABLE
     predicted: bool = False
     waypoint_kind: WaypointKind | None = None
+    provenance: tuple = ()
 
 
 EMPTY = Value()
@@ -79,6 +81,7 @@ EMPTY = Value()
 class Position:
     snapshot: Snapshot
     now: float
+    route: object = None
 
     @property
     def context(self):
@@ -129,7 +132,14 @@ class Position:
         wind = self.read('wind_speed_kt').value
         if direction is not None and wind is not None:
             put('wind', f'{round(direction) % 360:03}/{round(wind)}')
+        if self.route is not None and self.state == State.CONNECTED:
+            result.update(self.route.defaults(current_altitude, self.now))
         return result
+
+    @property
+    def route_context(self):
+        if self.route is not None and self.state == State.CONNECTED:
+            return self.route.report_context(self.now)
 
 
 # Time to inspect a frozen local draft. Input health still uses FRESH_SECONDS.
@@ -170,6 +180,7 @@ class Report:
     entries: tuple[tuple[str, Value], ...]
     sampled_at: float | None
     frozen_at: float
+    route_context: tuple | None = None
 
     @property
     def complete(self):
@@ -180,12 +191,15 @@ class Report:
             return False
         if not 0 <= position.now - self.frozen_at < REVIEW_SECONDS:
             return False
+        if self.route_context is not None and self.route_context != position.route_context:
+            return False
         if self.sampled_at is None:
             return True
         if position.state != State.CONNECTED or position.snapshot.sampled_at < self.sampled_at:
             return False
         defaults = position.defaults(self.current_altitude)
-        return all(name in defaults for name, value in self.entries if value.source == Source.DERIVED)
+        return all(name in defaults and (not value.provenance or defaults[name].provenance)
+                   for name, value in self.entries if value.source in (Source.DERIVED, Source.PREDICTED))
 
     def summary(self):
         alt = 'CURRENT ALT' if self.current_altitude else 'LAST ALT'
@@ -196,6 +210,14 @@ class Report:
 
 def compose(position, context, current_altitude, manual):
     values = position.defaults(current_altitude)
+    # A crew replacement of the waypoint cannot inherit another point's
+    # observed history or prediction. The crew may enter those fields too.
+    for point, associated in (('last', ('ata',) if current_altitude else ('ata', 'alt')),
+                              ('to', ('eta',))):
+        if point in manual and (point not in values or manual[point] != values[point].value):
+            for name in associated:
+                if name in values and values[name].provenance:
+                    del values[name]
     for name, text in manual.items():
         if name in WAYPOINTS:
             point = Waypoint.parse(text)
@@ -207,6 +229,7 @@ def compose(position, context, current_altitude, manual):
         if value is None:
             raise ValueError('Invalid position field')
         values[name] = Value(value, Source.MANUAL, Quality.VALID, predicted=name in ('eta', 'dest'))
-    sampled = any(v.source == Source.DERIVED for v in values.values())
+    sampled = any(v.source in (Source.DERIVED, Source.PREDICTED) for v in values.values())
     return Report(context, current_altitude, tuple((k, values[k]) for k in FIELDS if k in values),
-                  position.snapshot.sampled_at if sampled else None, position.now)
+                  position.snapshot.sampled_at if sampled else None, position.now,
+                  position.route_context if any(v.provenance for v in values.values()) else None)

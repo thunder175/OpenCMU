@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**v0.9.7 Alpha development candidate.** See the [diagnostic procedure](docs/NATIVE_FMC_DIAGNOSTIC.md). Source is MIT-licensed. See the
+**v0.9.8 Alpha development candidate.** See the [native route integration and evidence gates](docs/V098_ASSESSMENT.md) and [diagnostic procedure](docs/NATIVE_FMC_DIAGNOSTIC.md). Source is MIT-licensed. See the
 [offline guide and acceptance limits](docs/V095_ASSESSMENT.md).
 The primary aircraft families are Boeing 747, 757 and 767.
 
@@ -28,6 +28,7 @@ BeyondATC is opt-in. The [v0.9.7 assessment and acceptance procedure](docs/V097_
 | Automated CPDLC facility transfer | Exact Hoppie HANDOVER command, source dialogue completion and correlated target logon. Verified offline. Independent live acceptance pending |
 | Physical MSG and runtime watchdog | Native MENU, selector routing, native FMC and fallback accepted on FF767/PFP-4 at `171446d` |
 | X-Plane 12 native telemetry | Opt-in read-only acquisition and shared engineering diagnostics. Offline verified. FlightFactor and physical acceptance pending |
+| Native FMC route data | FF757, FF767 and Sparky747 adapter infrastructure and reviewed Local ATC POS RPT defaults verified with synthetic contracts. All installed mappings remain gated pending aircraft evidence. No additional live report formats |
 | Automatic OOOI and flight log | Offline-verified OUT, OFF, ON and IN, local record recovery and explicit manual corrections. Physical validation pending |
 | Hoppie airline progress | Cumulative updates to an explicitly authorized simulation dispatch recipient. Relay and duplicate handling verified offline. Live dispatch compatibility pending |
 | Networked CPDLC on physical captain CDU | Opt-in Live Simulation uses the shared captain runtime. Physical acceptance pending |

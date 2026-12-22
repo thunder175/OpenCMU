@@ -1,5 +1,9 @@
 # Proposed shared route observation interface
 
+v0.9.8 implements evidence-gated adapters and Local ATC POS RPT consumption.
+See [current behavior and installed gates](V098_ASSESSMENT.md). The foundation
+notes below describe the original model. No installed mapping is yet verified.
+
 Aircraft adapters translate documented source values into one immutable snapshot consumed by the shared position model. The runtime owns subscriptions. CDU profiles and hardware terminals consume the same snapshot. Communications services may read reviewed fields through existing capability gates.
 
 | Field | Meaning, units and validity |

@@ -67,9 +67,11 @@ class RouteSnapshot:
     destination_eta: Observation | None = None
     discontinuity: bool = False
     occurrence: int | None = None
+    previous: Observation | None = None
+    previous_occurrence: int | None = None
 
     def fresh_field(self, name, now, max_age):
-        if name not in ('active', 'following', 'destination', 'active_eta', 'destination_eta'):
+        if name not in ('active', 'previous', 'following', 'destination', 'active_eta', 'destination_eta'):
             raise KeyError(name)
         field = getattr(self, name)
         if (self.execution == 'active' and field and field.value is not None
@@ -77,7 +79,8 @@ class RouteSnapshot:
             return field
 
     def __post_init__(self):
-        if not self.revision or (self.occurrence is not None and self.occurrence < 0):
+        if not self.revision or any(value is not None and (type(value) is not int or value < 0)
+                                    for value in (self.occurrence, self.previous_occurrence)):
             raise ValueError('invalid route revision or occurrence')
         if self.execution not in ('active', 'modified', 'unknown') or not isfinite(self.received):
             raise ValueError('invalid snapshot')
@@ -85,7 +88,7 @@ class RouteSnapshot:
             raise ValueError('following leg across discontinuity')
         if self.destination and self.destination.value is not None and not isinstance(self.destination.value, str):
             raise ValueError('destination identifier required')
-        for point in (self.active, self.following):
+        for point in (self.active, self.previous, self.following):
             if point and point.value is not None and not isinstance(point.value, Waypoint):
                 raise ValueError('typed waypoint required')
         for eta, target in ((self.active_eta, self.active), (self.destination_eta, self.destination)):
@@ -93,7 +96,7 @@ class RouteSnapshot:
                 if not target or target.value is None or eta.origin != Origin.PREDICTED:
                     raise ValueError('prediction requires target')
                 check_utc(eta)
-        for field in (self.active, self.following, self.destination, self.active_eta, self.destination_eta):
+        for field in (self.active, self.previous, self.following, self.destination, self.active_eta, self.destination_eta):
             if field and field.received > self.received:
                 raise ValueError('future observation')
 
@@ -146,6 +149,7 @@ class RouteHistory:
     def bind(self, owner):
         if owner is not None and owner == getattr(self, 'owner', None):
             return
+        self.continuity = getattr(self, 'continuity', 0) + 1
         self._occurrence_revision = None
         self._occurrence = -1
         self._interrupted = False
@@ -166,14 +170,19 @@ class RouteHistory:
                 raise ValueError('invalid continuity timestamp')
             self._last_received = max(self._last_received, at)
         self._interrupted = True
+        self.continuity += 1
         self.snapshot = None
+
+    @property
+    def interrupted(self):
+        return self._interrupted
 
     def recover(self, snapshot):
         """Accept an adapter-confirmed coherent baseline after an interruption."""
         if (not self._interrupted or snapshot.execution != 'active'
                 or snapshot.owner != self.owner or snapshot.received <= self._last_received):
             return False
-        for field in (snapshot.active, snapshot.following, snapshot.destination,
+        for field in (snapshot.active, snapshot.previous, snapshot.following, snapshot.destination,
                       snapshot.active_eta, snapshot.destination_eta):
             if field and field.value is not None and field.sampled <= self._last_received:
                 return False
@@ -201,6 +210,9 @@ class RouteHistory:
                 or event.sequence <= self._sequence):
             return False
         if any(field and field.received > now for field in (event.crossing, event.altitude, event.fuel)):
+            return False
+        if event.crossing and not (0 <= now - event.crossing.sampled < max_age
+                                   and 0 <= now - event.crossing.received < max_age):
             return False
         if event.crossing and event.crossing.sampled < self._recovered_at:
             return False

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.8 Alpha development candidate
+
+- Add build-gated FF757, FF767 and Sparky747 route adapters through the existing read-only telemetry subscription. No installed aircraft mapping is enabled without verified evidence.
+- Feed coherent route fields and independently observed passage history into Local ATC POS RPT. Preserve manual entry, both Boeing layouts and explicit crew review.
+- Retain provenance, prediction status, freshness, leg/reload isolation and 32 events. Historical altitude and fuel require passage-aligned evidence; current values and copied ETA never stand in for history.
+- Record unreachable installed-aircraft discovery and outstanding physical/live acceptance in the [assessment](docs/V098_ASSESSMENT.md).
+
 ## 0.9.7 Alpha development candidate
 
 - Align the opt-in BeyondATC transport with API v1.1 and add departure clearances and unsolicited altitude replies.
