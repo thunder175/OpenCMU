@@ -23,6 +23,15 @@ from opencmu.services.communications import Providers
 from opencmu.services.pac import HELLO, TOKEN, PACClient
 
 
+def sign_release(staff, requested_at):
+    release = staff.get('/api/dispatch').json
+    if release.get('signature_required'):
+        signed = staff.post('/api/dispatch/sign', json={
+            'requested_at': requested_at, 'revision': release['revision'], 'reviewed': True, 'notoc': True,
+        })
+        assert signed.status_code == 200, signed.json
+
+
 async def exercise(app, root, origin):
     from flightgen import fly
     from tracker import FlightRecorder
@@ -79,12 +88,7 @@ async def exercise(app, root, origin):
         # OpenCMU has no authority to start or file a flight in this candidate.
         ident = {'requested_at': booking['requested_at']}
         api = '/api/acars/app/'
-        release = staff.get('/api/dispatch').json
-        if release.get('signature_required'):
-            signed = staff.post('/api/dispatch/sign', json={
-                **ident, 'revision': release['revision'], 'reviewed': True, 'notoc': True,
-            })
-            assert signed.status_code == 200, signed.json
+        sign_release(staff, booking['requested_at'])
         start = {**ident, 'source': 'X-Plane'}
         assert client.request(api + 'start', token=token, body=start)['ok']
         assert client.request(api + 'start', token=competing, body=start)['ok']
@@ -147,9 +151,11 @@ async def exercise(app, root, origin):
             raise AssertionError('Stale start accepted')
         print('PAC rejected the obsolete booking key after a replacement with the same flight number.')
         new_start = {**start, 'requested_at': replacement['requested_at']}
+        sign_release(staff, replacement['requested_at'])
         assert client.request(api + 'start', token=token, body=new_start)['ok']
         assert client.request(api + 'abort', token=token, body={**new_start, 'reason': 'Synthetic cancellation'})['ok']
         assert client.request(HELLO, token=token)['remote'] is None
+        print('PAC aborted the replacement tracking session and retained its booking.')
     finally:
         await session.close()
 
