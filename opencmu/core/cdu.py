@@ -97,7 +97,16 @@ class CDU:
         self.loadsheet_confirm = False
 
     def messages(self):
-        return list(reversed(self.link.visible(self.fields['flight'])))
+        return list(reversed(self.link.visible(self.fields['flight']) + self.pac_messages()))
+
+    def pac_messages(self):
+        session = self.communications
+        leg = self.lifecycle.record if self.lifecycle else None
+        if (session and session.pac_company_selected and session.va and leg and leg.va_booking
+                and tuple(self.fields[key] for key in ('flight', 'origin', 'destination'))
+                == (leg.flight, leg.origin, leg.destination)):
+            return session.va.messages(leg.va_booking)
+        return []
 
     def unread(self):
         return [m for m in self.messages() if m.get('direction')=='RX' and m.get('unread')]
@@ -107,6 +116,9 @@ class CDU:
         return [m for m in self.messages() if m.get('direction')==direction]
 
     def open_message(self,m):
+        if m.get('va_booking') and m not in self.pac_messages():
+            self.notice = 'PAC BOOKING CHANGED'
+            return
         self.go('DETAIL')
         self.selected=m; self.detail=0
         self.update_message_review(len(self.message_pages()) == 1, opening=True)
@@ -123,6 +135,8 @@ class CDU:
             message['reviewed'] = True
             changed = True
         if changed:
+            if message.get('va_booking'):
+                return
             if getattr(self.link, 'journal', None):
                 self.link.journal_event('acars', 'message_reviewed', direction=message['direction'],
                                         flight=message['owner'], facility=message['peer'],
@@ -131,6 +145,8 @@ class CDU:
 
     def message_pages(self):
         if not self.selected: return [['NO MESSAGE']]
+        if self.selected.get('va_booking') and self.selected not in self.pac_messages():
+            return [['PAC BOOKING UNAVAILABLE']]
         weather = self.weather_category(self.selected)
         body = self.selected['body'] if weather else self.selected['body'].replace('@', '\n')
         lines = []
@@ -166,6 +182,11 @@ class CDU:
         self.scratch=''; return v
 
     def field(self,name,validator=None,limit=24):
+        leg = self.lifecycle.record if self.lifecycle else None
+        if (leg and leg.va_booking and not leg.complete
+                and name in ('flight', 'origin', 'destination') and self.scratch):
+            self.notice = 'FINISH CURRENT PAC LEG'
+            return
         atc_link = getattr(self.atc.service, 'link', self.link)
         if name=='flight' and (self.link.active or self.link.busy or atc_link.active or atc_link.busy
                               or self.atc.service.active or getattr(self.atc.service,'locked',False)) and self.scratch:
@@ -232,7 +253,7 @@ class CDU:
         self.notice=''
         if self.mode==1 and (1<=code<=12 or code in (28,29)):
             self.atc.key(self,code); return
-        if code != 11 or (self.screen not in self.drafts and self.screen != 'OFP REVIEW'):
+        if code != 11 or (self.screen not in self.drafts and self.screen not in ('OFP REVIEW', 'INIT')):
             self.confirm = None
         if code in CHARS:
             if self.scratch=='DELETE': self.scratch=''
@@ -262,6 +283,8 @@ class CDU:
                 self.page = max(0, min(self.page + d, len(self.loadsheet_pages()) - 1))
             elif self.screen=='OFP REVIEW' and self.flight_pages:
                 self.page=max(0,min(self.page+d,len(self.flight_pages.review_pages(self.link.active))-1))
+            elif self.screen == 'INIT' and self.flight_pages:
+                self.flight_pages.page_key(self, d)
             elif self.screen in ('INIT','EDITOR'): self.page=max(0,min(self.page+d,1))
         elif code==25: self.notice='USE LINE SELECT KEY'
         elif 1<=code<=12: self.lsk(code)
@@ -283,6 +306,8 @@ class CDU:
         return bool(self.link.active) and not self.link.busy and self.link.loadsheet.status not in ('SENDING', 'REQUESTED')
 
     def reply_address(self):
+        if self.selected and self.selected.get('va_booking'):
+            return ''
         return reply_recipient(self.selected, self.airline.load_control if self.airline else '')
 
     def start_reply(self, *, replace=False):
@@ -668,7 +693,7 @@ class CDU:
             pages=self.message_pages(); heading(self.presentation.aoc.headings[s],f'{self.detail+1}/{len(pages)}')
             m = self.selected
             body_row = 3
-            if m:
+            if m and (not m.get('va_booking') or m in self.pac_messages()):
                 stamp = str(m.get('utc') or '')[:6]
                 if re.fullmatch(r'\d{4}Z', stamp):
                     stamp = f'{stamp[:2]}:{stamp[2:]}'
@@ -676,8 +701,11 @@ class CDU:
                 label(1, f'{stamp} {self.category(m)}', review_state)
                 if self.weather_category(m):
                     body_row = 2
+                elif m.get('va_booking'):
+                    pair(2, m['provenance'], m['peer'][:11])
                 else:
                     put(2, m.get('peer', ''))
+            self.detail = min(self.detail, len(pages) - 1)
             for i,line in enumerate(pages[self.detail],body_row): put(i,line)
         elif s=='LOGON':
             label(1,' FLT'); pair(2,val('flight',8)); label(3,' ATS UNIT'); pair(4,val('station',4)); center(8,'CPDLC NOT AVAILABLE',1)

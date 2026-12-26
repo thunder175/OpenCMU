@@ -28,6 +28,7 @@ from .development import ACTIONS, DevelopmentLab, disabled_flight, fixture_airli
 from ..services.weather.fixtures import SCENARIOS as WEATHER_SCENARIOS
 from .startup import CONFIG, LAB, LIVE, PREVIEW, STANDALONE, Launch, choose_startup
 from ..services.communications import Providers
+from ..services.pac import server_origin
 
 
 CDU_COLORS = {
@@ -179,7 +180,7 @@ class Emulator:
         if not live and not configuration_only:
             self.button(footer,'INJECT DEMO MSG',self.inject,width=18).pack(side='left')
         elif live:
-            tk.Label(footer,text='LIVE HOPPIE',fg='#ffcf78',bg='#59574e',font=('TkDefaultFont',10,'bold')).pack(side='left')
+            tk.Label(footer,text='LIVE SIMULATION',fg='#ffcf78',bg='#59574e',font=('TkDefaultFont',10,'bold')).pack(side='left')
         tk.Label(footer,text=mode+'  |  F1-F6: LSK L  |  Shift+F1-F6: RSK',fg='#f5f1e7',bg='#59574e',font=('TkDefaultFont',9)).pack(side='right')
         root.bind('<KeyPress>',self.keyboard)
         root.protocol('WM_DELETE_WINDOW',self.close)
@@ -202,6 +203,10 @@ class Emulator:
         if not self.lab and not self.live:
             session.add_command(label='Set private Hoppie code', command=self.configure_hoppie)
             session.add_command(label='Configure simulator telemetry', command=self.configure_telemetry)
+            session.add_command(label='Configure PAC reporting', command=self.configure_pac)
+        if self.live and (self.session.va or self.session.pac_reporting_selected or self.session.pac_company_selected):
+            session.add_command(label='Connect to PAC', command=self.connect_pac)
+            session.add_command(label='Disconnect from PAC', command=self.disconnect_pac)
         session.add_command(label='Export sanitized diagnostic summary', command=self.export_diagnostics)
         session.add_command(label='Close', command=self.close)
         menu.add_cascade(label='Session', menu=session)
@@ -271,6 +276,50 @@ class Emulator:
         except (OSError, ValueError):
             messagebox.showerror('Simulator telemetry', 'Telemetry settings could not be saved.',
                                  parent=self.root)
+
+    def configure_pac(self):
+        try:
+            raw, settings = settings_snapshot(self.settings_root)
+            previous = settings.get('va_reporting', {})
+            if not isinstance(previous, dict):
+                raise ValueError('CHECK VA REPORTING CONFIG')
+            enabled = messagebox.askyesnocancel('PAC flight reporting',
+                                                'Enable the PAC flight reporting provider?', parent=self.root)
+            if enabled is None:
+                return
+            values = {'provider': 'pac' if enabled else 'off'}
+            if enabled:
+                address = simpledialog.askstring('PAC server', 'Enter your PAC server origin:',
+                                                 initialvalue=previous.get('server', ''), parent=self.root)
+                if address is None:
+                    return
+                values['server'] = server_origin(address.strip())
+            save_settings_section(self.settings_root, raw, 'va_reporting', values)
+            messagebox.showinfo('PAC reporting', 'Saved. Restart OpenCMU to apply.', parent=self.root)
+        except (OSError, ValueError) as error:
+            messagebox.showerror('PAC reporting', str(error) if isinstance(error, ValueError)
+                                 else 'PAC settings could not be saved.', parent=self.root)
+
+    def connect_pac(self):
+        if not self.session.pac_available:
+            messagebox.showerror('PAC sign-in', self.session.pac_config_error or 'Set the PAC server in Configuration.',
+                                 parent=self.root)
+            return
+        provider = self.session.va
+        if provider.busy:
+            return
+        pilot = simpledialog.askstring('PAC sign-in', f'Pilot ID for {provider.client.server}:', parent=self.root)
+        if not pilot:
+            return
+        password = simpledialog.askstring('PAC sign-in', 'PAC password:', show='*', parent=self.root)
+        if password:
+            reason = provider.connect(pilot, password)
+            if reason:
+                messagebox.showerror('PAC sign-in', reason, parent=self.root)
+
+    def disconnect_pac(self):
+        if self.session.va:
+            self.session.va.disconnect()
 
     def diagnostic_summary(self):
         snapshot = self.session.telemetry.snapshot()
@@ -459,7 +508,8 @@ def live_options(root, settings_root):
     if not messagebox.askokcancel('Enable live simulation for this launch?',
         'Use your connected flight callsign and only services, stations and CPDLC exchanges your simulation network permits. Keep voice available and close other runtimes using that callsign. CONNECT starts the link.', parent=root):
         return None
-    providers = Providers.load(read_settings(settings_root))
+    settings = read_settings(settings_root)
+    providers = Providers.load(settings)
     if not providers.uses_hoppie:
         return {'live': True}
     credential = resolve_credential(None, settings_root)
@@ -467,6 +517,9 @@ def live_options(root, settings_root):
         credential = simpledialog.askstring('Hoppie logon', 'Enter your private Hoppie logon code for this session:',
                                             show='*', parent=root)
     if not credential or not credential.strip():
+        pac = settings.get('va_reporting')
+        if isinstance(pac, dict) and pac.get('server') and (pac.get('provider') == 'pac' or providers.aoc == 'pac'):
+            return {'live': True, 'hoppie_enabled': False}
         if providers.uses_beyondatc:
             return {'live': True}
         return None

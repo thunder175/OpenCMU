@@ -15,6 +15,8 @@ from ..services.oooi import Detector, Rules
 from ..services.progress import Policy, Progress
 from ..services.flight_store import FlightStore
 from ..services.hoppie import Link
+from ..services.pac import PAC, PACClient
+from ..services.va_reporting import ReportingProvider
 from ..services.beyondatc import BeyondATC, BeyondATCClient, BeyondATCLink
 from ..services.communications import SelectedWeather
 from ..services.live_atc import LiveATC
@@ -86,6 +88,17 @@ class Session:
                     wake()
             telemetry = telemetry_factory(self.settings, telemetry_changed, self.link.journal_event)
         self.telemetry = telemetry if telemetry is not None else NullTelemetry()
+        self.va: ReportingProvider | None = None
+        self.pac_config_error = ''
+        self.pac_settings = self.settings.get('va_reporting')
+        if lifecycle_owner is not None:
+            self.va = lifecycle_owner.va
+        elif communications is not None and isinstance(self.pac_settings, dict) and self.pac_settings.get('server'):
+            try:
+                self.va = PAC(PACClient(self.pac_settings['server'], root), wake)
+            except ValueError as error:
+                self.pac_config_error = str(error)
+        self.owns_va = lifecycle_owner is None
         self.flight = FlightPages(flight_factory(root, self.settings.get("simbrief"), wake)) if root is not None else None
         airline = airline_override if airline_override is not None else AirlineProfile.from_settings(self.settings)
         self.company_loadsheet = None
@@ -119,6 +132,18 @@ class Session:
         if self.batc_client is None:
             self.batc_client = BeyondATCClient()
         return self.batc_client
+
+    @property
+    def pac_reporting_selected(self):
+        return isinstance(self.pac_settings, dict) and self.pac_settings.get('provider') == 'pac'
+
+    @property
+    def pac_company_selected(self):
+        return self.communications is not None and self.communications.aoc == 'pac'
+
+    @property
+    def pac_available(self):
+        return (self.va is not None and (self.pac_reporting_selected or self.pac_company_selected))
 
     def select_atc(self, choice):
         if choice == 'legacy':
@@ -193,6 +218,8 @@ class Session:
                 self.link.weather.reset()
                 self.cdu.atis.reset()
         self.communications = choices
+        if self.owns_va and self.va and not self.pac_available:
+            self.va.disconnect()
         self.apply_link_policy(choices, self.cdu.atc.service)
         self.wake()
 
@@ -259,6 +286,8 @@ class Session:
         await self.batc_link.run()
 
     async def close(self):
+        if self.owns_va and self.va:
+            await self.va.close()
         if self.selected_weather:
             await self.selected_weather.close()
         lab = getattr(self.cdu.atc.service, 'periodic', None)

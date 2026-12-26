@@ -8,7 +8,7 @@ from .telex import CALL
 
 CHOICES = {
     'atc': ('legacy', 'local', 'hoppie', 'beyondatc', 'off'),
-    'aoc': ('hoppie', 'off'),
+    'aoc': ('hoppie', 'off', 'pac'),
     'metar': ('legacy', 'beyondatc', 'off'),
     'datis': ('legacy', 'beyondatc', 'off'),
     'taf': ('legacy', 'off'),

@@ -48,6 +48,7 @@ def main(output_dir=None):
                      'NATIVE_ROUTE_DATA_ICD.md', 'NATIVE_FMC_INTEROPERABILITY.md',
                      'V096_DEVELOPMENT_PLAN.md', 'V096_BURNDOWN.md',
                      'BEYONDATC_IMPLEMENTATION.md', 'V097_ASSESSMENT.md', 'V098_ASSESSMENT.md', 'V098_BURNDOWN.md',
+                     'PAC_OPERATOR_GUIDE.md', 'V099_ASSESSMENT.md', 'V099_BURNDOWN.md',
                      'V094_ASSESSMENT.md', 'V094_DEVELOPMENT_PLAN.md', 'V094_BURNDOWN.md', 'V094_PAGES.md',
                      'CPDLC_FUNCTIONAL_GAPS.md', 'REFERENCE_MANIFEST.md', 'DEVELOPMENT.md',
                      '737_COLLINS_REQUIREMENTS.md', 'V093_ASSESSMENT.md', 'V093_BURNDOWN.md', 'V093_ACCEPTANCE.md'):
@@ -63,7 +64,7 @@ def main(output_dir=None):
         include(ROOT / 'hardware/mobiflight/README.md')
         include(ROOT / 'hardware/mobiflight/captain_mapping_reference.json')
         include(ROOT / 'README.txt', content=(
-            f'OpenCMU {version} Alpha. See docs/INSTALL.md and docs/V098_ASSESSMENT.md. '
+            f'OpenCMU {version} Alpha. See docs/INSTALL.md and docs/V099_ASSESSMENT.md. '
             'Start_OpenCMU.bat opens the desktop launcher. Preserve your existing hardware project. '
             'See LICENSE for MIT terms. Flight simulation only.\n'))
     out.with_suffix('.zip.sha256').write_text(f'{sha256(out.read_bytes()).hexdigest()}  {out.name}\n',

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.9 Alpha development candidate
+
+- Add opt-in PAC pilot sign-in, booked SimBrief OFP adoption and native company printer receipt using the shared flight initialization, FLT LOG and message review.
+- Retain PAC booking identity in the existing local flight checkpoint. Support SoftCDU on Linux and Windows with independent ATC, AOC, weather and VA provider choices.
+- Document upstream prerequisites for exclusive tracking, recorder export and recoverable PIREP submission. [PAC assessment](docs/V099_ASSESSMENT.md)
+
 ## 0.9.8 Alpha development candidate
 
 - Add build-gated FF757, FF767 and Sparky747 route adapters through the existing read-only telemetry subscription. No installed aircraft mapping is enabled without verified evidence.
