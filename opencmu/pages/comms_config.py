@@ -28,8 +28,11 @@ class CommsConfig:
         except (OSError, ValueError) as error:
             self.error = str(error) if isinstance(error, ValueError) else 'CONFIG UNAVAILABLE'
 
-    def next_choice(self, field):
+    def next_choice(self, c, field):
         options = CHOICES[field]
+        pac = c.communications.pac_settings if c.communications else None
+        if field == 'aoc' and not (isinstance(pac, dict) and pac.get('server')) and self.staged.aoc != 'pac':
+            options = ('hoppie', 'off')
         return replace(self.staged, **{field: options[(options.index(getattr(self.staged, field)) + 1) % len(options)]})
 
     @staticmethod
@@ -40,7 +43,7 @@ class CommsConfig:
         if self.staged is None:
             return
         if code in FIELDS:
-            choice = self.next_choice(FIELDS[code])
+            choice = self.next_choice(c, FIELDS[code])
             c.notice = self.blocked(c, choice)
             if not c.notice:
                 self.staged = choice
@@ -75,7 +78,7 @@ class CommsConfig:
         def value(field, left=False):
             word = getattr(self.staged, field).upper()
             word = 'DEFAULT' if word == 'LEGACY' else word
-            if self.blocked(c, self.next_choice(field)):
+            if self.blocked(c, self.next_choice(c, field)):
                 return word
             return '<' + word if left else word + '>'
 

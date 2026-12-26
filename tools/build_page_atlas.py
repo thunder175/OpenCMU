@@ -36,6 +36,8 @@ from opencmu.pages.simbrief_config import SIMBRIEF_CONFIG
 from opencmu.pages.weather_config import ATIS_RESULTS
 from opencmu.services.cpdlc_lab import ProtocolLabATC
 from opencmu.services.hoppie import Link
+from opencmu.services.communications import Providers
+from opencmu.services.pac import parse_hello
 from opencmu.services.live_atc import LiveATC
 from opencmu.services.simbrief import normalize_ofp
 from opencmu.services.mock_atc import MockNetworkATC
@@ -277,6 +279,51 @@ def capture(session, system, screen, state='', *, controls=(), variant=None):
     return Page(system, name, state, cells, figure, reference, notes, controls,
                 tuple(item for group in flaws.values() for item in group),
                 presentation.identifier, 'Profile-specific' if specific else 'Shared')
+
+
+def pac_pages(root, presentation):
+    root.mkdir()
+    origin = 'https://pac.example.invalid'
+    (root / 'config.json').write_text(json.dumps({'va_reporting': {'provider': 'pac', 'server': origin}}))
+    session = Session(lambda: None, link=Link(lambda: None, root=root, exchange=no_exchange),
+                      communications=Providers(aoc='pac'), record_root=root, presentation=presentation)
+    session.va.receive(*parse_hello(origin, 'PAC9901', {
+        'airline': 'Pagani Air Cargo', 'pilot': {'id': 'PAC9901'}, 'notams': ['Test ramp open'],
+        'booking': {'requested_at': 1720000000.5, 'aircraft': 'B763F', 'airframe': 'NTEST',
+                    'flight_number': 'PAC42', 'mission': {'origin': {'icao': 'KJFK'}, 'destination': {'icao': 'KORD'}},
+                    'dispatch': {'release_no': 'PAC-1234', 'cargo': 'Synthetic freight'},
+                    'ofp': {'callsign': 'PGI42', 'origin': {'icao': 'KJFK'}, 'destination': {'icao': 'KORD'},
+                            'route': 'DCT SIMFIX'},
+                    'uplinks': [{'id': 'fixture-001', 'at': 1720000000.5, 'kind': 'loadsheet', 'from': 'PACLD',
+                                 'title': 'LOADSHEET ED 1', 'text': 'PAYLOAD 20000 LB'}]},
+    }))
+    pages = []
+    try:
+        session.select(2)
+        cdu = session.cdu
+        cdu.go('INIT')
+        session.key(10)
+        pages.append(capture(session, 'ACARS', 'INIT', 'PAC booking review'))
+        session.key(29)
+        pages.append(capture(session, 'ACARS', 'INIT', 'PAC dispatch details'))
+        session.key(28)
+        session.render()
+        session.key(11)
+        pages.append(capture(session, 'ACARS', 'INIT', 'PAC booking confirmation'))
+        session.key(11)
+        cdu.go('INBOX')
+        pages.append(capture(session, 'ACARS', 'INBOX', 'PAC printer uplinks'))
+        session.key(7)
+        pages.append(capture(session, 'ACARS', 'DETAIL', 'PAC native loadsheet'))
+        cdu.go('FLIGHT LOG')
+        for offset, name in enumerate(('OUT', 'OFF', 'ON', 'IN')):
+            stamp = 43000 + 600 * offset
+            session.lifecycle.capture(name, Event(stamp, stamp, 'AUTO', 'OFFLINE FIXTURE'))
+        session.lifecycle.finish()
+        pages.append(capture(session, 'ACARS', 'FLIGHT LOG', 'PAC local log complete'))
+    finally:
+        asyncio.run(session.close())
+    return pages
 
 
 def build_pages(presentation=PEGASUS):
@@ -818,6 +865,7 @@ def build_pages(presentation=PEGASUS):
         session.key(10)
         session.key(7)
         pages.append(capture(session, 'CONFIG', 'CONFIG AIRLINE', 'invalid settings'))
+        pages.extend(pac_pages(root / 'pac', presentation))
     return pages
 
 

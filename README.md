@@ -4,7 +4,7 @@
 
 FlightFactor 757/767 with the Winwing PFP-4 captain CDU is the primary reference implementation. OpenCMU integrates through MobiFlight and FlyWithLua alongside the native FMC. It shares AOC, ACARS and simulated CPDLC with SoftCDU, a standalone terminal for desktop use, development and validation.
 
-**v0.9.8 Alpha development candidate.** See the [native route integration and evidence gates](docs/V098_ASSESSMENT.md) and [diagnostic procedure](docs/NATIVE_FMC_DIAGNOSTIC.md). Source is MIT-licensed. See the
+**v0.9.9 Alpha development candidate.** See the [PAC operator guide](docs/PAC_OPERATOR_GUIDE.md), [PAC assessment](docs/V099_ASSESSMENT.md) and [native FMC evidence gates](docs/V098_ASSESSMENT.md). Source is MIT-licensed. See the
 [offline guide and acceptance limits](docs/V095_ASSESSMENT.md).
 The primary aircraft families are Boeing 747, 757 and 767.
 
@@ -20,6 +20,7 @@ BeyondATC is opt-in. The [v0.9.7 assessment and acceptance procedure](docs/V097_
 | SimBrief flight initialization | Explicit fetch, cached review and pilot adoption. Verified offline with fixtures |
 | Airline AOC profiles and loadsheets | Configurable addressing and pilot-reviewed raw TELEX replies |
 | Structured PAC loadsheets | Flight and edition checks, complete summary review, explicit acceptance, and read-only OFP comparison |
+| Native PAC booking and inbox | Opt-in account connection, booked OFP adoption and company printer uplinks. Local OOOI recording. PAC flight tracking and filing remain gated |
 | FlightFactor 757/767 captain PFP-4 integration via MobiFlight and FlyWithLua | 767 native display, keys and enhanced MENU user tested |
 | Local ATC and mock transport / protocol lab | User tested |
 | Expanded Boeing CPDLC | Local ATC only for directed levels, heading, offset, weather deviation, climb plus weather, expectation queries and local present-value reports. No new live formats |

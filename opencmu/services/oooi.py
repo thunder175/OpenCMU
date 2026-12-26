@@ -5,6 +5,7 @@ from math import cos, hypot, radians
 import re
 from uuid import uuid4
 from .telemetry.model import State
+from .va_reporting import BookingIdentity
 
 DAY = 86400
 EVENTS = ('OUT', 'OFF', 'ON', 'IN')
@@ -53,6 +54,7 @@ class FlightRecord:
     report_recipient: str = ''
     ofp_flight: str = ''
     ofp_leg: str = ''
+    va_booking: BookingIdentity | None = None
 
     @property
     def archive_status(self):
@@ -104,7 +106,7 @@ class Lifecycle:
     def phase(self):
         return self.record.phase if self.record else Phase.IDLE
 
-    def start(self, flight, origin, destination, *, ofp_flight='', ofp_leg=''):
+    def start(self, flight, origin, destination, *, ofp_flight='', ofp_leg='', va_booking=None):
         if self.record and not self.record.complete:
             raise ValueError('FINISH CURRENT LEG')
         if self.record and self.record.reports_open:
@@ -115,7 +117,8 @@ class Lifecycle:
             raise ValueError('ENTER ORIGIN AND DEST')
         if self.archive and self.record and self.record.complete:
             self.archive(self.record)
-        self.record = FlightRecord(uuid4().hex, flight, origin, destination, ofp_flight=ofp_flight, ofp_leg=ofp_leg)
+        self.record = FlightRecord(uuid4().hex, flight, origin, destination, ofp_flight=ofp_flight,
+                                   ofp_leg=ofp_leg, va_booking=va_booking)
         self.record_changed()
 
     def note_ofp_mismatch(self, callsign, source):
@@ -274,8 +277,9 @@ class Detector(Lifecycle):
         self.ground_since = self.confirming_in = self.interruption = None
         return True
 
-    def start(self, flight, origin, destination, *, ofp_flight='', ofp_leg=''):
-        super().start(flight, origin, destination, ofp_flight=ofp_flight, ofp_leg=ofp_leg)
+    def start(self, flight, origin, destination, *, ofp_flight='', ofp_leg='', va_booking=None):
+        super().start(flight, origin, destination, ofp_flight=ofp_flight, ofp_leg=ofp_leg,
+                      va_booking=va_booking)
         self.journal('oooi', 'initialized', flight=flight)
         self.observed_ground = False
         self.new_segment()

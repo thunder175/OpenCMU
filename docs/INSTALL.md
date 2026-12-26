@@ -2,6 +2,8 @@
 
 See the [position and periodic lab walkthrough](V095_PAGES.md) and [offline CPDLC walkthrough](V094_ASSESSMENT.md) for both Boeing presentations.
 
+For PAC account connection and current booking adoption, use the [PAC operator guide](PAC_OPERATOR_GUIDE.md).
+
 ## Desktop quick start
 
 1. Install Python 3.11 or newer with Tkinter. On Windows, open `Start_OpenCMU.bat` beside `softcdu.py`. On other systems run `python softcdu.py` in the source checkout or extracted ZIP. SoftCDU needs no pip packages. For hardware or the complete regression suite, install the dependencies listed in `requirements.txt` manually.

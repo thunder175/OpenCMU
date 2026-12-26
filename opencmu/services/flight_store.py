@@ -9,6 +9,7 @@ import tempfile
 
 from .comms_journal import JournalOwned, exclusive_owner
 from .oooi import EVENTS, Event, FlightRecord
+from .va_reporting import BookingIdentity
 from .telemetry.model import number
 
 MAX_BYTES = 16 * 1024
@@ -18,8 +19,13 @@ REPORT_STATES = ('PENDING', 'SENDING', 'RELAYED', 'REJECTED', 'UNCERTAIN', 'SUPP
 def decode(raw):
     data = json.loads(raw)
     version = data.pop('version')
-    if version not in (1, 2):
+    if version not in (1, 2, 3):
         raise ValueError('Unknown flight record')
+    if data.get('va_booking') is not None:
+        identity = data['va_booking']
+        if not isinstance(identity, dict) or not isinstance(identity.get('manifest', []), list):
+            raise ValueError('Invalid VA booking')
+        data['va_booking'] = BookingIdentity(**{**identity, 'manifest': tuple(identity.get('manifest', []))})
     record = FlightRecord(**data)
     if (not re.fullmatch('[0-9a-f]{32}', record.identifier)
             or not re.fullmatch('[A-Z0-9]{2,12}', record.flight)
@@ -70,7 +76,10 @@ def decode(raw):
 
 
 def encode(record):
-    return json.dumps({'version': 2, **asdict(record)}, ensure_ascii=True).encode()
+    data = asdict(record)
+    if record.va_booking is None:
+        del data['va_booking']
+    return json.dumps({'version': 3 if record.va_booking else 2, **data}, ensure_ascii=True).encode()
 
 
 def archived_flight(root, identifier):
@@ -140,10 +149,16 @@ class FlightStore:
             raise ValueError('HISTORY SAVE FAILED') from error
 
     def contains_ofp_leg(self, key):
+        return self._contains_leg(lambda record: record.ofp_leg == key)
+
+    def contains_va_booking(self, key):
+        return self._contains_leg(lambda record: record.va_booking is not None and record.va_booking.key == key)
+
+    def _contains_leg(self, matches):
         for path in self.history.glob('*.json'):
             if re.fullmatch('[0-9a-f]{32}', path.stem):
                 try:
-                    if archived_flight(self.path.parent, path.stem).ofp_leg == key:
+                    if matches(archived_flight(self.path.parent, path.stem)):
                         return True
                 except (OSError, ValueError, KeyError, TypeError):
                     raise ValueError('CHECK FLIGHT HISTORY') from None

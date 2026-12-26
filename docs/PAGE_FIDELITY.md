@@ -152,3 +152,11 @@ route defaults keep field provenance and explicit predicted ETA status;
 asterisks continue to identify crew entries. No installed contract is enabled
 in this candidate. Historical fuel remains in the bounded route event model;
 the current POS RPT form has no fuel field. [Evidence and gates](V098_ASSESSMENT.md).
+
+# v0.9.9 PAC booking review
+
+OpenCMU adds a conditional PAC booking review to the shared FLT INIT on
+Pegasus and 747-400. The PAC summary and printer provenance are simulation
+extensions. PAC record review reuses the shared AOC inbox and FLT LOG.
+The simulator build carries no evidence of installed PAC pages on either
+avionics system. [PAC assessment](V099_ASSESSMENT.md)

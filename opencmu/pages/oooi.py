@@ -102,6 +102,9 @@ class FlightLog:
                     frame.put(8, 'PROGRESS REPORTS PENDING', size=1)
                 if not leg.complete:
                     frame.put(9, self.lifecycle.status, size=1)
+                elif leg.va_booking:
+                    va = c.communications.va if c.communications else None
+                    frame.put(9, va.filing_block if va else 'PAC FILING UNAVAILABLE', size=1)
             else:
                 if 11 in self.commands(c):
                     frame.pair(2, c.fields['flight'], f"{c.fields['origin']}-{c.fields['destination']}")

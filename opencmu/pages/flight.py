@@ -1,5 +1,6 @@
 """Shared flight initialization, SimBrief review and fuel pages."""
 from datetime import datetime, timezone
+import os
 import textwrap
 from .comms_config import COMMS_CONFIG
 
@@ -30,6 +31,7 @@ class FlightPages:
         self.adopted = None
         self.stale = False
         self.ofp_identity = None
+        self.pac_rendered = None
 
     def invalidate(self):
         if self.adopted is not None:
@@ -82,6 +84,10 @@ class FlightPages:
         return 'OFP ADOPTED / LEG READY'
 
     def adopt(self, c):
+        record = c.lifecycle.record if c.lifecycle else None
+        if record and record.va_booking and not record.complete:
+            c.notice = 'FINISH CURRENT PAC LEG'
+            return
         block = self.adoption_block(c)
         scope = self.adoption_scope(c)
         source = self.review.get('flight')
@@ -109,6 +115,72 @@ class FlightPages:
         c.go('INIT')
         c.notice = self.initialize_leg(c, callsign) or 'OFP ADOPTED'
 
+    def pac_adopt(self, c, booking):
+        store = c.flight_log.store if c.flight_log else None
+        record = c.lifecycle.record if c.lifecycle else None
+        restoring = record is not None and not record.complete and record.va_booking == booking.identity
+        callsign = record.flight if restoring else booking.plan.get('flight') if booking.plan else c.fields['flight']
+        block = self.adoption_block(c)
+        if not block and (not store or not store.owner or store.status != 'ACTIVE'):
+            block = 'FLIGHT LOG UNAVAILABLE'
+        if not block and record and not record.complete and not restoring:
+            block = 'FINISH CURRENT LEG'
+        if not block and c.link.active and c.link.active != callsign:
+            block = 'DISCONNECT ACARS FIRST'
+        scope = ('PAC BOOKING', booking, callsign, record.identifier if record else None)
+        if self.pac_rendered != booking:
+            c.confirm = None
+            c.notice = 'PAC BOOKING CHANGED'
+        elif block:
+            c.confirm = None
+            c.notice = block
+        elif not callsign:
+            c.notice = 'SET ATC CALLSIGN IN INIT'
+        elif c.confirm != scope:
+            c.notice = 'CONFIRM ADOPT PAC'
+            c.confirm = scope
+        else:
+            c.confirm = None
+            key = booking.identity.key
+            if not restoring:
+                try:
+                    if (record and record.va_booking and record.va_booking.key == key) or store.contains_va_booking(key):
+                        raise ValueError('PAC BOOKING ALREADY USED')
+                    c.lifecycle.start(callsign, booking.origin, booking.destination,
+                                      ofp_flight=callsign if booking.plan else '', va_booking=booking.identity)
+                except ValueError as error:
+                    c.notice = str(error)
+                    return
+            c.set_field('flight', callsign)
+            c.set_field('origin', booking.origin)
+            c.set_field('destination', booking.destination)
+            c.set_field('alternate', booking.plan.get('alternate') if booking.plan else '')
+            self.adopted, self.stale = booking.plan, False
+            self.ofp_identity = (callsign, callsign, (booking.origin, booking.destination)) if booking.plan else None
+            c.page = 0
+            c.notice = 'PAC BOOKING RESTORED' if restoring else 'PAC BOOKING ADOPTED'
+
+    def pac_details(self, provider):
+        booking = provider.booking
+        if not booking:
+            return []
+        identity = booking.identity
+        lines = []
+        for label, value in (('RELEASE', identity.release), ('SECTOR', identity.sector_id),
+                             ('CARGO', booking.cargo), ('PAYLOAD LB', booking.weight),
+                             ('SHIPMENTS', str(len(identity.manifest)) if identity.manifest else ''),
+                             ('ROUTE', booking.plan.get('route') if booking.plan else '')):
+            if value:
+                lines.extend(textwrap.wrap(f'{label} {value}', 24))
+        for title in provider.notams:
+            lines.extend(textwrap.wrap(f'NOTAM {title}', 24))
+        return [lines[i:i+8] for i in range(0, len(lines), 8)]
+
+    def page_key(self, c, delta):
+        provider = c.communications.va if c.communications and c.communications.pac_available else None
+        last = 1 + len(self.pac_details(provider)) if provider else 0
+        c.page = min(last, max(0, c.page + delta))
+
     def review_pages(self, active=''):
         if not self.review:
             return [[]]
@@ -123,6 +195,20 @@ class FlightPages:
     def key(self, c, code):
         screen = c.screen
         if screen == 'INIT':
+            provider = c.communications.va if c.communications and c.communications.pac_available else None
+            if c.page:
+                if c.page == 1 and provider:
+                    if code == 5 and provider.busy:
+                        provider.disconnect()
+                    elif code == 5 and c.communications.pac_settings.get('pilot') and os.environ.get('OPENCMU_PAC_TOKEN'):
+                        c.notice = provider.connect(c.communications.pac_settings['pilot'],
+                                                    token=os.environ['OPENCMU_PAC_TOKEN'])
+                    elif code == 11 and provider.booking:
+                        self.pac_adopt(c, provider.booking)
+                return
+            if code == 10 and provider:
+                c.page = 1
+                return
             if code == 1: c.field('flight', lambda v: v.isalnum(), 8)
             elif code in (2, 8, 3):
                 c.field({2: 'origin', 8: 'destination', 3: 'alternate'}[code], self.valid_airport, 4)
@@ -149,6 +235,39 @@ class FlightPages:
     def render(self, c, f):
         screen = c.screen
         if screen == 'INIT':
+            provider = c.communications.va if c.communications and c.communications.pac_available else None
+            if c.page and provider:
+                pages = self.pac_details(provider)
+                c.page = min(c.page, 1 + len(pages))
+                f.heading('ACARS FLT INIT', f'{c.page + 1}/{len(pages) + 2}')
+                booking = provider.booking
+                self.pac_rendered = booking if c.page == 1 else None
+                if c.page > 1:
+                    for row, line in enumerate(pages[c.page - 2], 2):
+                        f.put(row, line)
+                elif booking:
+                    f.pair(1, ' PAC FLIGHT', 'ATC CALLSIGN', 1)
+                    record = c.lifecycle.record if c.lifecycle else None
+                    restoring = record and not record.complete and record.va_booking == booking.identity
+                    callsign = record.flight if restoring else booking.plan.get('flight') if booking.plan else c.fields['flight']
+                    f.pair(2, booking.flight_number, callsign or '----')
+                    f.pair(4, f'{booking.origin}-{booking.destination}', booking.aircraft)
+                    f.pair(6, booking.identity.registration, booking.preference.upper())
+                    f.put(8, 'BOOKED OFP' if booking.plan else 'NO BOOKED OFP', 1)
+                    if restoring:
+                        f.pair(10, '', 'RESTORE BOOKING>')
+                    elif not record or record.complete:
+                        f.pair(10, '', 'ADOPT BOOKING>')
+                else:
+                    f.center(5, provider.status, 1)
+                if c.page == 1:
+                    if provider.busy:
+                        f.pair(10, '<PAC OFF')
+                    elif c.communications.pac_settings.get('pilot') and os.environ.get('OPENCMU_PAC_TOKEN'):
+                        f.pair(10, '<PAC CONNECT')
+                return
+            c.page = 0
+            self.pac_rendered = None
             f.heading('ACARS FLT INIT')
             f.put(1, ' FLIGHT', size=1)
             f.put(2, c.fields['flight'] or '[        ]')
@@ -156,7 +275,7 @@ class FlightPages:
             f.pair(4, c.fields['origin'] or '[    ]', c.fields['destination'] or '[    ]')
             f.put(5, ' ALTERNATE', size=1)
             f.pair(6, c.fields['alternate'] or '[    ]', 'FUEL DATA>')
-            f.pair(8, '<FLT WEATHER')
+            f.pair(8, '<FLT WEATHER', 'PAC BOOKING>' if provider else '')
             f.pair(10, '<' + COMMS_CONFIG, 'SIMBRIEF>')
         elif screen == 'SIMBRIEF':
             f.heading('ACARS SIMBRIEF')
